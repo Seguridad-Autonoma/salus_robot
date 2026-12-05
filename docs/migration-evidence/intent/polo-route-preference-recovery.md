@@ -67,5 +67,5 @@ Pasar ese YAML a `sim_operational.launch.py` con
 `nav2_params_file:=<ruta>` y usar `patrol_turn_profile:=r3`. Para Polo 52,
 preparar el mundo georreferenciado con la librería privada de rutas y
 seleccionar el waypoint 1 como datum y spawn. Los puntos GPS, costmaps
-grabados y registros de simulación quedan fuera de Git. El YAML real no
-habilita la capa.
+grabados y registros de simulación quedan fuera de Git. La configuración real no
+habilita la capa por defecto. Ver [activación supervisada](../../runbooks/real-mvp.md#prueba-supervisada-de-preferencia-por-el-tramo-activo).

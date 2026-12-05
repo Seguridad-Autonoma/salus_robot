@@ -206,3 +206,25 @@ la conversión inversa automática de la pose del EKF. Conserva
 `require_fresh_route_start_pose` vale `false` en el nodo y se activa en el
 launch real. Antes de activar una ruta, exige una posición finita y
 reciente según `route_progress_pose_max_age_s`.
+
+## Prueba supervisada de preferencia por el tramo activo
+
+El perfil real mantiene la preferencia desactivada por defecto. Para una
+prueba supervisada, configurar `SALUS_ROUTE_PREFERENCE=true` en el archivo de
+entorno del servicio. `real_runtime_exec.sh` transmite el valor al contenedor,
+también cuando se usa un wrapper de campo. Un lanzamiento directo puede pasar
+`route_preference:=true` a `real_mvp.launch.py`.
+
+Con el rover detenido y el servicio iniciado, consultar dentro del contenedor:
+
+```bash
+ros2 param get /global_costmap/global_costmap route_preference_layer.enabled
+ros2 param get /planner_server GridBased.minimum_turning_radius
+```
+
+La primera consulta debe devolver `true`. La segunda comprueba el radio
+seleccionado por el perfil de giro. La capa aplica un costo suave al costmap
+global y conserva los costos de obstáculos. Para volver al perfil base, poner
+`SALUS_ROUTE_PREFERENCE=false` y reiniciar el servicio siguiendo el procedimiento
+habitual de operación real. La primera pasada queda pendiente de validación
+supervisada en hardware.

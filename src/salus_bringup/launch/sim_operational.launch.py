@@ -98,8 +98,11 @@ def generate_launch_description() -> LaunchDescription:
                 / "worlds" / "empty.world"
             ),
         ),
-        DeclareLaunchArgument("nav2_params_file", default_value=str(
-            Path(get_package_share_directory("salus_navigation")) / "config" / "nav2_core_sim.yaml")),
+        DeclareLaunchArgument(
+            "nav2_params_file",
+            default_value=str(Path(get_package_share_directory("salus_navigation"))
+                              / "config" / "nav2_core_sim.yaml"),
+        ),
         DeclareLaunchArgument("spawn_x", default_value="0.0"),
         DeclareLaunchArgument("spawn_y", default_value="0.0"),
         DeclareLaunchArgument("spawn_yaw", default_value="0.0"),

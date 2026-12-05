@@ -7,7 +7,7 @@ from launch import LaunchDescription
 from launch.conditions import IfCondition
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -71,6 +71,11 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("use_keepout", default_value="true"),
         DeclareLaunchArgument("patrol_turn_profile", default_value="standard",
                               choices=["standard", "r3"]),
+        DeclareLaunchArgument(
+            "route_preference",
+            default_value=EnvironmentVariable("SALUS_ROUTE_PREFERENCE", default_value="false"),
+            choices=["false", "true"],
+        ),
         DeclareLaunchArgument("experimental_collision_hold", default_value="true"),
         DeclareLaunchArgument("enable_uart_remote_stop", default_value="false"),
         DeclareLaunchArgument("enable_remote_link_monitor", default_value="false"),
@@ -161,6 +166,7 @@ def generate_launch_description() -> LaunchDescription:
             "navigation_real.launch.py",
             {
                 "experimental_collision_hold": LaunchConfiguration("experimental_collision_hold"),
+                "route_preference": LaunchConfiguration("route_preference"),
                 "patrol_turn_profile": LaunchConfiguration("patrol_turn_profile"),
                 "use_keepout": use_keepout,
                 "zones_runtime_dir": zones_runtime_dir,

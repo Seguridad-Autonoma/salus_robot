@@ -8,13 +8,21 @@ from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+from nav2_common.launch import RewrittenYaml
 
 
 def generate_launch_description() -> LaunchDescription:
     use_keepout = LaunchConfiguration("use_keepout")
     collision_hold = LaunchConfiguration("experimental_collision_hold")
     config_dir = Path(get_package_share_directory("salus_navigation")) / "config"
-    config = str(config_dir / "nav2_core_real.yaml")
+    config = RewrittenYaml(
+        source_file=str(config_dir / "nav2_core_real.yaml"),
+        param_rewrites={
+            "global_costmap.global_costmap.ros__parameters.route_preference_layer.enabled":
+                LaunchConfiguration("route_preference"),
+        },
+        convert_types=True,
+    )
     bt_xml = str(config_dir / "navigation_core.xml")
     through_poses_xml = str(config_dir / "navigation_through_poses.xml")
     nodes = [
@@ -34,6 +42,8 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("use_keepout", default_value="true"),
         DeclareLaunchArgument("patrol_turn_profile", default_value="standard",
                               choices=["standard", "r3"]),
+        DeclareLaunchArgument("route_preference", default_value="false",
+                              choices=["false", "true"]),
         DeclareLaunchArgument("experimental_collision_hold", default_value="true"),
     ]
     def launch_nav2_nodes(context):
