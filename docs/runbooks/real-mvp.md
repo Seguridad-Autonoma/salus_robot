@@ -209,9 +209,9 @@ reciente según `route_progress_pose_max_age_s`.
 
 ## Prueba supervisada de preferencia por el tramo activo
 
-El perfil real mantiene la preferencia desactivada por defecto. Para una
-prueba supervisada, configurar `SALUS_ROUTE_PREFERENCE=true` en el archivo de
-entorno del servicio. `real_runtime_exec.sh` transmite el valor al contenedor,
+El arranque real `real_mvp.launch.py` habilita la preferencia por defecto. El
+archivo de entorno puede fijar explícitamente `SALUS_ROUTE_PREFERENCE=true`
+para la prueba supervisada. `real_runtime_exec.sh` transmite el valor al contenedor,
 también cuando se usa un wrapper de campo. Un lanzamiento directo puede pasar
 `route_preference:=true` a `real_mvp.launch.py`.
 

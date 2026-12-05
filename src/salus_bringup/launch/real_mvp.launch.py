@@ -73,7 +73,7 @@ def generate_launch_description() -> LaunchDescription:
                               choices=["standard", "r3"]),
         DeclareLaunchArgument(
             "route_preference",
-            default_value=EnvironmentVariable("SALUS_ROUTE_PREFERENCE", default_value="false"),
+            default_value=EnvironmentVariable("SALUS_ROUTE_PREFERENCE", default_value="true"),
             choices=["false", "true"],
         ),
         DeclareLaunchArgument("experimental_collision_hold", default_value="true"),
