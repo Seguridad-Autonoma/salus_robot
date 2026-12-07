@@ -168,3 +168,30 @@ paralelos. La preferencia sigue activa en los perfiles de producción.
 
 Con la capa apagada y el corredor totalmente bloqueado, el ejecutor
 quedó en `ROUTE_ENTRY_NO_ADMISSIBLE_PLAN` sin despachar un tramo.
+
+### Distancia al trazado que usa la capa
+
+Una segunda comparación registró `/route_executor/preference_path` y
+`/simulation/ground_truth` con tiempo de simulación. Se usó el último
+trazado publicado para cada pose y se tomó una muestra cada 0,2 m de avance
+en los primeros 35 m. El datum y el punto de partida del mundo se alinearon
+en el origen, con orientación de mapa de 0°.
+
+Al despachar la reincorporación, la referencia empieza en el checkpoint
+omitido, 4,7 m por delante longitudinalmente. El tramo entre ese punto y
+el objetivo pasa aproximadamente a 1,4 m al lado de la posición inicial.
+La distancia de salida al extremo del trazado es 4,92 m con las dos
+configuraciones.
+
+| Intervalo de avance | Distancia media con preferencia | Distancia media sin preferencia |
+| --- | ---: | ---: |
+| 0–35 m | 0,80 m | 1,06 m |
+| 0–5 m | 3,01 m | 3,24 m |
+| 5–15 m | 0,58 m | 1,02 m |
+| 15–35 m | 0,35 m | 0,54 m |
+
+En esta entrada la preferencia sí acerca el rover a los waypoints al
+mismo tiempo que aumenta el alejamiento de la recta que une la pose
+inicial con el objetivo. La próxima variante a contrastar es una
+referencia de reincorporación que empalme el tramo de salida. Estos
+resultados no justifican bajar globalmente el peso de la capa.
