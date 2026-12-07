@@ -195,3 +195,37 @@ mismo tiempo que aumenta el alejamiento de la recta que une la pose
 inicial con el objetivo. La próxima variante a contrastar es una
 referencia de reincorporación que empalme el tramo de salida. Estos
 resultados no justifican bajar globalmente el peso de la capa.
+
+### Referencia de empalme en la reincorporación
+
+En una copia experimental del ejecutor se cambió solo el trazado de
+preferencia durante el primer tramo con `PLANNER_FORWARD_REJOIN`.
+Se comparó un empalme recto desde la pose inicial con uno curvo que
+arranca tangente al rumbo de Rover. Ambos se unieron al tramo original
+12 m después del checkpoint omitido en esta geometría. Se dejó la
+capa de preferencia activa con sus costos actuales. Las muestras del
+empalme se publicaron como referencia, sin incorporarlas al pedido
+de navegación como waypoints.
+
+| Referencia | Excursión máxima respecto de la recta al objetivo | Excursión entre ambos lados | Distancia media al trazado original |
+| --- | ---: | ---: | ---: |
+| Actual | 2,28 m | 2,99 m | 0,80 m |
+| Empalme recto | 1,61 m | 2,34 m | 0,74 m |
+| Empalme curvo | 2,01 m | 2,65 m | 0,75 m |
+
+Las métricas usan la posición física simulada, muestreada cada 0,2 m
+de avance en los primeros 35 m. Las tres variantes acreditaron los dos
+checkpoints siguientes. Los perfiles de producción quedan fuera del
+experimento.
+
+Con el corredor totalmente bloqueado, ambas variantes quedaron en pausa
+sin despachar un tramo. Nav2 rechazó los candidatos originales, por lo que
+el empalme experimental no llegó a activarse en este escenario.
+
+En una segunda corrida del empalme recto, la excursión máxima fue 1,57 m
+y la distancia media al trazado original fue 0,71 m. En esa repetición,
+el ejecutor rechazó el primer éxito de Nav2 con
+`candidate_invalid:terminal_pose_not_reached`. Un reintento acreditó el
+checkpoint y permitió despachar el tramo siguiente. La comparación de
+llegada y la prueba en tramos paralelos quedan pendientes antes de incorporar
+el cambio al runtime.
