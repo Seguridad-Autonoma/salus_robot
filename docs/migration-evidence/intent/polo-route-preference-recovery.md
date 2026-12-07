@@ -229,3 +229,36 @@ el ejecutor rechazó el primer éxito de Nav2 con
 checkpoint y permitió despachar el tramo siguiente. La comparación de
 llegada y la prueba en tramos paralelos quedan pendientes antes de incorporar
 el cambio al runtime.
+
+### Verificación adicional de llegada y carriles paralelos
+
+Se repitió la entrada original capturando además `/odometry/global`.
+El ejecutor aceptó la llegada al primer objetivo en esa corrida. El rechazo
+observado en la repetición anterior fue intermitente. El log anterior
+confirma que Nav2 y el ejecutor usaban el mismo objetivo de mapa, pero no
+conserva la pose que usó cada uno al evaluar la llegada. La causa exacta
+del desacuerdo sigue sin confirmarse.
+
+En una patrulla sintética con ida y vuelta separadas aproximadamente 4,1 m,
+ninguna muestra de la huella entre 5 y 35 m de avance quedó más cerca del
+carril de vuelta, tanto con la referencia actual como con el empalme recto.
+Ambas configuraciones acreditaron el primer objetivo y detectaron
+`PLANNER_LOOP` al planificar el tramo siguiente, que conecta la ida
+con la vuelta. Este caso verifica la reincorporación, no la vuelta completa.
+
+Nav2 Humble mide la llegada respecto del último punto del plan entregado
+al controlador, mientras que el ejecutor verifica el waypoint de mapa.
+En la corrida con desacuerdo, el extremo publicado del plan y el
+waypoint distaban aproximadamente 0,10 m. Esa diferencia puede producir
+un desacuerdo cerca del umbral común de 2,5 m. La medición posterior en
+reposo situó a Rover dentro de ambos radios, por lo que la diferencia
+entre las poses usadas al instante de llegada sigue por medir.
+[Implementación del controlador de Nav2 Humble](https://github.com/ros-navigation/navigation2/blob/humble/nav2_controller/src/controller_server.cpp#L409-L425)
+
+Se repitió con una separación de aproximadamente 1,8 m. Entre 5 y
+35 m de avance, el empalme recto mantuvo el centro de Rover al menos
+0,28 m del lado de ida respecto de la línea media aproximada. Con la
+referencia actual, el centro rozó esa línea (mínimo de −0,01 m).
+La distancia de la huella física al límite de carril no fue evaluada.
+En ambas corridas se acreditó el primer objetivo, sin rechazo de llegada,
+y reapareció el bucle al conectar con la vuelta.
