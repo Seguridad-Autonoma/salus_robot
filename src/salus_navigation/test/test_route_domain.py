@@ -1452,3 +1452,44 @@ def test_link_resume_preserves_route_checkpoint_and_loop_iteration():
     assert not resume_after_link_loss(mission)
     mission.phase, mission.pause_reason = RoutePhase.PAUSED, "manual takeover"
     assert not resume_after_link_loss(mission)
+
+
+@pytest.mark.parametrize("x,y,fresh,eligible", [
+    (-5.0, 1.9, True, True),
+    (1.5, 1.1, True, True),
+    (-9.0, 0.0, True, False),
+    (1.0, 3.0, True, False),
+    (1.0, 0.0, False, False),
+    (20.0, 0.0, True, False),
+])
+def test_forward_rejoin_stays_on_current_leg(x, y, fresh, eligible):
+    node = SimpleNamespace(
+        _chunk=RouteChunk((point(0, 0), point(20, 1)), 0, 1, 0),
+        _pose_sample=SimpleNamespace(x=x, y=y),
+        _pose_sample_is_fresh=lambda: fresh,
+    )
+    assert RouteExecutorNode._forward_bypass_allowed(node, ("route", 0, 0)) is eligible
+    assert not RouteExecutorNode._forward_bypass_allowed(node, ("route", 0, 1))
+
+
+@pytest.mark.parametrize("fresh,explicit,expected", [
+    (True, False, 1), (False, False, 0), (True, True, 0),
+])
+def test_occupied_dispatch_entry_is_credited_only_with_fresh_soft_pose(fresh, explicit, expected):
+    from dataclasses import replace
+
+    first = replace(point(0, 0), yaw_explicit=explicit)
+    chunk = RouteChunk((first, point(15, 1)), 0, 1, 0)
+    mission = SimpleNamespace(prepared=SimpleNamespace(loop=False), target_index=0)
+    evidence = []
+    node = SimpleNamespace(
+        _mission=mission,
+        _pose_sample=SimpleNamespace(x=0.1, y=0),
+        _pose_sample_is_fresh=lambda: fresh,
+        get_parameter=lambda _: SimpleNamespace(value=2.5),
+        _record_checkpoint_reached=lambda *args, **kwargs: evidence.append((args, kwargs)),
+    )
+    result = RouteExecutorNode._credit_occupied_chunk_entry(node, chunk)
+    assert result.start == mission.target_index == expected
+    assert len(evidence) == expected
+    assert result.waypoints[-1] == chunk.waypoints[-1]

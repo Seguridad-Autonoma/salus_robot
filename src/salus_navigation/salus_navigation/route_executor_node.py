@@ -19,7 +19,7 @@ from nav2_msgs.action import ComputePathThroughPoses
 from nav2_msgs.msg import Costmap
 from nav2_msgs.srv import ClearEntireCostmap
 
-from .blocked_waypoint import WaypointOccupancy, bypass_checkpoint
+from .blocked_waypoint import WaypointOccupancy, bypass_checkpoint, eligible_checkpoint
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
 from .path_health import costmap_view_from_message
@@ -101,6 +101,8 @@ def chunk_goal_request(
     request = SetNavGoalLL.Request()
     request.lats = [float(point.lat) for point in chunk.waypoints]
     request.lons = [float(point.lon) for point in chunk.waypoints]
+    request.map_xs = [float(point.map_x) for point in chunk.waypoints]
+    request.map_ys = [float(point.map_y) for point in chunk.waypoints]
     # Automatic route tangents are the public default; explicit legacy mode
     # retains the finite-window approach and terminal adjustment.
     request.yaws_deg = dispatch_yaws(
@@ -173,6 +175,7 @@ class RouteExecutorNode(Node):
         self._action_future = None
         self._active_profile = "urban"
         self._path_health = None
+        self._terminal_pose_wait = None
         self._candidate_rejection = ""
         self._path_inputs = None
         self._candidate_retry_at_ns = None
@@ -690,7 +693,7 @@ class RouteExecutorNode(Node):
                         DiagnosticStatus.WARN, "ROUTE_CHECKPOINT_OCCUPIED",
                         "lethal occupancy intersects the pending checkpoint footprint",
                         mission_id=key[0], loop_iteration=key[1], input_index=key[2],
-                        reason_code="WAYPOINT_OCCUPIED",
+                        reason_code=reason,
                     )
 
     def _on_path_health(self, message: PathHealth) -> None:
@@ -759,61 +762,94 @@ class RouteExecutorNode(Node):
                     and self._path_health is not None
                     and self._path_health.reason.startswith("maneuver:")):
                 return  # A terminal controller result cannot escape admission.
-            if message.nav_result_text == "succeeded":
-                terminal = self._chunk.waypoints[-1]
-                if not self._pose_sample_is_fresh() or not checkpoint_within_tolerance(
-                    checkpoint_x=terminal.map_x, checkpoint_y=terminal.map_y,
-                    robot_x=self._pose.x, robot_y=self._pose.y, tolerance_m=2.5,
-                ):
-                    reason = "candidate_invalid:terminal_pose_not_reached"
-                    self.get_logger().warning(
-                        f"Route target ({terminal.map_x:.2f}, {terminal.map_y:.2f}) "
-                        "was not reached despite Nav2 success"
-                    )
-                    self._candidate_rejection = reason
-                    if self._candidate_retry_at_ns is not None:
-                        self._finish_recovery(False, reason)
-                    else:
-                        self._nav_failure_code = "NAV_ABORTED"
-                    return
-            if self._candidate_retry_at_ns is not None:
-                if (self._path_health is not None
-                        and self._path_health.reason.startswith("maneuver:")):
-                    return  # The maneuver deadline remains authoritative.
-                now = self._steady_now()
-                if (message.nav_result_text == "succeeded"
-                        and self._retry_path_validated(now)):
-                    self._finish_recovery(True)
+            result = str(message.nav_result_text)
+            if result == "succeeded" and not self._pose_sample_is_fresh():
+                self._terminal_pose_wait = (self._goal_epoch, self._steady_now() + 2.0)
+                return
+            self._apply_terminal_result(result, str(message.failure_code or ""))
+
+    def _apply_terminal_result(self, result: str, failure_code: str = "") -> None:
+        if result == "succeeded":
+            terminal = self._chunk.waypoints[-1]
+            if not checkpoint_within_tolerance(
+                checkpoint_x=terminal.map_x, checkpoint_y=terminal.map_y,
+                robot_x=self._pose.x, robot_y=self._pose.y, tolerance_m=2.5,
+            ):
+                reason = "candidate_invalid:terminal_pose_not_reached"
+                self.get_logger().warning(
+                    f"Route target ({terminal.map_x:.2f}, {terminal.map_y:.2f}) "
+                    "was not reached despite Nav2 success"
+                )
+                self._candidate_rejection = reason
+                if self._candidate_retry_at_ns is not None:
+                    self._finish_recovery(False, reason)
                 else:
-                    data_block = self._retry_data_block(now)
-                    if data_block and not self._candidate_rejection:
-                        self._candidate_retry_at_ns = None
-                        decision = self._recovery.defer_retry_for_data(now_s=now, reason=data_block)
-                        self._log_recovery_data_wait(decision)
-                    else:
-                        reason = self._candidate_rejection or self._recovery.snapshot(now).reason
-                        self._finish_recovery(False, reason)
-                    return
-            if message.nav_result_text == "succeeded":
-                self._recovery.reset()
-                self._recovery_checkpoint_reached = False
-                point = self._chunk.waypoints[self._target_offset]
-                # Coordinators (patrol/HOME) consume this typed-by-convention
-                # event instead of inferring a checkpoint from a later state
-                # poll.  Publish it before actions or dispatching the next
-                # goal so the reached original index is never ambiguous.
-                self._complete_current_chunk("nav2_succeeded")
-            elif message.nav_result_text == "goal rejected":
-                self._pause("NAV_GOAL_REJECTED: Nav2 route chunk rejected")
+                    self._nav_failure_code = "NAV_ABORTED"
+                return
+        if self._candidate_retry_at_ns is not None:
+            if (self._path_health is not None
+                    and self._path_health.reason.startswith("maneuver:")):
+                return  # The maneuver deadline remains authoritative.
+            now = self._steady_now()
+            if (result == "succeeded"
+                    and self._retry_path_validated(now)):
+                self._finish_recovery(True)
             else:
-                if (message.nav_result_text == "cancelled"
-                        and self._recovery.state != RecoveryState.CLEAR):
-                    return
-                failure = str(message.failure_code or "")
-                if message.nav_result_text == "aborted":
-                    self._nav_failure_code = failure or "NAV_ABORTED"
-                    return
-                self._pause(f"navigation {message.nav_result_text}")
+                data_block = self._retry_data_block(now)
+                if data_block and not self._candidate_rejection:
+                    self._candidate_retry_at_ns = None
+                    decision = self._recovery.defer_retry_for_data(now_s=now, reason=data_block)
+                    self._log_recovery_data_wait(decision)
+                else:
+                    reason = self._candidate_rejection or self._recovery.snapshot(now).reason
+                    self._finish_recovery(False, reason)
+                return
+        if result == "succeeded":
+            self._recovery.reset()
+            self._recovery_checkpoint_reached = False
+            # Coordinators (patrol/HOME) consume this typed-by-convention
+            # event instead of inferring a checkpoint from a later state
+            # poll.  Publish it before actions or dispatching the next
+            # goal so the reached original index is never ambiguous.
+            self._complete_current_chunk("nav2_succeeded")
+        elif result == "goal rejected":
+            self._pause("NAV_GOAL_REJECTED: Nav2 route chunk rejected")
+        else:
+            if (result == "cancelled"
+                    and self._recovery.state != RecoveryState.CLEAR):
+                return
+            failure = str(failure_code or "")
+            if result == "aborted":
+                self._nav_failure_code = failure or "NAV_ABORTED"
+                return
+            self._pause(f"navigation {result}")
+
+    def _forward_bypass_allowed(self, key):
+        if not self._pose_sample_is_fresh() or self._chunk is None:
+            return False
+        occurrence = next((item for item in self._chunk.checkpoint_occurrences
+                           if item[1:] == (key[2], key[1])), None)
+        if occurrence is None:
+            return False
+        offset = occurrence[0]
+        if offset + 1 >= len(self._chunk.waypoints):
+            return False
+        point = self._chunk.waypoints[offset]
+        next_point = self._chunk.waypoints[offset + 1]
+        if point.yaw_explicit:
+            return False
+        dx = next_point.map_x - point.map_x
+        dy = next_point.map_y - point.map_y
+        length = hypot(dx, dy)
+        if length <= 1.0:
+            return False
+        x = self._pose_sample.x - point.map_x
+        y = self._pose_sample.y - point.map_y
+        along = (x * dx + y * dy) / length
+        lateral = abs(x * dy - y * dx) / length
+        # Restrict the alternate plan to the current leg and leave its acceptance
+        # to the existing held bypass, costmap and maneuver admission checks.
+        return -8.0 <= along < length - 1.0 and lateral <= 2.5
 
     def _begin_waypoint_bypass(self, reason):
         if (not self._waypoint_occupancy_enabled or self._pose is None or self._action is not None
@@ -822,13 +858,21 @@ class RouteExecutorNode(Node):
         if (self._nav_failure_code != "NO_VALID_PATH" and reason not in (
                 "path_collision", "clearance_degraded",
                 "candidate_invalid:path_collision", "candidate_invalid:clearance_degraded",
-                "maneuver:NEEDS_OPERATOR:PLANNER_LOOP")):
+                "maneuver:NEEDS_OPERATOR:PLANNER_LOOP",
+                "maneuver:NEEDS_OPERATOR:PLANNER_U_TURN")):
             return False
         pending = self._pending_waypoint_for_occupancy()
         now = self._steady_now()
-        if pending is None or not self._waypoint_occupancy.confirmed(pending[0], now=now):
+        if pending is None:
             return False
         key, _ = pending
+        forward = reason in ("maneuver:NEEDS_OPERATOR:PLANNER_LOOP",
+                             "maneuver:NEEDS_OPERATOR:PLANNER_U_TURN")
+        if forward:
+            if not self._forward_bypass_allowed(key):
+                return False
+        elif not self._waypoint_occupancy.confirmed(key, now=now):
+            return False
         occurrence = next(
             item for item in self._chunk.checkpoint_occurrences if item[1:] == (key[2], key[1]))
         replacement = bypass_checkpoint(
@@ -839,7 +883,7 @@ class RouteExecutorNode(Node):
         self._goal_epoch += 1
         self._goal_request_pending = False
         self._waypoint_bypass = {
-            "key": key, "replacement": replacement, "stage": "cancel",
+            "key": key, "replacement": replacement, "stage": "cancel", "forward": forward,
             "original": (self._chunk, self._mission.target_index, self._mission.loop_iteration),
             "future": self._cancel_goal.call_async(CancelNavGoal.Request()),
             "deadline": now + float(self.get_parameter("nav_cancel_timeout_s").value),
@@ -875,7 +919,11 @@ class RouteExecutorNode(Node):
             self._fail_waypoint_bypass("WAYPOINT_BYPASS_REQUEST_REJECTED")
             return
         if job["stage"] == "cancel":
-            if not self._waypoint_occupancy.confirmed(job["key"], now=now):
+            still_eligible = (
+                self._forward_bypass_allowed(job["key"]) if job.get("forward")
+                else self._waypoint_occupancy.confirmed(job["key"], now=now)
+            )
+            if not still_eligible:
                 self._fail_waypoint_bypass("WAYPOINT_OCCUPANCY_UNCONFIRMED")
                 return
             job.update(stage="hold", future=self._bypass_hold.call_async(Trigger.Request()),
@@ -905,12 +953,13 @@ class RouteExecutorNode(Node):
                     or self._mission.phase != RoutePhase.ACTIVE or stamp < job["dispatched_ns"]):
                 return
             self._waypoint_bypass = None
+            reason = "PLANNER_FORWARD_REJOIN" if job.get("forward") else "WAYPOINT_OCCUPIED"
             route_id, iteration, index = job["key"]
             self._event(
-                DiagnosticStatus.WARN, "ROUTE_CHECKPOINT_SKIPPED", "route checkpoint occupied",
+                DiagnosticStatus.WARN, "ROUTE_CHECKPOINT_SKIPPED", "route checkpoint bypassed",
                 mission_id=route_id, parent_patrol_id=self._mission.parent_patrol_id,
                 loop_iteration=iteration, input_index=index,
-                next_input_index=self._chunk.waypoints[0].input_index, reason_code="WAYPOINT_OCCUPIED",
+                next_input_index=self._chunk.waypoints[0].input_index, reason_code=reason,
             )
 
     def _tick_recovery(self) -> None:
@@ -920,6 +969,22 @@ class RouteExecutorNode(Node):
             health = self._path_health
             reason = "" if health is None else str(health.reason)
             now = self._steady_now()
+            terminal_wait = getattr(self, "_terminal_pose_wait", None)
+            if terminal_wait is not None:
+                epoch, deadline = terminal_wait
+                if epoch != self._goal_epoch:
+                    self._terminal_pose_wait = None
+                elif self._pose_sample_is_fresh():
+                    self._terminal_pose_wait = None
+                    if not reason.startswith("maneuver:"):
+                        self._apply_terminal_result("succeeded")
+                    return
+                elif now >= deadline:
+                    self._terminal_pose_wait = None
+                    self._pause("ROUTE_TERMINAL_POSE_STALE")
+                    return
+                else:
+                    return
             if self._candidate_retry_at_ns is not None:
                 if self._check_candidate_goal_timeout(now):
                     return
@@ -1202,10 +1267,35 @@ class RouteExecutorNode(Node):
                 nav_goal_horizon_m=self._nav_goal_horizon_m,
             )
             return
-        self._chunk = bounded
+        self._chunk = self._credit_occupied_chunk_entry(bounded)
         self._target_offset = 0
         self._publish_paths()
         self._send_chunk()
+
+    def _credit_occupied_chunk_entry(self, chunk):
+        """Credit a soft entry already reached before handing poses to Smac."""
+        first = chunk.waypoints[0]
+        if (len(chunk.waypoints) < 2 or not eligible_checkpoint(first)
+                or not self._pose_sample_is_fresh()):
+            return chunk
+        distance = hypot(self._pose_sample.x - first.map_x, self._pose_sample.y - first.map_y)
+        if distance > min(2.5, float(self.get_parameter("waypoint_reached_tolerance_m").value)):
+            return chunk
+        _, input_index, iteration = chunk.checkpoint_occurrences[0]
+        pending = pending_checkpoint_suffix(chunk, {(iteration, input_index)})
+        if pending is chunk:
+            return chunk
+        route = self._mission.prepared
+        start = chunk.start + 1
+        if route.loop:
+            start %= len(route.waypoints)
+        self._record_checkpoint_reached(
+            CheckpointOccurrence(input_index, iteration, first.map_x, first.map_y),
+            "dispatch_pose", distance_m=distance,
+        )
+        self._mission.target_index = start
+        self._mission.loop_iteration = pending.iteration
+        return replace(pending, start=start)
 
     def _start_actions(self, waypoint_index: int, actions) -> None:
         self._action = ActionExecution(waypoint_index, actions)
@@ -1263,6 +1353,7 @@ class RouteExecutorNode(Node):
                     waypoint_index=0 if execution is None else execution.waypoint_index)
 
     def _send_chunk(self, *, require_validated_path=False) -> None:
+        self._terminal_pose_wait = None
         self._candidate_retry_at_ns = (
             self.get_clock().now().nanoseconds if require_validated_path else None
         )

@@ -68,3 +68,53 @@ Pasar ese YAML a `sim_operational.launch.py` con
 preparar el mundo georreferenciado con la librería privada de rutas y
 seleccionar el waypoint 1 como datum y spawn. Los puntos GPS, costmaps
 grabados y registros de simulación quedan fuera de Git. El bringup completo real habilita la capa por defecto. Ver [activación supervisada](../../runbooks/real-mvp.md#prueba-supervisada-de-preferencia-por-el-tramo-activo).
+
+## Reincorporación tras un bucle y validación de llegada
+
+El replay del 6 de diciembre reprodujo el retroceso de Smac hacia un objetivo
+intermedio y la vuelta hacia una meta terminal a menos de un metro. El
+ejecutor puede proponer la reincorporación de un checkpoint intermedio
+automático al recibir un bloqueo por loop o giro en U. Requiere pose fresca
+cerca del tramo de salida y reutiliza la cancelación, retención y validación
+de bypass. Los checkpoints con acciones, roles especiales o yaw explícito
+siguen protegidos. Si Nav2 informa éxito con pose vencida, el ejecutor espera
+hasta dos segundos antes de pausar por falta de confirmación. Una pose fresca
+fuera de tolerancia sigue el flujo de recuperación.
+
+Para una vuelta local de PatrullaSencillaPolo, preparar el mundo con
+`tools/prepare_georeferenced_patrol_sim.py --real-time-factor 2` y ejecutar
+Gazebo en modo servidor. Medir el cociente de segundos simulados y reales
+durante la vuelta. El factor solicitado es un objetivo de Gazebo y no un
+cambio en el paso de física ni en los límites de velocidad del vehículo.
+
+La primera corrida integral de Polo se bloqueó en el primer tramo de cinco
+poses. El replay aislado encontró un bucle de 19,8 m hacia el punto de
+arranque, que ya estaba bajo el Rover, cuando Smac recibió la tangente de
+llegada de ese punto. Retirar solo ese objetivo del pedido conservó las cuatro
+visitas pendientes y el plan superó el chequeo de maniobras. El ejecutor ahora
+acredita un punto inicial automático con odometría fresca dentro de su
+tolerancia antes del despacho y emite el evento de checkpoint alcanzado.
+
+La repetición de cuatro poses con rumbo por desplazamiento también se
+bloqueó. El primer plan se publicó con yaw global de 0°, mientras el spawn de
+Gazebo tenía yaw de −118,6°. El replay Smac con inicio a 0° volvió a disparar
+PLANNER_U_TURN. Para aislar el arranque del planificador, repetir con
+`orientation_source:=external_heading`, que en simulación proporciona un
+rumbo desde el reposo. La prueba con GNSS por desplazamiento sigue siendo
+una prueba independiente de localización.
+
+El fixture de rumbo externo usaba odometría relativa, que también reportaba
+0° en reposo. Con la pose de referencia de Gazebo, el primer plan recibió
+−118,6° y la prueba integral acotada salió del tramo inicial. Acreditó
+cinco checkpoints en 47,7 segundos simulados y activó el tramo siguiente.
+Esto valida el arranque con referencia absoluta simulada.
+
+La vuelta acelerada se bloqueó en el checkpoint siguiente a los 17
+acreditados. El ejecutor verificaba (313,22; −129,72) y la meta de Nav2
+era (313,41; −129,17). La pose quedó a 2,56 m del primero, fuera de
+la tolerancia de 2,5 m, mientras Nav2 declaró éxito repetidamente.
+El despacho ahora reutiliza en Nav2 las coordenadas de mapa calculadas por
+el ejecutor, igual que la verificación de llegada y el corredor de
+preferencia. Las solicitudes GPS sin coordenadas preparadas siguen usando
+fromLL. El cambio de servicio exige recompilar salus_interfaces y sus
+consumidores juntos.

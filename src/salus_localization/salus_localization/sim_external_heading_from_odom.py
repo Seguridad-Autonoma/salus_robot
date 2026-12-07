@@ -16,7 +16,7 @@ class SimExternalHeadingFromOdomNode(Node):
 
     def __init__(self) -> None:
         super().__init__("sim_external_heading_from_odom")
-        self.declare_parameter("odom_topic", "/odom_raw")
+        self.declare_parameter("odom_topic", "/simulation/ground_truth")
         self.declare_parameter("output_topic", "/heading/external")
         self.declare_parameter("frame_id", "base_footprint")
         self.declare_parameter("yaw_variance_rad2", 0.02)

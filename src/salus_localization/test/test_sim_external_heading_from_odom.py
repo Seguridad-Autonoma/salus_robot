@@ -20,6 +20,7 @@ def test_fixture_publishes_only_planar_orientation_with_source_timestamp() -> No
     rclpy.init()
     node = SimExternalHeadingFromOdomNode()
     try:
+        assert node.get_parameter("odom_topic").value == "/simulation/ground_truth"
         publisher = CapturingPublisher()
         node._publisher = publisher
         odometry = Odometry()

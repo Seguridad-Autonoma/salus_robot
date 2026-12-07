@@ -666,6 +666,17 @@ class NavCommandServer(Node):
             return None, "request contains multiple waypoints"
         return waypoints[0], ""
 
+    @staticmethod
+    def _prepared_map_waypoints(request, waypoints):
+        xs, ys = request.map_xs, request.map_ys
+        if not xs and not ys:
+            return None, ""
+        if not request.lats or len(xs) != len(waypoints) or len(ys) != len(waypoints):
+            return None, "prepared map positions must match the geographic waypoint arrays"
+        if not all(math.isfinite(value) for values in (xs, ys) for value in values):
+            return None, "invalid prepared map position"
+        return [(x, y, point[2]) for x, y, point in zip(xs, ys, waypoints)], ""
+
     def _on_set_goal(self, request: SetNavGoalLL.Request, response: SetNavGoalLL.Response) -> SetNavGoalLL.Response:
         deadline = request.dispatch_deadline_steady_ns
         if deadline and time.monotonic_ns() >= deadline:
@@ -681,19 +692,25 @@ class NavCommandServer(Node):
             response.ok, response.error = False, error
             self._event(DiagnosticStatus.WARN, "GOAL_REJECTED", error)
             return response
-        client = next((candidate for candidate in self._fromll_clients if candidate.service_is_ready()), None)
-        if client is None:
-            response.ok, response.error = False, "fromLL service unavailable"
-            self._event(DiagnosticStatus.ERROR, "FROMLL_FAILED", response.error)
+        map_waypoints, error = self._prepared_map_waypoints(request, waypoints)
+        if error:
+            response.error = error
+            self._event(DiagnosticStatus.WARN, "GOAL_REJECTED", error)
             return response
-        map_waypoints = []
-        for index, waypoint in enumerate(waypoints):
-            point, error = self._convert_goal_to_map(client, waypoint[0], waypoint[1])
-            if point is None:
-                response.ok, response.error = False, f"waypoint {index}: {error}"
+        if map_waypoints is None:
+            client = next((candidate for candidate in self._fromll_clients if candidate.service_is_ready()), None)
+            if client is None:
+                response.ok, response.error = False, "fromLL service unavailable"
                 self._event(DiagnosticStatus.ERROR, "FROMLL_FAILED", response.error)
                 return response
-            map_waypoints.append((point.x, point.y, waypoint[2]))
+            map_waypoints = []
+            for index, waypoint in enumerate(waypoints):
+                point, error = self._convert_goal_to_map(client, waypoint[0], waypoint[1])
+                if point is None:
+                    response.ok, response.error = False, f"waypoint {index}: {error}"
+                    self._event(DiagnosticStatus.ERROR, "FROMLL_FAILED", response.error)
+                    return response
+                map_waypoints.append((point.x, point.y, waypoint[2]))
         response.error = self._request_map_goals(
             map_waypoints,
             suppress_success_brake=bool(request.suppress_success_brake),

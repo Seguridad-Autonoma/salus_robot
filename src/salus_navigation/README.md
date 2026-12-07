@@ -18,6 +18,23 @@ autoridad de velocidad.
   y no se versionan; no se genera una máscara global PGM.
 - API de rutas: `/route_executor/set_route_mission_ll`,
   `/route_executor/cancel_route_mission` y `/route_executor/get_route_mission_state`.
+### Contratos de despacho y llegada
+
+- El ejecutor convierte la ruta a coordenadas de mapa al prepararla. Nav2
+  recibe esas mismas coordenadas y el ejecutor verifica la llegada contra el
+  mismo punto. La tolerancia terminal sigue siendo de 2,5 m. Las metas GPS
+  que llegan sin posiciones preparadas se convierten en el servidor.
+- Un waypoint inicial automático, sin acción y dentro de tolerancia se
+  acredita con odometría fresca antes del despacho. La misión conserva la
+  evidencia de llegada y el siguiente objetivo pendiente.
+- Si Nav2 anuncia éxito con la pose vencida, el ejecutor espera hasta dos
+  segundos por una muestra fresca. Si no llega, pausa la ruta. Si llega
+  fuera de tolerancia, se evalúa la recuperación.
+- Las pruebas habituales aíslan el despacho, la llegada y el rumbo de
+  arranque. En el perfil de simulación con rumbo externo, la referencia
+  absoluta proviene de Gazebo. Una vuelta completa de PatrullaSencillaPolo
+  se reserva para investigaciones puntuales.
+
 - Al iniciar un loop nuevo, `route_executor` usa posición y yaw disponibles de
   `/odometry/global` (muestra reciente según `route_progress_pose_max_age_s`,
   0,5 s por defecto) para elegir un tramo cercano cuyo avance concuerde con el
