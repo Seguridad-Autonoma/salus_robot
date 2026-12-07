@@ -1448,18 +1448,30 @@ class RouteExecutorNode(Node):
                         preview["handle"] = response
                         preview["future"] = response.get_result_async()
                     else:
+                        self._log_entry_rejection(preview, "PLANNER_REJECTED_REQUEST")
                         preview["future"] = None
                     return
                 preview["handle"] = preview["future"] = None
                 if response.status != GoalStatus.STATUS_SUCCEEDED:
+                    self._log_entry_rejection(
+                        preview, "PLANNER_ACTION_FAILED", action_status=response.status,
+                    )
                     return
                 path = response.result.path
                 points = tuple((pose.pose.position.x, pose.pose.position.y) for pose in path.poses)
                 if len(points) < 2 or path.header.frame_id != "map":
+                    self._log_entry_rejection(
+                        preview, "INVALID_PLANNER_PATH",
+                        pose_count=len(points), frame_id=path.header.frame_id,
+                    )
                     return
                 maneuver = inspect_maneuver(
                     points, robot_yaw=radians(preview["heading"]), goals=preview["goals"])
                 if maneuver.reason:
+                    self._log_entry_rejection(
+                        preview, maneuver.reason, return_m=maneuver.return_m,
+                        turn_rad=maneuver.turn_rad,
+                    )
                     return
             except Exception as exc:
                 self._entry_preview = None
@@ -1482,6 +1494,14 @@ class RouteExecutorNode(Node):
             )
             request.yaw_deg = request.yaws_deg[0] = preview["candidate"]
             self._dispatch_chunk(request)
+
+    def _log_entry_rejection(self, preview, reason, **details):
+        self._event(
+            DiagnosticStatus.WARN, "ROUTE_ENTRY_PLAN_REJECTED",
+            "entry preview rejected a candidate",
+            mission_id=self._mission.mission_id, chunk_id=self._mission.chunk_id,
+            reason_code=reason, candidate_yaw_deg=preview["candidate"], **details,
+        )
 
     def _cancel_entry_preview(self):
         preview, self._entry_preview = self._entry_preview, None
@@ -1743,6 +1763,14 @@ class RouteExecutorNode(Node):
         self._recovery_checkpoint_reached = False
         if self._mission.phase == RoutePhase.ACTIVE:
             transition(self._mission, RoutePhase.PAUSED, reason)
+            if reason.startswith("ROUTE_ENTRY_"):
+                self._event(
+                    DiagnosticStatus.WARN, "ROUTE_ENTRY_PAUSED", "route paused before Nav2 dispatch",
+                    mission_id=self._mission.mission_id,
+                    parent_patrol_id=self._mission.parent_patrol_id,
+                    chunk_id=self._mission.chunk_id, reason_code=reason.split(":", 1)[0],
+                    reason=reason,
+                )
             if self._mission.standalone_loop:
                 reason_code = {"manual takeover": "MANUAL_TAKEOVER",
                                "collision stop during waypoint action": "COLLISION_STOP"}.get(

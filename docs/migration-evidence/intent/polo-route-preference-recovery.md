@@ -118,3 +118,9 @@ el ejecutor, igual que la verificación de llegada y el corredor de
 preferencia. Las solicitudes GPS sin coordenadas preparadas siguen usando
 fromLL. El cambio de servicio exige recompilar salus_interfaces y sus
 consumidores juntos.
+
+La vista previa de entrada publica ROUTE_ENTRY_PLAN_REJECTED para cada rumbo
+rechazado y ROUTE_ENTRY_PAUSED al detenerse antes del despacho. Los eventos
+quedan correlacionados por misión y tramo, también cuando el coordinador
+posee la patrulla. Esto permite distinguir una vuelta rechazada por el guardia
+de una vista previa sin plan o vencida sin aflojar sus condiciones.

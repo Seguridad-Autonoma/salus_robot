@@ -1493,3 +1493,18 @@ def test_occupied_dispatch_entry_is_credited_only_with_fresh_soft_pose(fresh, ex
     assert result.start == mission.target_index == expected
     assert len(evidence) == expected
     assert result.waypoints[-1] == chunk.waypoints[-1]
+
+
+def test_entry_rejection_exposes_heading_and_guard_reason():
+    events = []
+    node = SimpleNamespace(
+        _mission=SimpleNamespace(mission_id="loop", chunk_id=0),
+        _event=lambda *args, **kwargs: events.append((args, kwargs)),
+    )
+    RouteExecutorNode._log_entry_rejection(node, {"candidate": -118.0}, "PLANNER_U_TURN",
+                                           return_m=3.2)
+    args, details = events[0]
+    assert args[1] == "ROUTE_ENTRY_PLAN_REJECTED"
+    assert details["reason_code"] == "PLANNER_U_TURN"
+    assert details["candidate_yaw_deg"] == -118.0
+    assert details["return_m"] == 3.2
