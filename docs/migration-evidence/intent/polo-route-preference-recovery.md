@@ -124,3 +124,23 @@ rechazado y ROUTE_ENTRY_PAUSED al detenerse antes del despacho. Los eventos
 quedan correlacionados por misión y tramo, también cuando el coordinador
 posee la patrulla. Esto permite distinguir una vuelta rechazada por el guardia
 de una vista previa sin plan o vencida sin aflojar sus condiciones.
+
+### Alternativa de entrada hacia delante
+
+Si todos los rumbos de entrada devuelven un bucle o giro en U, el
+ejecutor puede pedir un único plan sin el primer checkpoint opcional.
+Se aplica el filtro existente de posición y corredor. Se conservan los
+puntos restantes, el objetivo final y las comprobaciones de maniobra y
+de trayectoria. El punto omitido se registra como
+`PLANNER_FORWARD_REJOIN` y no se acredita como alcanzado.
+
+En Gazebo a 2×, con el coordinador de patrulla y rumbo absoluto simulado,
+el tramo libre reprodujo tres rechazos `PLANNER_LOOP`. El candidato
+alternativo permitió omitir el primer punto y acreditar los dos siguientes.
+La prueba se limitó al tramo de entrada. La localización real y la vuelta
+completa quedan fuera de esta verificación.
+
+Con el corredor bloqueado en Gazebo, Smac rechazó los tres planes con
+`PLANNER_ACTION_FAILED`. El ejecutor quedó en
+`ROUTE_ENTRY_NO_ADMISSIBLE_PLAN` antes de despachar y sin acreditar puntos.
+La suite de navegación pasó 421 pruebas.

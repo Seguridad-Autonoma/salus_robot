@@ -1508,3 +1508,27 @@ def test_entry_rejection_exposes_heading_and_guard_reason():
     assert details["reason_code"] == "PLANNER_U_TURN"
     assert details["candidate_yaw_deg"] == -118.0
     assert details["return_m"] == 3.2
+
+
+@pytest.mark.parametrize("reason,eligible,expected", [
+    ("PLANNER_LOOP", True, True),
+    ("PLANNER_U_TURN", True, True),
+    ("PLANNER_ACTION_FAILED", True, False),
+    ("PLANNER_LOOP", False, False),
+])
+def test_entry_preview_tries_forward_suffix_once(reason, eligible, expected):
+    points = (point(5, 0), point(35, 1), point(65, 2))
+    route = PreparedRoute(points, True, 3, 35.0, 120.0, 5)
+    original = RouteChunk(points, 0, 2, 0, (0, 0, 0))
+    node = SimpleNamespace(
+        _mission=SimpleNamespace(mission_id="loop", prepared=route),
+        _chunk=original, _forward_bypass_allowed=lambda key: eligible,
+    )
+    preview = dict(forward_chunk=None, rejections=[reason], start=(0., 0.), heading=0.)
+    heading = RouteExecutorNode._preview_forward_entry(node, preview)
+    assert (heading is not None) is expected
+    assert node._chunk is original
+    if expected:
+        assert preview["forward_chunk"].waypoints == points[1:]
+        assert preview["goals"][-1] == (65, 0)
+        assert RouteExecutorNode._preview_forward_entry(node, preview) is None

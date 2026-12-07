@@ -1394,6 +1394,7 @@ class RouteExecutorNode(Node):
                     "headings": iter(entry_heading_candidates(
                         request.yaws_deg[0], approach_xy, self._pose_heading_deg, *goals[:2])),
                     "deadline": self._steady_now() + 8.0, "future": None, "handle": None,
+                    "rejections": [], "forward_chunk": None,
                 }
                 return
         self._dispatch_chunk(request, require_validated_path=require_validated_path)
@@ -1406,6 +1407,30 @@ class RouteExecutorNode(Node):
         half = radians(heading) / 2.0
         pose.pose.orientation.z, pose.pose.orientation.w = sin(half), cos(half)
         return pose
+
+    def _preview_forward_entry(self, preview):
+        if (preview["forward_chunk"] is not None or not preview["rejections"]
+                or any(reason not in ("PLANNER_LOOP", "PLANNER_U_TURN")
+                       for reason in preview["rejections"])):
+            return None
+        first = self._chunk.waypoints[0]
+        if not eligible_checkpoint(first):
+            return None
+        _, index, iteration = self._chunk.checkpoint_occurrences[0]
+        if not self._forward_bypass_allowed((self._mission.mission_id, iteration, index)):
+            return None
+        suffix = pending_checkpoint_suffix(self._chunk, {(iteration, index)})
+        route = self._mission.prepared
+        suffix = replace(suffix, start=(self._chunk.start + 1) % len(route.waypoints))
+        request = chunk_goal_request(
+            suffix, route, approach_xy=preview["start"],
+            approach_heading_deg=preview["heading"],
+        )
+        preview.update(
+            forward_chunk=suffix, skipped=(iteration, index), request=request,
+            goals=[(p.map_x, p.map_y) for p in suffix.waypoints],
+        )
+        return request.yaws_deg[0]
 
     def _tick_entry_preview(self):
         with self._lock:
@@ -1425,6 +1450,8 @@ class RouteExecutorNode(Node):
                 if not self._entry_planner.server_is_ready():
                     return
                 heading = next(preview["headings"], None)
+                if heading is None:
+                    heading = self._preview_forward_entry(preview)
                 if heading is None:
                     self._entry_preview = None
                     self._pause("ROUTE_ENTRY_NO_ADMISSIBLE_PLAN")
@@ -1465,6 +1492,11 @@ class RouteExecutorNode(Node):
                         pose_count=len(points), frame_id=path.header.frame_id,
                     )
                     return
+                if (preview["forward_chunk"] is not None
+                        and hypot(points[-1][0] - preview["goals"][-1][0],
+                                  points[-1][1] - preview["goals"][-1][1]) > 0.75):
+                    self._log_entry_rejection(preview, "PREVIEW_TERMINAL_MISMATCH")
+                    return
                 maneuver = inspect_maneuver(
                     points, robot_yaw=radians(preview["heading"]), goals=preview["goals"])
                 if maneuver.reason:
@@ -1493,9 +1525,24 @@ class RouteExecutorNode(Node):
                 original_yaw_deg=request.yaws_deg[0], selected_yaw_deg=preview["candidate"],
             )
             request.yaw_deg = request.yaws_deg[0] = preview["candidate"]
+            if preview["forward_chunk"] is not None:
+                self._chunk = preview["forward_chunk"]
+                self._target_offset = len(self._chunk.waypoints) - 1
+                self._mission.target_index = self._chunk.start
+                self._mission.loop_iteration = self._chunk.iteration
+                self._publish_paths()
+                self._event(
+                    DiagnosticStatus.WARN, "ROUTE_CHECKPOINT_SKIPPED",
+                    "entry plan bypassed an optional checkpoint",
+                    mission_id=self._mission.mission_id,
+                    parent_patrol_id=self._mission.parent_patrol_id,
+                    loop_iteration=preview["skipped"][0], input_index=preview["skipped"][1],
+                    reason_code="PLANNER_FORWARD_REJOIN",
+                )
             self._dispatch_chunk(request)
 
     def _log_entry_rejection(self, preview, reason, **details):
+        preview.setdefault("rejections", []).append(reason)
         self._event(
             DiagnosticStatus.WARN, "ROUTE_ENTRY_PLAN_REJECTED",
             "entry preview rejected a candidate",
