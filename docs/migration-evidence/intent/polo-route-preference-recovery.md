@@ -144,3 +144,27 @@ Con el corredor bloqueado en Gazebo, Smac rechazó los tres planes con
 `PLANNER_ACTION_FAILED`. El ejecutor quedó en
 `ROUTE_ENTRY_NO_ADMISSIBLE_PLAN` antes de despachar y sin acreditar puntos.
 La suite de navegación pasó 421 pruebas.
+
+### Medición de la trayectoria recorrida en la entrada
+
+En la geometría reproducida, el primer checkpoint estaba unos 44° a la
+izquierda del rumbo inicial, dentro del semiplano delantero. Una regla
+basada en que el punto está detrás no se activa en este caso.
+
+Se repitió el mismo tramo con `8aecd5a`, el coordinador, perfil `r3` y
+rumbo absoluto simulado. La única diferencia de configuración fue
+`route_preference_layer.enabled`. Se midió la posición central de
+`/simulation/ground_truth` en los primeros 35 m de avance hacia el
+objetivo del tramo, desde la primera publicación del controlador.
+
+| Capa de preferencia | Distancia lateral máxima respecto de la recta al objetivo | Checkpoints alcanzados |
+| --- | ---: | ---: |
+| Activa | 2,00 m | 2 |
+| Apagada | 1,29 m | 2 |
+
+Las dos trazas cruzaron la recta. Esta prueba aísla el aporte de la capa
+en esta entrada y deja pendiente verificar cualquier ajuste en tramos
+paralelos. La preferencia sigue activa en los perfiles de producción.
+
+Con la capa apagada y el corredor totalmente bloqueado, el ejecutor
+quedó en `ROUTE_ENTRY_NO_ADMISSIBLE_PLAN` sin despachar un tramo.
