@@ -48,7 +48,8 @@ from .route_checkpoint_tracker import (
     CheckpointOccurrence, IntermediateCheckpointTracker, PoseSample,
 )
 from .route_chunker import (
-    build_chunk, limit_chunk_to_horizon, next_start, preference_waypoints, resolve_dispatch_start,
+    build_chunk, forward_entry_preference, limit_chunk_to_horizon, next_start,
+    preference_waypoints, resolve_dispatch_start,
 )
 from .route_model import RouteMission, RoutePhase, RouteWaypoint
 from .route_preparation import (
@@ -295,6 +296,7 @@ class RouteExecutorNode(Node):
         self.create_timer(0.05, self._tick_action)
         self._preview_entry = bool(self.declare_parameter("preview_patrol_entry", False).value)
         self._entry_preview = None
+        self._forward_entry_reference = None
         if self._preview_entry:
             self._entry_planner = ActionClient(
                 self, ComputePathThroughPoses, "/compute_path_through_poses")
@@ -1426,9 +1428,11 @@ class RouteExecutorNode(Node):
             suffix, route, approach_xy=preview["start"],
             approach_heading_deg=preview["heading"],
         )
+        goals = [(p.map_x, p.map_y) for p in suffix.waypoints]
+        reference = forward_entry_preference(preview["start"], ((first.map_x, first.map_y), *goals))
         preview.update(
             forward_chunk=suffix, skipped=(iteration, index), request=request,
-            goals=[(p.map_x, p.map_y) for p in suffix.waypoints],
+            goals=goals, forward_reference=reference,
         )
         return request.yaws_deg[0]
 
@@ -1527,6 +1531,8 @@ class RouteExecutorNode(Node):
             request.yaw_deg = request.yaws_deg[0] = preview["candidate"]
             if preview["forward_chunk"] is not None:
                 self._chunk = preview["forward_chunk"]
+                # Keep the preflight reference anchored to this dispatched chunk.
+                self._forward_entry_reference = (self._chunk, preview["forward_reference"])
                 self._target_offset = len(self._chunk.waypoints) - 1
                 self._mission.target_index = self._chunk.start
                 self._mission.loop_iteration = self._chunk.iteration
@@ -1983,10 +1989,21 @@ class RouteExecutorNode(Node):
             route = self._mission.prepared
             if (self._mission.phase == RoutePhase.ACTIVE
                     and route is not None and self._chunk is not None):
-                for point in preference_waypoints(route, self._chunk, self._mission.target_index):
+                preview = self._entry_preview
+                accepted = self._forward_entry_reference
+                if preview is not None and preview["forward_chunk"] is not None:
+                    points = preview["forward_reference"]
+                elif accepted is not None and accepted[0] is self._chunk:
+                    points = accepted[1]
+                else:
+                    points = (
+                        (point.map_x, point.map_y)
+                        for point in preference_waypoints(route, self._chunk, self._mission.target_index)
+                    )
+                for x, y in points:
                     pose = PoseStamped()
-                    pose.pose.position.x = point.map_x
-                    pose.pose.position.y = point.map_y
+                    pose.pose.position.x = x
+                    pose.pose.position.y = y
                     pose.pose.orientation.w = 1.0
                     message.poses.append(pose)
             self._preference_path.publish(message)

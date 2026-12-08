@@ -95,6 +95,30 @@ autoridad de velocidad.
   `NavigateThroughPoses`. Sólo los checkpoints originales incrementan el
   progreso de misión o ejecutan acciones; un sintético terminal no acredita
   un checkpoint.
+- La capa de preferencia del costmap usa el chunk activo y su predecesor
+  inmediato como referencia. Así distingue los tramos de ida y vuelta aun
+  cuando sean paralelos. El costo favorece el corredor y permite rodeos
+  cuando el camino directo está ocupado.
+- En el perfil `r3`, la vista previa de entrada prueba distintos rumbos
+  para el primer checkpoint automático cercano de la patrulla. Si todos
+  generan un bucle o giro en U, y ese checkpoint es opcional y la pose
+  está dentro del corredor de reincorporación, se puede probar una vez
+  el sufijo hacia delante. Los checkpoints con acciones, roles especiales
+  o rumbo explícito quedan protegidos. La admisión verifica maniobra,
+  objetivo terminal y vigencia de la pose inicial. Si no hay un plan
+  admisible, la misión queda en pausa antes del despacho.
+- **Empalme recto al reincorporarse.** En esa alternativa, la referencia
+  parte de la pose inicial validada y empalma con el tramo de salida
+  12 m por delante del punto omitido o de la proyección de Rover, si ya
+  avanzó más allá de ese punto. En tramos más cortos, el empalme acaba
+  en el siguiente punto. Geométricamente sólo cambia la referencia de
+  preferencia para la vista previa y ese chunk. El pedido a Nav2 conserva
+  las visitas restantes y el destino terminal. Al pasar al siguiente
+  chunk se vuelve a usar su predecesor. El punto omitido queda registrado
+  como `ROUTE_CHECKPOINT_SKIPPED` con motivo `PLANNER_FORWARD_REJOIN`.
+- El despacho y la comprobación de llegada comparten las coordenadas
+  de mapa preparadas. Para acreditar el terminal, el ejecutor comprueba
+  una pose fresca y su cercanía al objetivo, incluso si Nav2 devuelve éxito.
 - Las acciones `brake_hold` y `set_navigation_profile` se ejecutan sólo en
   checkpoints originales. Tienen estado explícito y se cancelan ante takeover,
   collision stop o cancelación de misión.

@@ -9,7 +9,8 @@ from salus_navigation.route_preparation import (
 from salus_navigation.route_preparation import validate_inputs
 from salus_navigation.route_anchor import select_anchor
 from salus_navigation.route_chunker import (
-    build_chunk, limit_chunk_to_horizon, next_start, preference_waypoints, resolve_dispatch_start,
+    build_chunk, forward_entry_preference, limit_chunk_to_horizon, next_start,
+    preference_waypoints, resolve_dispatch_start,
 )
 from salus_navigation.route_checkpoint_tracker import (
     CheckpointOccurrence, IntermediateCheckpointTracker,
@@ -36,6 +37,18 @@ def test_preference_uses_ordered_chunk_and_immediate_predecessor(start, selected
     chunk = RouteChunk(tuple(points[index] for index in selected), start, selected[-1], 0)
 
     assert tuple(point.input_index for point in preference_waypoints(route, chunk, start)) == expected
+
+
+@pytest.mark.parametrize("start,end,join", [
+    ((-4, 2), (35, 0), (12, 0)),
+    ((5, 2), (35, 0), (17, 0)),
+    ((-4, 2), (8, 0), (8, 0)),
+])
+def test_forward_entry_preference_joins_only_the_outgoing_leg(start, end, join):
+    terminal = (40, 3)
+    reference = forward_entry_preference(start, ((0, 0), end, terminal))
+    expected_tail = (terminal,) if join == end else (end, terminal)
+    assert reference == (start, join, *expected_tail)
 
 
 def test_expansion_marks_synthetic_points_and_resolves_yaw():
@@ -1531,4 +1544,5 @@ def test_entry_preview_tries_forward_suffix_once(reason, eligible, expected):
     if expected:
         assert preview["forward_chunk"].waypoints == points[1:]
         assert preview["goals"][-1] == (65, 0)
+        assert preview["forward_reference"] == ((0, 0), (17, 0), (35, 0), (65, 0))
         assert RouteExecutorNode._preview_forward_entry(node, preview) is None

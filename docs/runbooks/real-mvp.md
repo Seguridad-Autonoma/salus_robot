@@ -167,6 +167,15 @@ planificador es compartido por Nav2 y el selector de rumbo actúa solo en el
 primer tramo cercano del bucle de patrulla con rumbo automático. La selección
 no altera la velocidad, el límite de dirección ni el guard de maniobras.
 
+Si todos los rumbos probados generan un bucle o giro en U, el ejecutor
+puede probar una reincorporación que omite el primer checkpoint opcional.
+El empalme recto acompaña esa maniobra como referencia de costmap y termina
+al cambiar de chunk. Buscar `ROUTE_CHECKPOINT_SKIPPED` con motivo
+`PLANNER_FORWARD_REJOIN` y verificar el trazado en
+`/route_executor/preference_path`. La visualización cruda de `/plan`
+también puede mostrar candidatos de la vista previa.
+[Reglas de armado y despacho de la ruta](../../src/salus_navigation/README.md)
+
 Para volver al perfil habitual, seleccionar `standard` en el entorno y
 reiniciar el runtime según el mismo procedimiento. La aceptación física del
 perfil R3 queda pendiente.

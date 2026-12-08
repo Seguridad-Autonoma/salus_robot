@@ -27,6 +27,27 @@ def preference_waypoints(
     return chunk.waypoints
 
 
+def forward_entry_preference(
+    start: tuple[float, float],
+    points: tuple[tuple[float, float], ...],
+) -> tuple[tuple[float, float], ...]:
+    """Join the retained leg 12 m ahead of the omitted checkpoint or start projection."""
+    if len(points) < 2:
+        return points
+    first, next_point = points[:2]
+    dx, dy = next_point[0] - first[0], next_point[1] - first[1]
+    length = hypot(dx, dy)
+    if length < 1.0:
+        return points
+    ux, uy = dx / length, dy / length
+    projection = (start[0] - first[0]) * ux + (start[1] - first[1]) * uy
+    distance = max(0.0, projection) + 12.0
+    if distance >= length:
+        return (start, *points[1:])
+    join = first[0] + distance * ux, first[1] + distance * uy
+    return (start, join, *points[1:])
+
+
 def _distance_to_waypoint(point, x: float, y: float) -> float:
     return hypot((point.map_x or 0.0) - x, (point.map_y or 0.0) - y)
 
