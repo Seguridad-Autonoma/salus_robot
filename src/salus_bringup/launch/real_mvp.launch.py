@@ -75,7 +75,8 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("experimental_collision_restart", default_value="false"),
         DeclareLaunchArgument(
             "steering_firmware_revision",
-            default_value=EnvironmentVariable("SALUS_STEERING_FIRMWARE_REVISION", default_value=""),
+            default_value=EnvironmentVariable(
+                "SALUS_STEERING_FIRMWARE_REVISION", default_value=""),
         ),
         DeclareLaunchArgument(
             "steering_maintenance_enabled",
