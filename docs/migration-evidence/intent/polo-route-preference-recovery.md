@@ -387,3 +387,39 @@ sólo el rumbo desde reposo no reprodujo la excursión original de 3,85 m
 ni su corrección brusca. El siguiente contraste es un despacho en marcha
 desde el chunk anterior, capturando la referencia y el costmap en cada
 cambio de chunk para contrastarlos con el plan adoptado.
+
+### Despacho con referencia anterior en el mapa de costos
+
+Se reprodujo el tramo 25–26–27 con el mismo mundo libre, rumbos de
+meta y perfil. Se usaron las referencias anterior y nueva grabadas
+en la patrulla. En el ensayo en marcha, un objetivo previo llevó a
+Rover hasta el empalme sin freno de llegada. Se comparó publicar la
+referencia nueva antes del despacho con mantener la anterior durante
+aproximadamente 1,1 s simulados después del despacho. En reposo se
+repitió el contraste con pose y rumbo iniciales iguales.
+
+Tres celdas sobre la recta nueva (a 8, 25 y 40 m) tenían costo 96 con
+la referencia vieja y costo 0 con la nueva. La trayectoria adoptada se
+correlacionó por cabecera con los eventos de ObservedRpp. Los desvíos
+se miden respecto del mismo eje de ida.
+
+| Despacho | Referencia en el costmap | Desvío máximo del primer plan adoptado | Desvío físico máximo | Pico angular pedido en los últimos 15 m |
+| --- | --- | ---: | ---: | ---: |
+| En marcha | Anterior | 2,95 m | 2,91 m | 0,486 rad/s |
+| En marcha | Nueva | 0,77 m | 1,06 m | 0,085 rad/s |
+| Desde reposo | Anterior | 3,29 m | 2,10 m hasta el aborto | Sin datos en esa ventana |
+| Desde reposo | Nueva | 0,65 m | 0,61 m | 0,141 rad/s |
+
+Las dos corridas en marcha completaron las metas. En el despacho
+en marcha, las velocidades físicas iniciales fueron 1,33 y 1,57 m/s,
+y los rumbos fueron −10,99° y −8,41°, respectivamente. El contraste
+desde reposo verifica que el efecto sobre el primer plan también
+ocurre con pose y rumbo iguales.
+
+En la vuelta original se publicó la referencia nueva sólo 21 ms
+simulados antes del plan. El mapa global en este perfil se actualiza
+a 3 Hz. Se reprodujo el mecanismo, pero faltó el mapa consumido en
+esa corrida para confirmar su estado exacto. El cambio propuesto es
+condicionar el primer cálculo del tramo a una confirmación de que
+la capa aplicó su referencia al mapa, con una espera acotada y el
+comportamiento de bloqueo existente ante un vencimiento.
