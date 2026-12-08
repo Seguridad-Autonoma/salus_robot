@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import time
 from dataclasses import asdict
 from copy import deepcopy
@@ -13,7 +14,7 @@ from salus_interfaces.msg import (
     DriveTelemetry,
     VehicleCommand,
 )
-from salus_interfaces.srv import SetSimBatteryPreset, SetSimBatteryState
+from salus_interfaces.srv import SetSimBatteryPreset, SetSimBatteryState, SteeringMaintenance
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import BatteryState
@@ -321,6 +322,8 @@ class ControllerServerNode(Node):
                 )
             )
 
+        self.declare_parameter("steering_maintenance_enabled", False)
+        self.declare_parameter("steering_firmware_revision", "")
         self._client = create_transport_backend(
             node=self,
             transport_backend=self._transport_backend,
@@ -358,6 +361,19 @@ class ControllerServerNode(Node):
             self.get_logger().error(f"Remote stop state unreadable: {error}")
         if self._remote_stop_active:
             self._apply_to_controller(self._remote_stop_command())
+        if bool(self.get_parameter("steering_maintenance_enabled").value):
+            if not hasattr(self._client, "enable_steering_maintenance"):
+                raise ValueError("steering maintenance requires the real UART backend")
+            revision = str(self.get_parameter("steering_firmware_revision").value)
+            if not re.fullmatch("[0-9a-f]{8}", revision):
+                raise ValueError(
+                    "steering maintenance requires the expected eight-digit firmware SHA"
+                )
+            self._client.enable_steering_maintenance(revision)
+            self._steering_maintenance_service = self.create_service(
+                SteeringMaintenance, "/controller/steering_maintenance",
+                self._steering_maintenance_request,
+            )
         self._client.start()
 
         self.get_logger().info(
@@ -460,6 +476,20 @@ class ControllerServerNode(Node):
             and requested_speed_abs > 0.35
             and requested_speed_abs > (measured_speed_abs + 0.15)
         )
+
+    def _steering_maintenance_request(self, request, response):
+        try:
+            ticket, payload = self._client.steering_transaction(
+                request.ticket, request.operation, bytes(request.payload)
+            )
+            response.ok = True
+            response.ticket = ticket
+            response.pending = payload is None
+            if payload is not None:
+                response.payload = list(payload)
+        except ValueError as exc:
+            response.error = str(exc)
+        return response
 
     def _on_cmd_vel_final(self, msg: CmdVelFinal) -> None:
         if self._remote_stop_active:

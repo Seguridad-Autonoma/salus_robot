@@ -17,6 +17,8 @@ def generate_launch_description() -> LaunchDescription:
     serial_port = LaunchConfiguration("serial_port")
     return LaunchDescription(
         [
+            DeclareLaunchArgument("steering_firmware_revision", default_value=""),
+            DeclareLaunchArgument("steering_maintenance_enabled", default_value="false"),
             DeclareLaunchArgument("serial_port", default_value="auto"),
             DeclareLaunchArgument("battery_source", default_value="external"),
             DeclareLaunchArgument("enable_uart_remote_stop", default_value="false"),
@@ -30,6 +32,12 @@ def generate_launch_description() -> LaunchDescription:
                     {
                         "use_sim_time": False,
                         "transport_backend": "uart",
+                        "steering_firmware_revision": LaunchConfiguration(
+                            "steering_firmware_revision"
+                        ),
+                        "steering_maintenance_enabled": ParameterValue(
+                            LaunchConfiguration("steering_maintenance_enabled"), value_type=bool
+                        ),
                         "enable_uart_remote_stop": ParameterValue(
                             LaunchConfiguration("enable_uart_remote_stop"), value_type=bool
                         ),

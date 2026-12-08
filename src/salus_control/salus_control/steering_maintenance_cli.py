@@ -1,0 +1,266 @@
+"""Inspect the steering PID through the controller that owns the UART."""
+import argparse
+from collections import deque
+import json
+from pathlib import Path
+import struct
+import time
+
+import rclpy
+from salus_interfaces.msg import CmdVelFinal, DriveTelemetry, NavTelemetry
+from salus_interfaces.srv import SteeringMaintenance
+from std_msgs.msg import String
+
+
+class Observer:
+    def __init__(self, node):
+        self.node = node
+        self.client = node.create_client(SteeringMaintenance, "/controller/steering_maintenance")
+        self.drive = None
+        self.navigation = None
+        self.commands = deque(maxlen=1400)
+        self.final = deque(maxlen=1400)
+        self.subscriptions = [
+            node.create_subscription(
+                DriveTelemetry, "/controller/drive_telemetry", self.on_drive, 10
+            ),
+            node.create_subscription(
+                NavTelemetry, "/nav_command_server/telemetry", self.on_navigation, 10
+            ),
+            node.create_subscription(CmdVelFinal, "/cmd_vel_final", self.on_final, 10),
+            node.create_subscription(String, "/controller/telemetry", self.on_controller, 10),
+        ]
+
+    def on_drive(self, message):
+        self.drive = time.monotonic(), message
+
+    def on_navigation(self, message):
+        self.navigation = time.monotonic(), message
+
+    def on_final(self, message):
+        self.final.append((time.time(), message.twist.linear.x, message.twist.angular.z,
+                           message.brake_pct, message.source))
+
+    def on_controller(self, message):
+        data = json.loads(message.data)
+        stamp = data.get("timestamp", time.time())
+        self.commands.append((stamp, data.get("requested_auto_command")))
+
+    def wait(self, seconds):
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            rclpy.spin_once(self.node, timeout_sec=min(0.05, max(0.0, until - time.monotonic())))
+
+    def request(self, operation, payload=b""):
+        req = SteeringMaintenance.Request()
+        req.operation = operation
+        req.payload = list(payload)
+        until = time.monotonic() + 2.0
+        while time.monotonic() < until:
+            future = self.client.call_async(req)
+            rclpy.spin_until_future_complete(self.node, future, timeout_sec=0.5)
+            if not future.done() or future.result() is None:
+                self.client.remove_pending_request(future)
+                raise RuntimeError("controller steering service did not answer")
+            response = future.result()
+            if not response.ok:
+                raise RuntimeError(response.error)
+            if not response.pending:
+                return bytes(response.payload)
+            req.ticket = response.ticket
+            self.wait(0.045)
+        raise RuntimeError("steering transaction timed out")
+
+    def check_autonomous(self, *, start=False):
+        now = time.monotonic()
+        if self.drive is None or self.navigation is None:
+            raise RuntimeError("autonomous and drive telemetry are required")
+        drive_stamp, drive = self.drive
+        nav_stamp, nav = self.navigation
+        if (now - drive_stamp > 0.4 or now - nav_stamp > 0.5 or not drive.fresh
+                or not drive.steer_valid or not drive.drive_enabled or drive.estop
+                or not nav.goal_active or nav.manual_enabled or nav.collision_stop_active):
+            raise RuntimeError("autonomous steering trial eligibility lost")
+        if start:
+            recent = [x for x in self.final if time.time() - x[0] < 1.2]
+            if (len(recent) < 8 or recent[-1][0] - recent[0][0] < 0.7
+                    or any(source != 1 or speed < 0.65 or abs(omega) > 0.16 or brake
+                           for _, speed, omega, brake, source in recent)):
+                raise RuntimeError("select a stable straight stretch before applying a profile")
+
+
+def checked(raw):
+    if len(raw) != 8 or raw[0]:
+        raise RuntimeError(f"ESP32 rejected operation (response {raw.hex()})")
+    return raw
+
+
+def profile(raw):
+    kp, ki, kd = struct.unpack_from("<HHH", checked(raw), 1)
+    return dict(kp=kp / 100, ki=ki / 100, kd=kd / 100, temporary=bool(raw[7]))
+
+
+def status(raw):
+    checked(raw)
+    return dict(capture=["off", "armed", "capturing", "frozen"][raw[1]], samples=raw[2],
+                trigger_index=raw[3], cycle=int.from_bytes(raw[4:6], "little"),
+                profile_result=raw[6], temporary=bool(raw[7]))
+
+
+def arm_capture(observer, trigger):
+    trigger_mask = {"manual": 0, "neutral": 1, "reverse": 2, "both": 3}
+    checked(observer.request(1, bytes([trigger_mask[trigger]])))
+
+
+def download(observer, output):
+    sent = time.time()
+    position = status(observer.request(0))
+    received = time.time()
+    if position["capture"] != "frozen":
+        raise RuntimeError("no completed capture")
+    commands = list(observer.commands)
+    final = list(observer.final)
+    gains = profile(observer.request(10))
+    revision = observer.request(11).decode("ascii")
+    samples = []
+    for index in range(position["samples"]):
+        raw = observer.request(3, bytes([index]))
+        cycle, target, measured, pwm, flags = struct.unpack("<HHHbB", raw)
+        if flags & 0x80:
+            raise RuntimeError("capture changed before download completed")
+        age = (position["cycle"] - cycle) & 0xFFFF
+        samples.append({
+            "cycle": cycle,
+            "approximate_unix_s": (sent + received) / 2 - age * 0.03,
+            "target_sensor_deg": target / 100,
+            "measured_sensor_deg": None if measured == 65535 else measured / 100,
+            "pwm_percent": pwm,
+            "flags": flags,
+        })
+    with Path(output).open("x") as out:
+        json.dump({
+            "wire_version": 1,
+            "firmware_revision": revision,
+            "capture": position,
+            "profile_at_trigger": gains,
+            "clock_anchor_request_unix_s": sent,
+            "clock_anchor_reply_unix_s": received,
+            "samples": samples,
+            "jetson_commands": commands,
+            "final_commands": final,
+        }, out, indent=2)
+
+
+def capture(observer, args):
+    arm_capture(observer, args.trigger)
+    if args.trigger == "manual":
+        observer.wait(2)
+        checked(observer.request(2))
+    until = time.monotonic() + args.wait
+    while time.monotonic() < until:
+        if status(observer.request(0))["capture"] == "frozen":
+            download(observer, args.output)
+            return
+        observer.wait(0.25)
+    checked(observer.request(4))
+    raise RuntimeError("capture trigger did not complete")
+
+
+def run_trial(observer, args):
+    observer.wait(1.2)
+    observer.check_autonomous(start=True)
+    changed = False
+    try:
+        changed = True
+        checked(observer.request(6, struct.pack("<BbB", int(args.coefficient == "ki"),
+                                                args.percent, args.seconds)))
+        result = status(observer.request(0))
+        if not result["temporary"] or result["profile_result"]:
+            raise RuntimeError("profile was not applied at the PID boundary")
+        print(json.dumps(profile(observer.request(5))), flush=True)
+        if args.capture:
+            arm_capture(observer, "both")
+        until = time.monotonic() + args.seconds
+        while time.monotonic() < until:
+            observer.wait(0.35)
+            observer.check_autonomous()
+            renewal = observer.request(9)
+            if renewal[0] == 3:
+                break
+            checked(renewal)
+    finally:
+        if changed:
+            checked(observer.request(7))
+    if args.capture:
+        download(observer, args.capture)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="operation", required=True)
+    for op in ("estado", "leer-perfil", "revertir", "guardar", "desarmar"):
+        sub.add_parser(op)
+    timing = sub.add_parser("medir-tiempo")
+    timing.add_argument("action", choices=("inicio", "fin"))
+    arm_only = sub.add_parser("armar")
+    arm_only.add_argument("--trigger", choices=("neutral", "reverse", "both"), default="both")
+    sub.add_parser("disparar")
+    read = sub.add_parser("descargar")
+    read.add_argument("output")
+    arm = sub.add_parser("capturar")
+    arm.add_argument("output")
+    arm.add_argument("--trigger", choices=("manual", "neutral", "reverse", "both"), default="both")
+    arm.add_argument("--wait", type=float, default=20.0)
+    trial = sub.add_parser("probar-perfil")
+    trial.add_argument("coefficient", choices=("kp", "ki"))
+    trial.add_argument("percent", type=int, choices=range(-10, 11))
+    trial.add_argument("--capture")
+    trial.add_argument("--seconds", type=int, choices=range(1, 61), default=20)
+    args = parser.parse_args()
+    if getattr(args, "percent", None) == 0:
+        parser.error("profile delta must be nonzero")
+
+    rclpy.init(args=[])
+    node = rclpy.create_node("steering_maintenance_cli")
+    try:
+        observer = Observer(node)
+        if not observer.client.wait_for_service(timeout_sec=3):
+            raise RuntimeError("steering maintenance service is unavailable")
+        revision = observer.request(11).decode("ascii")
+        initial = status(observer.request(0))
+        initial["firmware_revision"] = revision
+        if args.operation == "estado":
+            print(json.dumps(initial))
+        elif args.operation == "medir-tiempo":
+            raw = checked(observer.request(12, bytes([int(args.action == "fin")])))
+            if args.action == "fin":
+                samples, deadlines, max_us = struct.unpack_from("<HHH", raw, 1)
+                print(json.dumps(dict(
+                    samples=samples, missed_deadlines=deadlines, max_us=max_us,
+                    p99_upper_us=None if raw[7] == 63 else (raw[7] + 1) * 100,
+                )))
+        elif args.operation == "leer-perfil":
+            print(json.dumps(profile(observer.request(5))))
+        elif args.operation == "armar":
+            arm_capture(observer, args.trigger)
+        elif args.operation == "disparar":
+            checked(observer.request(2))
+        elif args.operation == "descargar":
+            download(observer, args.output)
+        elif args.operation == "capturar":
+            capture(observer, args)
+        elif args.operation == "probar-perfil":
+            run_trial(observer, args)
+        elif args.operation == "guardar":
+            checked(observer.request(8))
+            result = status(observer.request(0))
+            if result["profile_result"] or result["temporary"]:
+                raise RuntimeError("ESP32 did not confirm persistence with traction inhibited")
+            print(json.dumps(profile(observer.request(5))))
+        else:
+            checked(observer.request(7 if args.operation == "revertir" else 4))
+    except (RuntimeError, OSError, ValueError) as exc:
+        parser.exit(1, f"{exc}\n")
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()

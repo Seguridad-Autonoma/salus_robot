@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import secrets
 import threading
 import time
 from dataclasses import dataclass
@@ -10,6 +12,7 @@ import serial
 from .controller import CommandState, DEFAULT_MAX_SPEED_MPS, DEFAULT_MAX_REVERSE_MPS
 from .protocol import EspFrameParser, decode_transport_frame, encode_pi_frame
 from .telemetry import BatteryTelemetry, Telemetry
+from .steering_wire import RESPONSE_HEADER, decode_response, encode_request
 
 
 @dataclass(slots=True)
@@ -21,6 +24,16 @@ class CommsStats:
     rx_battery_frames_ok: int = 0
     rx_crc_errors: int = 0
     rx_parse_drops: int = 0
+
+
+@dataclass(slots=True)
+class SteeringTransaction:
+    ticket: int
+    operation: int
+    frame: bytes
+    deadline: float
+    sent: bool = False
+    result: bytes | None = None
 
 
 class CommsClient:
@@ -63,6 +76,12 @@ class CommsClient:
 
         self._running = False
         self._log_enabled = False
+        self.steering_maintenance_enabled = False
+        self.steering_firmware_revision = b""
+        self._steering_lock = threading.Lock()
+        self._steering_ticket = secrets.randbelow(65535)
+        self._steering_transaction: SteeringTransaction | None = None
+        self._steering_compatible = False
 
     def start(self, *, preserve_estop: bool = False) -> None:
         if self._running:
@@ -217,16 +236,77 @@ class CommsClient:
                 pass
             time.sleep(self.tx_period_s)
 
+    def steering_transaction(self, ticket: int, operation: int, payload: bytes):
+        if not self.steering_maintenance_enabled or not self._running:
+            raise ValueError("steering maintenance is disabled")
+        now = time.monotonic()
+        with self._steering_lock:
+            pending = self._steering_transaction
+            if ticket:
+                if pending is None or pending.ticket != ticket:
+                    raise ValueError("unknown transaction")
+                if pending.result is not None:
+                    self._steering_transaction = None
+                    return ticket, pending.result
+                if now >= pending.deadline:
+                    self._steering_transaction = None
+                    self._steering_compatible = False
+                    raise ValueError("steering UART transaction timed out")
+                return ticket, None
+            if pending is not None and now < pending.deadline:
+                raise ValueError("steering UART transaction already pending")
+            if operation not in (0, 11) and not self._steering_compatible:
+                raise ValueError("read steering status to verify firmware compatibility first")
+            self._steering_ticket = self._steering_ticket % 65535 + 1
+            ticket = self._steering_ticket
+            frame = encode_request(ticket, operation, payload)
+            self._steering_transaction = SteeringTransaction(ticket, operation, frame, now + 0.85)
+            return ticket, None
+
+    def _send_steering_request(self, next_tick: float) -> None:
+        now = time.monotonic()
+        if next_tick - now < 0.008:
+            return
+        with self._steering_lock:
+            tx = self._steering_transaction
+            if tx is None or tx.sent or now >= tx.deadline:
+                return
+            with self._serial_lock:
+                serial_port = self._serial
+                try:
+                    if serial_port is None or not serial_port.is_open or serial_port.out_waiting:
+                        return
+                    # PySerial opens the POSIX device nonblocking. Do not change
+                    # termios or wait for a partial sideband write.
+                    os.write(serial_port.fileno(), tx.frame)
+                except (OSError, serial.SerialException):
+                    pass
+            tx.sent = True
+
+    def _read_steering_response(self, frame: bytes) -> None:
+        try:
+            ticket, operation, payload = decode_response(frame)
+        except ValueError:
+            return
+        with self._steering_lock:
+            tx = self._steering_transaction
+            if tx is not None and tx.sent and (tx.ticket, tx.operation) == (ticket, operation):
+                tx.result = payload
+                if operation == 11:
+                    self._steering_compatible = payload == self.steering_firmware_revision
+
     def _tx_loop(self) -> None:
         next_tick = time.monotonic()
         while not self._stop_event.is_set():
             self._write_current_frame()
             next_tick += self.tx_period_s
+            if self.steering_maintenance_enabled:
+                self._send_steering_request(next_tick)
             wait_s = max(0.0, next_tick - time.monotonic())
             self._stop_event.wait(wait_s)
 
     def _rx_loop(self) -> None:
-        parser = EspFrameParser()
+        parser = EspFrameParser(maintenance=self.steering_maintenance_enabled)
         while not self._stop_event.is_set():
             with self._serial_lock:
                 ser = self._serial
@@ -250,6 +330,9 @@ class CommsClient:
                 self._stats.rx_crc_errors = parser.crc_error_frames
 
             for frame in frames:
+                if self.steering_maintenance_enabled and frame[0] == RESPONSE_HEADER:
+                    self._read_steering_response(frame)
+                    continue
                 try:
                     frame_kind, payload = decode_transport_frame(frame)
                 except ValueError:

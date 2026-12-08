@@ -56,6 +56,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/GetZonesState.srv"
   "srv/SetSimBatteryPreset.srv"
   "srv/SetSimBatteryState.srv"
+  "srv/SteeringMaintenance.srv"
   DEPENDENCIES ackermann_msgs builtin_interfaces diagnostic_msgs geometry_msgs nav_msgs std_msgs
 )
 

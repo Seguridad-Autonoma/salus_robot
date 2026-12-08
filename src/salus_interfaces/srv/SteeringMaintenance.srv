@@ -1,0 +1,10 @@
+# Zero submits one transaction. A nonzero ticket polls that transaction.
+uint16 ticket
+uint8 operation
+uint8[<=8] payload
+---
+bool ok
+bool pending
+uint16 ticket
+uint8[<=8] payload
+string error

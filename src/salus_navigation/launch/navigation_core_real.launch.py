@@ -45,6 +45,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("route_preference", default_value="false",
                               choices=["false", "true"]),
         DeclareLaunchArgument("experimental_collision_hold", default_value="true"),
+        DeclareLaunchArgument("experimental_collision_restart", default_value="false"),
     ]
     def launch_nav2_nodes(context):
         enabled = collision_hold.perform(context).lower() == "true"
@@ -81,7 +82,10 @@ def generate_launch_description() -> LaunchDescription:
             name="path_health",
             output="screen",
             parameters=[{"use_sim_time": False, "costmap_timeout_s": 5.0,
-                         "maneuver_wait_s": ParameterValue(LaunchConfiguration("maneuver_wait_s"), value_type=float)}],
+                         "maneuver_wait_s": ParameterValue(LaunchConfiguration("maneuver_wait_s"), value_type=float),
+                         "experimental_restart_evidence": ParameterValue(
+                             LaunchConfiguration("experimental_collision_restart"), value_type=bool
+                         )}],
         ),
         Node(
             package="salus_navigation",

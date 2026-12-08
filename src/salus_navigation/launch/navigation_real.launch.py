@@ -47,6 +47,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("route_preference", default_value="false",
                               choices=["false", "true"]),
         DeclareLaunchArgument("experimental_collision_hold", default_value="true"),
+        DeclareLaunchArgument("experimental_collision_restart", default_value="false"),
         DeclareLaunchArgument("zones_runtime_dir", default_value="runtime/zones"),
         DeclareLaunchArgument("patrol_runtime_dir", default_value="runtime/patrol"),
         DeclareLaunchArgument(
@@ -76,6 +77,7 @@ def generate_launch_description() -> LaunchDescription:
             launch_arguments={
                 "use_keepout": use_keepout,
                 "experimental_collision_hold": collision_hold,
+                "experimental_collision_restart": LaunchConfiguration("experimental_collision_restart"),
                 "route_preference": LaunchConfiguration("route_preference"),
                 "patrol_turn_profile": LaunchConfiguration("patrol_turn_profile"),
             }.items(),
@@ -120,7 +122,9 @@ def generate_launch_description() -> LaunchDescription:
                 "gps_topic": "/salus/gps/fix",
                 "obstacle_detection_required": True,
                 "experimental_collision_hold": ParameterValue(collision_hold, value_type=bool),
-                "experimental_collision_restart": False,
+                "experimental_collision_restart": ParameterValue(
+                    LaunchConfiguration("experimental_collision_restart"), value_type=bool
+                ),
                 "fromll_service": "/fromLL",
             }],
         ),

@@ -150,10 +150,11 @@ def decode_transport_frame(
 class EspFrameParser:
     """Streaming parser with CRC-aware re-sync for fixed-size ESP telemetry frames."""
 
-    __slots__ = ("_buffer", "dropped_partial_frames", "crc_error_frames")
+    __slots__ = ("_buffer", "_maintenance", "dropped_partial_frames", "crc_error_frames")
 
-    def __init__(self) -> None:
+    def __init__(self, *, maintenance: bool = False) -> None:
         self._buffer = bytearray()
+        self._maintenance = maintenance
         self.dropped_partial_frames = 0
         self.crc_error_frames = 0
 
@@ -167,12 +168,13 @@ class EspFrameParser:
 
         self._buffer.extend(data)
 
+        headers = (*VALID_RX_HEADERS, 0xF2) if self._maintenance else VALID_RX_HEADERS
         while len(self._buffer) >= ESP_FRAME_SIZE:
-            if self._buffer[0] not in VALID_RX_HEADERS:
+            if self._buffer[0] not in headers:
                 header_index = min(
                     (
                         idx
-                        for idx in (self._buffer.find(header) for header in VALID_RX_HEADERS)
+                        for idx in (self._buffer.find(header) for header in headers)
                         if idx != -1
                     ),
                     default=-1,
@@ -187,6 +189,17 @@ class EspFrameParser:
 
             if len(self._buffer) < ESP_FRAME_SIZE:
                 break
+
+            if self._maintenance and self._buffer[0] == 0xF2:
+                if any(byte >> 4 != 6 for byte in self._buffer[1:25]):
+                    self.dropped_partial_frames += 1
+                    del self._buffer[0]
+                    continue
+                if len(self._buffer) < 25:
+                    break
+                frames.append(bytes(self._buffer[:25]))
+                del self._buffer[:25]
+                continue
 
             candidate = bytes(self._buffer[:ESP_FRAME_SIZE])
             expected_crc = crc8_maxim(candidate[:-1])
