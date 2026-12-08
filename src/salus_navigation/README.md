@@ -99,6 +99,10 @@ autoridad de velocidad.
   inmediato como referencia. Así distingue los tramos de ida y vuelta aun
   cuando sean paralelos. El costo favorece el corredor y permite rodeos
   cuando el camino directo está ocupado.
+- En una transición sin freno de llegada, el árbitro publica la
+  telemetría terminal de Nav2 al recibir el éxito. El ejecutor puede
+  preparar el tramo siguiente en ese momento y la frecuencia de
+  telemetría periódica se conserva para los demás estados.
 - Cuando la navegación real habilita la preferencia, el ejecutor publica
   el trazado del tramo nuevo al despacharlo y espera que el costmap
   confirme haberlo aplicado. La confirmación debe corresponder a los

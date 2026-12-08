@@ -1027,8 +1027,12 @@ class NavCommandServer(Node):
             # Cancellation/replacement callers may proceed only after the
             # terminal result has an established causal event boundary.
             self._goal_terminal_event.set()
-        if status == GoalStatus.STATUS_SUCCEEDED and not suppress_brake:
-            self._start_brake_hold(0.25, 100)
+        if status == GoalStatus.STATUS_SUCCEEDED:
+            if suppress_brake:
+                # Tell the route executor about the handoff before the next periodic tick.
+                self._publish_telemetry()
+            else:
+                self._start_brake_hold(0.25, 100)
 
     def _on_cancel_goal(self, _request: CancelNavGoal.Request, response: CancelNavGoal.Response) -> CancelNavGoal.Response:
         was_active, completed = self._cancel_goal(
@@ -1092,7 +1096,7 @@ class NavCommandServer(Node):
             message.nav_result_event_id = self._goal_result_event_id
             message.failure_code = self._failure_code or self._navigation_failure_code
             message.failure_component = self._failure_component or self._navigation_failure_component
-        self._telemetry_pub.publish(message)
+            self._telemetry_pub.publish(message)
 
 
 def main(args=None) -> None:

@@ -450,3 +450,22 @@ La variante sin confirmación disponible se pausó con
 El ensayo valida la admisión y el vencimiento. La continuidad de
 movimiento entre tramos sigue pendiente de pulir y verificar. No se
 ejecutó la patrulla completa de Polo ni hubo despliegue al rover.
+
+### Notificación inmediata de llegada para continuar la ruta
+
+El árbitro publica la telemetría terminal al recibir el éxito de
+Nav2 cuando el objetivo tiene suprimido el freno normal de llegada.
+Se conserva la publicación periódica de 5 Hz y el freno de los
+objetivos que lo requieren. El cambio no altera la selección o el
+tamaño de los tramos ni los cálculos del planificador.
+
+Se hizo una comparación A/B en la patrulla sintética de seis
+waypoints, deteniendo ambos ensayos al acreditar tres checkpoints.
+En los dos cambios observados por condición, el tiempo de reloj
+entre el éxito de Nav2 y el inicio del siguiente objetivo, descontada
+la espera de confirmación del costmap, bajó de 155/194 ms a 47/37 ms.
+La espera de confirmación cambió de 215/23 ms a 301/273 ms entre las
+corridas. El hueco total fue 370/217 ms frente a 348/310 ms y hubo
+velocidad cero en los cuatro cambios. La notificación adelanta la
+transición, pero no elimina la microparada y el tiempo total depende
+de la fase del ciclo del costmap. Pasaron 434 pruebas de navegación.
