@@ -425,7 +425,8 @@ def generate_launch_description() -> LaunchDescription:
                 "salus_navigation", "route_executor_sim.launch.py", {
                     **common,
                     "route_execution_mode": route_execution_mode,
-                    "require_route_preference_ack": LaunchConfiguration("require_route_preference_ack"),
+                    "require_route_preference_ack": LaunchConfiguration(
+                        "require_route_preference_ack"),
                     "preview_patrol_entry": PythonExpression([
                         "'", LaunchConfiguration("patrol_turn_profile"), "' == 'r3'",
                     ]),
