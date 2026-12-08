@@ -131,6 +131,7 @@ class RouteExecutorNode(Node):
         self.declare_parameter("adaptive_dense_horizon_m", 60.0)
         self.declare_parameter("nav_goal_horizon_m", 120.0)
         self.declare_parameter("route_progress_pose_max_age_s", 0.5)
+        self.declare_parameter("require_fresh_route_start_pose", False)
         self.declare_parameter("fromll_timeout_s", 2.0)
         self.declare_parameter("blocked_persistence_s", 1.5)
         self._waypoint_occupancy = WaypointOccupancy()
@@ -356,7 +357,7 @@ class RouteExecutorNode(Node):
                 )
 
     def _pose_sample_is_fresh(self) -> bool:
-        """Require current ROS and receipt times before using a loop anchor."""
+        """Require a finite position with current ROS and receipt times."""
         sample = self._pose_sample
         if sample is None:
             return False
@@ -504,11 +505,15 @@ class RouteExecutorNode(Node):
         self._preparation_rejection = reason
         self._event(
             DiagnosticStatus.WARN, "ROUTE_PREPARATION_REJECTED",
-            "route coordinate conversion failed",
+            "route preparation failed",
             preparation_id=job["epoch"], reason=reason,
         )
 
     def _activate_prepared(self, job) -> None:
+        if (self.get_parameter("require_fresh_route_start_pose").value
+                and not self._pose_sample_is_fresh()):
+            self._reject_preparation(job, "localization_pose_unavailable")
+            return
         request = job["request"]
         prepared = prepare(
             job["converted"], loop=bool(request.loop), input_count=len(job["raw"]),

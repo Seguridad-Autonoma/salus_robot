@@ -587,6 +587,29 @@ def test_loop_anchor_rejects_distance_heading_tradeoff():
     assert selection.reason == "ambiguous_forward_segments"
 
 
+def test_real_route_activation_rejects_pose_from_before_wall_clock_jump():
+    rejected = []
+    fake = SimpleNamespace(
+        _pose_sample=SimpleNamespace(
+            x=1.0, y=2.0, source_stamp_s=86.9, received_steady_s=10.0,
+        ),
+        _route_progress_pose_max_age_s=0.5,
+        _steady_now=lambda: 10.1,
+        get_clock=lambda: SimpleNamespace(
+            now=lambda: SimpleNamespace(nanoseconds=1_796_422_707_200_000_000)
+        ),
+        get_parameter=lambda _: SimpleNamespace(value=True),
+        _reject_preparation=lambda job, reason: rejected.append((job["epoch"], reason)),
+    )
+    fake._pose_sample_is_fresh = lambda: RouteExecutorNode._pose_sample_is_fresh(fake)
+
+    RouteExecutorNode._activate_prepared(fake, {"epoch": 7})
+
+    assert rejected == [(7, "localization_pose_unavailable")]
+    fake._pose_sample.source_stamp_s = 1_796_422_707.1
+    assert fake._pose_sample_is_fresh()
+
+
 def test_rejected_loop_anchor_emits_event_without_dispatching_a_goal():
     route, robot_x, robot_y = _issue_315_capture_route_geometry()
     request = SimpleNamespace(
@@ -609,6 +632,7 @@ def test_rejected_loop_anchor_emits_event_without_dispatching_a_goal():
         _event=lambda *args, **kwargs: events.append((args, kwargs)),
         _dispatch=lambda: dispatches.append(True),
         get_parameter=lambda name: SimpleNamespace(value={
+            "require_fresh_route_start_pose": False,
             "waypoint_reached_tolerance_m": 1.2,
             "route_segment_start_tolerance_m": 5.0,
         }[name]),
@@ -656,6 +680,7 @@ def test_selected_loop_anchor_emits_segment_reason_before_dispatch(parent_patrol
         _event=lambda *args, **kwargs: events.append((args, kwargs)),
         _dispatch=lambda: dispatches.append(fake._mission.target_index),
         get_parameter=lambda name: SimpleNamespace(value={
+            "require_fresh_route_start_pose": False,
             "waypoint_reached_tolerance_m": 1.2,
             "route_segment_start_tolerance_m": 5.0,
         }[name]),

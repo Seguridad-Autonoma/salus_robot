@@ -45,7 +45,9 @@ navsat_transform:
     yaw_offset: 0.0
     zero_altitude: true
     broadcast_utm_transform: false
-    publish_filtered_gps: true
+    # The optional map-to-UTM reverse conversion can terminate navsat_transform
+    # on invalid EKF output. Navigation uses /odometry/gps and /fromLL.
+    publish_filtered_gps: false
     use_odometry_yaw: false
     wait_for_datum: true
     datum: [-31.4858037, -64.2410570, 0.0]

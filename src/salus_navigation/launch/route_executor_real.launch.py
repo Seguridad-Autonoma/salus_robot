@@ -37,6 +37,7 @@ def generate_launch_description() -> LaunchDescription:
             parameters=[{
                 "use_sim_time": ParameterValue(use_sim_time, value_type=bool),
                 "route_execution_mode": route_execution_mode,
+                "require_fresh_route_start_pose": True,
                 "preview_patrol_entry": ParameterValue(
                     LaunchConfiguration("preview_patrol_entry"), value_type=bool),
                 "adaptive_dense_leg_max_m": ParameterValue(

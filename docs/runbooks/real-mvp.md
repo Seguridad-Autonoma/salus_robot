@@ -186,3 +186,23 @@ procedimiento anterior. La prueba R3 es un arranque separado con el
 operador presente. Ante un fallo de readiness, detener el servicio,
 recuperar el SHA anterior con su runtime preparado y volver a verificar
 readiness antes de reanudar la operación.
+
+## Sincronización de reloj y preparación de rutas
+
+El ejecutor compartido del contenedor real exige que `timedatectl show --property=NTPSynchronized --value`
+devuelva `yes` antes de lanzar ROS. Si el reloj todavía no se ha sincronizado,
+el servicio vuelve a intentar según su política habitual de systemd. Revisar
+el journal de sincronización del host si la condición persiste.
+
+El 4 de diciembre de 2026, la primera sincronización en Jetson ocurrió con
+ROS activo. Dos milisegundos después, `navsat_transform` abortó con un error
+UTM de GeographicLib y el ejecutor empezó a rechazar rutas porque `fromLL`
+no estaba disponible. El registro de ese instante se perdió por rotación,
+por lo que la muestra exacta sigue sin identificarse.
+
+El perfil real deshabilita la salida opcional `/gps/filtered` para evitar
+la conversión inversa automática de la pose del EKF. Conserva
+`/odometry/gps` y `/fromLL`. El parámetro booleano
+`require_fresh_route_start_pose` vale `false` en el nodo y se activa en el
+launch real. Antes de activar una ruta, exige una posición finita y
+reciente según `route_progress_pose_max_age_s`.

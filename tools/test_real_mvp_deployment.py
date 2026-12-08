@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Static contract tests for the real MVP deployment assets."""
 
+import os
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 
 
@@ -53,6 +55,34 @@ class DeploymentContractTests(unittest.TestCase):
         self.assertIn("camera_presets_file:=${SALUS_CAMERA_PRESETS_FILE}", text)
         self.assertNotIn("password", text.lower())
         self.assertNotIn("--privileged", text)
+
+    def test_real_runtime_waits_for_clock_sync_before_launch(self) -> None:
+        runtime = ROOT / "tools/real_runtime_exec.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            timedatectl = Path(tmp) / "timedatectl"
+            timedatectl.write_text('#!/bin/sh\nprintf "%s\\n" "$TEST_CLOCK_SYNC"\n')
+            timedatectl.chmod(0o755)
+            env = {
+                "PATH": f"{tmp}:{os.defpath}",
+                "SALUS_REAL_CACHE_DIR": f"{tmp}/missing-cache",
+            }
+            git = Path(tmp) / "git"
+            git.write_text('#!/bin/sh\nprintf " M tools/real_runtime_exec.sh\\n"\n')
+            git.chmod(0o755)
+            for sync_state, expected in (
+                ("no", "requires a synchronized host clock"),
+                ("", "requires a synchronized host clock"),
+                ("yes", "working tree is dirty"),
+            ):
+                with self.subTest(sync_state=sync_state):
+                    result = subprocess.run(
+                        ["bash", str(runtime), "--container-name",
+                         "salus-robot-real-runtime", "--", "true"],
+                        env={**env, "TEST_CLOCK_SYNC": sync_state},
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(expected, result.stderr)
 
     def test_runtime_container_identity_is_only_for_the_main_launch(self) -> None:
         runtime = (ROOT / "tools/real_runtime_exec.sh").read_text(encoding="utf-8")

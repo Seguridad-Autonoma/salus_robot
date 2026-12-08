@@ -48,6 +48,13 @@ if (($# == 0)); then
   exit 2
 fi
 
+# Field wrappers and the stock service share this named robot runtime.
+if [[ "${container_name}" == salus-robot-real-runtime ]] &&
+   [[ "$(timedatectl show --property=NTPSynchronized --value)" != yes ]]; then
+  echo "SALUS real startup requires a synchronized host clock" >&2
+  exit 1
+fi
+
 if [[ -n "$(git -C "${SALUS_REPO_DIR}" status --porcelain)" ]]; then
   echo "working tree is dirty; run ./tools/prepare_real_runtime.sh" >&2
   exit 1
