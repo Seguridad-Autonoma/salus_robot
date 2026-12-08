@@ -323,3 +323,40 @@ Con el código de la rama, el tramo corto en Gazebo produjo tres
 `PLANNER_LOOP`, seleccionó `PLANNER_FORWARD_REJOIN` y acreditó los
 dos puntos siguientes. Compiló `salus_navigation` y pasaron 424
 pruebas de navegación en Humble.
+
+### Geometría que precede a la inversión en recta
+
+Se proyectó la huella física y el plan publicado a los 1985,51 s sobre
+el tramo activo de preferencia 25–26 (índices de ruta expandida desde
+cero). El tramo 25–26 mide 51,1 m y la continuación 26–27 gira sólo
+0,54°. La presencia del tramo paralelo de vuelta explica por qué la
+distancia al segmento más cercano de toda la misión subestimó este
+desvío.
+
+El plan publicado salió casi sobre el tramo de ida y se alejó hacia el
+paralelo. A 40 m de avance sobre el eje, la separación era 3,02 m. En
+los siguientes 8,7 m, el plan volvió a 0,24 m del eje cerca del punto
+26, todavía intermedio dentro del chunk. Rover llegó a 3,85 m del eje
+a los 2013 s. Entre 2013 y 2020 s se acercó hasta 0,46 m, mientras
+el rumbo pasó de −1,8° a −37,5° y volvió a −1,4°. El rumbo de la
+recta era −4,2°. La recuperación lateral ya estaba en curso antes de
+que se publicara el plan siguiente a los 2018,41 s.
+
+Una reconstrucción de Regulated Pure Pursuit con pose física y el
+último plan publicado coincidió en el sentido del giro en 62 de 69
+muestras con consigna de magnitud igual o superior a 0,04 rad/s. La
+inversión reconstruida ocurrió unos 0,8 s más tarde que la orden
+registrada y el error absoluto medio fue 0,20 rad/s. La traza carece
+de la pose TF, la trayectoria adoptada y el punto de seguimiento
+exactos por ciclo. Es evidencia de que la geometría permite producir
+la corrección, con incertidumbre sobre el seguimiento exacto.
+
+Hipótesis para reproducir en Gazebo: el plan prolonga un rumbo de
+entrada unos 4° desalineado y vuelve demasiado tarde al carril de ida
+para pasar por el punto intermedio 26. Repetir el tramo 25–26–27 con
+idénticas metas, posición, mapa y perfil, variando sólo el rumbo
+inicial entre el registrado y el alineado con la recta. Registrar el
+plan adoptado y `/lookahead_point`, además de la referencia, odometría,
+posición física y consigna. Comparar desvío respecto del tramo activo
+y pico de corrección. Si la excursión persiste al alinear el rumbo,
+aislar la orientación exigida en el punto 26 y el costmap.
