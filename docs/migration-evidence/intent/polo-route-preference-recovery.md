@@ -360,3 +360,30 @@ plan adoptado y `/lookahead_point`, además de la referencia, odometría,
 posición física y consigna. Comparar desvío respecto del tramo activo
 y pico de corrección. Si la excursión persiste al alinear el rumbo,
 aislar la orientación exigida en el punto 26 y el costmap.
+
+### Prueba del rumbo inicial en el tramo 25–26–27
+
+En Gazebo se trasladó al origen la geometría de la referencia grabada,
+conservando sus ángulos, distancias y las dos metas 26 y 27. La prueba
+envió ambas metas juntas vía `SetNavGoalLL`, con rumbos reconstruidos
+a partir de las tangentes y el perfil `r3`. El tramo de preferencia se
+publicó desde antes del despacho. La ejecución de la patrulla original
+llegaba en movimiento; las tres variantes de este ensayo salieron en
+reposo. El mundo libre y los parámetros fueron comunes a todas.
+
+Se capturó `/simulation/ground_truth`, `/cmd_vel_final`,
+`/lookahead_point` y `/controller_server/path_events`. Los primeros
+planes adoptados se identificaron por la cabecera original de `/plan`.
+El desvío se midió respecto del eje de ida 25–26.
+
+| Rumbo de salida | Desvío máximo del primer plan adoptado | Desvío físico máximo | Mayor cambio de rumbo en 0,6 s en los últimos 15 m |
+| --- | ---: | ---: | ---: |
+| −9,72° registrado al publicarse el plan | 0,79 m | 0,75 m | 3,58° |
+| −4,17° alineado con la recta | 0,76 m | 0,81 m | 4,66° |
+| 0° aproximado en el avance original | 0,80 m | 0,79 m | 2,13° |
+
+Las tres variantes completaron las metas en 54–55 s simulados. Variar
+sólo el rumbo desde reposo no reprodujo la excursión original de 3,85 m
+ni su corrección brusca. El siguiente contraste es un despacho en marcha
+desde el chunk anterior, capturando la referencia y el costmap en cada
+cambio de chunk para contrastarlos con el plan adoptado.
