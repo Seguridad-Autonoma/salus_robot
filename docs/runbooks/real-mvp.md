@@ -218,8 +218,8 @@ reciente según `route_progress_pose_max_age_s`.
 
 ## Prueba supervisada de preferencia por el tramo activo
 
-El arranque real `real_mvp.launch.py` habilita la preferencia por defecto. El
-archivo de entorno puede fijar explícitamente `SALUS_ROUTE_PREFERENCE=true`
+El arranque real `real_mvp.launch.py` deja la preferencia desactivada por
+defecto. Fijar `SALUS_ROUTE_PREFERENCE=true` en el archivo de entorno
 para la prueba supervisada. `real_runtime_exec.sh` transmite el valor al contenedor,
 también cuando se usa un wrapper de campo. Un lanzamiento directo puede pasar
 `route_preference:=true` a `real_mvp.launch.py`.
@@ -228,12 +228,15 @@ Con el rover detenido y el servicio iniciado, consultar dentro del contenedor:
 
 ```bash
 ros2 param get /global_costmap/global_costmap route_preference_layer.enabled
+ros2 param get /route_executor require_route_preference_ack
 ros2 param get /planner_server GridBased.minimum_turning_radius
 ```
 
-La primera consulta debe devolver `true`. La segunda comprueba el radio
+Las dos primeras consultas deben devolver `true`. La tercera comprueba el radio
 seleccionado por el perfil de giro. La capa aplica un costo suave al costmap
 global y conserva los costos de obstáculos. Para volver al perfil base, poner
 `SALUS_ROUTE_PREFERENCE=false` y reiniciar el servicio siguiendo el procedimiento
 habitual de operación real. La primera pasada queda pendiente de validación
-supervisada en hardware.
+supervisada en hardware. El ejecutor, el servicio de metas geográficas y
+sus consumidores deben usar el mismo overlay de `salus_interfaces`, ya
+que el servicio admite coordenadas de mapa preparadas.

@@ -67,7 +67,7 @@ Pasar ese YAML a `sim_operational.launch.py` con
 `nav2_params_file:=<ruta>` y usar `patrol_turn_profile:=r3`. Para Polo 52,
 preparar el mundo georreferenciado con la librería privada de rutas y
 seleccionar el waypoint 1 como datum y spawn. Los puntos GPS, costmaps
-grabados y registros de simulación quedan fuera de Git. El bringup completo real habilita la capa por defecto. Ver [activación supervisada](../../runbooks/real-mvp.md#prueba-supervisada-de-preferencia-por-el-tramo-activo).
+grabados y registros de simulación quedan fuera de Git. El bringup completo real permite habilitar la capa de forma explícita. Ver [activación supervisada](../../runbooks/real-mvp.md#prueba-supervisada-de-preferencia-por-el-tramo-activo).
 
 ## Reincorporación tras un bucle y validación de llegada
 
@@ -164,7 +164,7 @@ objetivo del tramo, desde la primera publicación del controlador.
 
 Las dos trazas cruzaron la recta. Esta prueba aísla el aporte de la capa
 en esta entrada y deja pendiente verificar cualquier ajuste en tramos
-paralelos. La preferencia sigue activa en los perfiles de producción.
+paralelos. La preferencia se mantuvo activa en las demás corridas comparables.
 
 Con la capa apagada y el corredor totalmente bloqueado, el ejecutor
 quedó en `ROUTE_ENTRY_NO_ADMISSIBLE_PLAN` sin despachar un tramo.
@@ -469,3 +469,14 @@ corridas. El hueco total fue 370/217 ms frente a 348/310 ms y hubo
 velocidad cero en los cuatro cambios. La notificación adelanta la
 transición, pero no elimina la microparada y el tiempo total depende
 de la fase del ciclo del costmap. Pasaron 434 pruebas de navegación.
+
+### Integración para el runtime real
+
+La integración a main conserva la confirmación del costmap, el empalme
+recto y la notificación inmediata de llegada. La preferencia y su
+confirmación se habilitan juntas mediante `SALUS_ROUTE_PREFERENCE=true`
+en el runtime real y quedan desactivadas por defecto hasta la prueba
+supervisada. El empalme usa la vista previa del perfil `r3`.
+La agrupación experimental de puntos separados pertenece a una rama
+de pruebas. La evidencia de Gazebo respalda la integración del código,
+con la verificación física de continuidad y del giro de Polo pendiente.

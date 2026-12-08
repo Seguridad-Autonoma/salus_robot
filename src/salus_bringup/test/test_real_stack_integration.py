@@ -515,6 +515,7 @@ def _run_integration(log_root: Path, runtime_dir: Path, turn_profile: str) -> No
         for node_name, param in (
             ("planner_server", "GridBased.minimum_turning_radius"),
             ("route_executor", "preview_patrol_entry"),
+            ("route_executor", "require_route_preference_ack"),
             ("global_costmap/global_costmap", "route_preference_layer.enabled"),
             ("controller_server", "FollowPath.desired_linear_vel"),
             ("controller_server", "FollowPath.plugin"),
@@ -524,7 +525,8 @@ def _run_integration(log_root: Path, runtime_dir: Path, turn_profile: str) -> No
             future = client.call_async(GetParameters.Request(names=[param]))
             harness.wait_for(lambda: future.done(), 5.0, f"{param} response")
             value, = future.result().values
-            if param in ("preview_patrol_entry", "route_preference_layer.enabled"):
+            if param in ("preview_patrol_entry", "route_preference_layer.enabled",
+                         "require_route_preference_ack"):
                 assert value.bool_value == (turn_profile == "r3")
             elif node_name == "planner_server":
                 assert value.double_value == (3.0 if turn_profile == "r3" else 4.0)
