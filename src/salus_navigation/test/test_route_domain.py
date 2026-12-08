@@ -1591,3 +1591,26 @@ def test_preference_pending_dispatch_is_bounded_and_cancelable(epoch, waited, re
     RouteExecutorNode._tick_preference_dispatch(node)
     assert outcomes == ([] if outcome is None else [outcome])
     assert (node._preference_dispatch is not None) is (epoch == 8 and not ready and waited < 1.5)
+
+
+@pytest.mark.parametrize("middle_y,last_x,cap,hard,expected", [
+    (0.0, 48.0, 5, False, 3),
+    (1.0, 48.0, 5, False, 2),
+    (0.0, 61.0, 5, False, 2),
+    (0.0, 48.0, 2, False, 2),
+    (0.0, 48.0, 5, True, 2),
+])
+def test_sparse_straight_extension_respects_geometry_horizon_and_hard_checkpoints(
+        middle_y, last_x, cap, hard, expected):
+    points = (
+        point(0.0, 0),
+        RouteWaypoint(0, 0, nan, 1, map_x=24.0, map_y=middle_y),
+        RouteWaypoint(0, 0, 0.0 if hard else nan, 2,
+                      map_x=last_x, map_y=0.0, yaw_explicit=hard),
+    )
+    route = PreparedRoute(points, False, 3, 35.0, 120.0, cap)
+    chunk = build_chunk(route, 0, mode="adaptive_dense",
+                        adaptive_dense_leg_max_m=20, adaptive_dense_horizon_m=60,
+                        allow_sparse_straight=True)
+    assert chunk.waypoints == points[:expected]
+    assert build_chunk(route, 0, mode="adaptive_dense").waypoints == points[:2]

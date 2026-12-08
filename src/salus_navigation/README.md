@@ -99,6 +99,15 @@ autoridad de velocidad.
   inmediato como referencia. Así distingue los tramos de ida y vuelta aun
   cuando sean paralelos. El costo favorece el corredor y permite rodeos
   cuando el camino directo está ocupado.
+- La opción experimental de simulación `adaptive_dense_sparse_straight:=true`
+  permite a `adaptive_dense` agrupar puntos de paso separados por
+  más de 20 m si caben en el horizonte de agrupación de 60 m, respetan
+  el límite de poses configurado y avanzan dentro de un mismo corredor
+  recto. Para esta extensión, el trazado debe quedar a menos de 35 cm
+  de la línea entre sus extremos y cada segmento debe desviarse como
+  máximo unos 8° respecto de esa línea. Los puntos con acciones, roles
+  especiales y rumbos explícitos conservan sus límites de despacho.
+  Los waypoints interiores siguen acreditándose por odometría.
 - En una transición sin freno de llegada, el árbitro publica la
   telemetría terminal de Nav2 al recibir el éxito. El ejecutor puede
   preparar el tramo siguiente en ese momento y la frecuencia de

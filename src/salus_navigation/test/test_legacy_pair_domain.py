@@ -97,9 +97,9 @@ def test_adaptive_dense_groups_an_ordered_cluster_larger_than_a_pair():
     )
 
 
-def test_adaptive_dense_falls_back_to_a_legacy_pair_across_a_long_leg():
+def test_adaptive_dense_falls_back_to_a_legacy_pair_across_a_long_corner():
     prepared = route([
-        point(0, 0), point(12, 1), point(16, 2), point(20, 3),
+        point(0, 0), point(12, 1), point(16, 2, y=2), point(20, 3, y=3),
     ])
 
     chunk = build_chunk(
@@ -108,6 +108,7 @@ def test_adaptive_dense_falls_back_to_a_legacy_pair_across_a_long_leg():
         mode="adaptive_dense",
         adaptive_dense_leg_max_m=5.0,
         adaptive_dense_horizon_m=35.0,
+        allow_sparse_straight=True,
     )
 
     assert indices(chunk) == [0, 1]
@@ -125,9 +126,10 @@ def test_adaptive_dense_uses_route_order_not_spatial_loop_proximity():
         mode="adaptive_dense",
         adaptive_dense_leg_max_m=5.0,
         adaptive_dense_horizon_m=35.0,
+        allow_sparse_straight=True,
     )
 
-    assert indices(chunk) == [0, 1]
+    assert indices(chunk) == [0, 1, 2]
 
 
 def test_adaptive_dense_stops_at_an_action_or_explicit_yaw_boundary():

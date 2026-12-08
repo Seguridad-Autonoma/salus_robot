@@ -132,6 +132,8 @@ class RouteExecutorNode(Node):
         self.declare_parameter("route_execution_mode", "adaptive_dense")
         self.declare_parameter("adaptive_dense_leg_max_m", 20.0)
         self.declare_parameter("adaptive_dense_horizon_m", 60.0)
+        self._allow_sparse_straight = bool(self.declare_parameter(
+            "adaptive_dense_sparse_straight", False).value)
         self.declare_parameter("nav_goal_horizon_m", 120.0)
         self.declare_parameter("route_progress_pose_max_age_s", 0.5)
         self.declare_parameter("require_fresh_route_start_pose", False)
@@ -1260,6 +1262,7 @@ class RouteExecutorNode(Node):
             mode=self._route_execution_mode,
             adaptive_dense_leg_max_m=self._adaptive_dense_leg_max_m,
             adaptive_dense_horizon_m=self._adaptive_dense_horizon_m,
+            allow_sparse_straight=self._allow_sparse_straight,
         )
         if self._chunk is None:
             self._complete()

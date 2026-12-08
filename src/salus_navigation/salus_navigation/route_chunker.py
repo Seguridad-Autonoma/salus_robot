@@ -186,6 +186,32 @@ def _next_key_index(route: PreparedRoute, index: int, start: int) -> int | None:
     return None
 
 
+def _straight_pass_through(points: list[RouteWaypoint]) -> bool:
+    """Keep only forward pass-through poses within 35 cm of the same chord."""
+    if any(p.key and not _legacy_pair_eligible(p) for p in points):
+        return False
+    if any(p.map_x is None or p.map_y is None
+           or not isfinite(p.map_x) or not isfinite(p.map_y) for p in points):
+        return False
+    start, end = points[0], points[-1]
+    dx, dy = end.map_x - start.map_x, end.map_y - start.map_y
+    length = hypot(dx, dy)
+    if length <= 0.0:
+        return False
+    ux, uy = dx / length, dy / length
+    last_station = last_offset = 0.0
+    for point in points[1:]:
+        x, y = point.map_x - start.map_x, point.map_y - start.map_y
+        station = x * ux + y * uy
+        offset = x * uy - y * ux
+        advance = station - last_station
+        # A 0.14 lateral slope bounds each leg to approximately eight degrees.
+        if advance <= 0.0 or abs(offset) > 0.35 or abs(offset - last_offset) > 0.14 * advance:
+            return False
+        last_station, last_offset = station, offset
+    return True
+
+
 def _build_adaptive_dense_chunk(
     route: PreparedRoute,
     start: int,
@@ -193,6 +219,7 @@ def _build_adaptive_dense_chunk(
     *,
     dense_leg_max_m: float,
     dense_horizon_m: float,
+    allow_sparse_straight: bool,
 ) -> RouteChunk | None:
     """Build a legacy-pair window extended across a dense ordered run.
 
@@ -215,6 +242,7 @@ def _build_adaptive_dense_chunk(
     first = points[index]
     first_is_pairable = _legacy_pair_eligible(first)
     key_indices = []
+    extended_straight = False
 
     while True:
         point = points[index]
@@ -233,8 +261,8 @@ def _build_adaptive_dense_chunk(
             if next_key is None:
                 break
             # The first two real checkpoints are the legacy-pair baseline.
-            # Extending beyond them requires both adjacent legs to be dense
-            # and the ordered physical horizon to remain bounded.
+            # A sparse extension is allowed only along one straight corridor,
+            # within the same horizon and the configured pose budget.
             if len(key_indices) >= 2:
                 previous_key = key_indices[-2]
                 previous_leg = _route_distance(
@@ -243,12 +271,19 @@ def _build_adaptive_dense_chunk(
                     points, index, next_key, loop=route.loop)
                 span_to_next = _route_distance(
                     points, start, next_key, loop=route.loop)
-                if (
-                    previous_leg > dense_leg_max_m
-                    or next_leg > dense_leg_max_m
-                    or span_to_next > dense_horizon_m
-                ):
+                if span_to_next > dense_horizon_m:
                     break
+                if extended_straight or max(previous_leg, next_leg) > dense_leg_max_m:
+                    if not allow_sparse_straight:
+                        break
+                    extra_count = (next_key - index) % total
+                    if len(selected) + extra_count > route.chunk_max_waypoints:
+                        break
+                    extension = [points[(index + step) % total]
+                                 for step in range(1, extra_count + 1)]
+                    if not _straight_pass_through(selected + extension):
+                        break
+                    extended_straight = True
 
         next_index = index + 1
         if route.loop:
@@ -348,6 +383,7 @@ def build_chunk(
     mode: str = "single_checkpoint",
     adaptive_dense_leg_max_m: float = 8.0,
     adaptive_dense_horizon_m: float = 35.0,
+    allow_sparse_straight: bool = False,
 ) -> RouteChunk | None:
     if mode == "legacy_pair":
         return _build_legacy_pair_chunk(route, start, iteration)
@@ -358,6 +394,7 @@ def build_chunk(
             iteration,
             dense_leg_max_m=float(adaptive_dense_leg_max_m),
             dense_horizon_m=float(adaptive_dense_horizon_m),
+            allow_sparse_straight=allow_sparse_straight,
         )
     if mode != "single_checkpoint":
         raise ValueError(

@@ -23,6 +23,7 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument("adaptive_dense_leg_max_m", default_value="20.0"),
         DeclareLaunchArgument("adaptive_dense_horizon_m", default_value="60.0"),
+        DeclareLaunchArgument("adaptive_dense_sparse_straight", default_value="false"),
         DeclareLaunchArgument("nav_goal_horizon_m", default_value="120.0"),
         DeclareLaunchArgument(
             "route_progress_pose_max_age_s", default_value="0.5"),
@@ -44,6 +45,8 @@ def generate_launch_description():
                     LaunchConfiguration("experimental_waypoint_occupancy_evidence"), value_type=bool),
                 "adaptive_dense_leg_max_m": ParameterValue(
                     adaptive_dense_leg_max_m, value_type=float),
+                "adaptive_dense_sparse_straight": ParameterValue(
+                    LaunchConfiguration("adaptive_dense_sparse_straight"), value_type=bool),
                 "adaptive_dense_horizon_m": ParameterValue(
                     adaptive_dense_horizon_m, value_type=float),
                 "nav_goal_horizon_m": ParameterValue(

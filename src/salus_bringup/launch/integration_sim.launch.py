@@ -158,6 +158,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("require_route_preference_ack", default_value="false"),
             DeclareLaunchArgument("adaptive_dense_leg_max_m", default_value="20.0"),
             DeclareLaunchArgument("adaptive_dense_horizon_m", default_value="60.0"),
+            DeclareLaunchArgument("adaptive_dense_sparse_straight", default_value="false"),
             DeclareLaunchArgument("nav_goal_horizon_m", default_value="120.0"),
             DeclareLaunchArgument(
                 "route_progress_pose_max_age_s", default_value="0.5"),
@@ -432,6 +433,7 @@ def generate_launch_description() -> LaunchDescription:
                     "experimental_waypoint_occupancy_evidence": experimental_collision_hold,
                     "adaptive_dense_leg_max_m": adaptive_dense_leg_max_m,
                     "adaptive_dense_horizon_m": adaptive_dense_horizon_m,
+                    "adaptive_dense_sparse_straight": LaunchConfiguration("adaptive_dense_sparse_straight"),
                     "nav_goal_horizon_m": nav_goal_horizon_m,
                     "route_progress_pose_max_age_s": route_progress_pose_max_age_s,
                 },

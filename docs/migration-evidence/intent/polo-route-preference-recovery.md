@@ -469,3 +469,32 @@ corridas. El hueco total fue 370/217 ms frente a 348/310 ms y hubo
 velocidad cero en los cuatro cambios. La notificación adelanta la
 transición, pero no elimina la microparada y el tiempo total depende
 de la fase del ciclo del costmap. Pasaron 434 pruebas de navegación.
+
+### Agrupación experimental de puntos de paso en recta
+
+La extensión de `adaptive_dense` para puntos espaciados se limita al
+horizonte actual de 60 m y al presupuesto de poses. Exige avance
+ordenado, menos de 35 cm de separación del eje y un ángulo por
+segmento de unos 8° como máximo. Se mantienen los límites de
+checkpoints con acciones, roles especiales o rumbo explícito.
+Se ofrece como opción de simulación `adaptive_dense_sparse_straight`,
+apagada por defecto.
+
+En una recta de cuatro puntos separados 24 m, ambas configuraciones
+acreditaron cuatro checkpoints en dos despachos. La agrupación movió
+la única transición intermedia del segundo al tercer punto. En el
+segundo, la velocidad mínima subió de 0 a 1,57 m/s. El desvío lateral
+máximo medido fue 0,64 m con la referencia y 0,22 m con la agrupación.
+
+En la recta de cinco puntos separados 22 m, la referencia hizo
+tres despachos sin reintentos. La agrupación hizo dos tramos lógicos.
+La primera corrida necesitó volver a despachar el segundo tras un
+`NAV_ABORTED`: el controlador informó que el plan transformado
+tenía cero poses. En una repetición aislada completó los cinco
+checkpoints en dos despachos, sin abortos, y pasó por el segundo
+a más de 1,59 m/s. Se registraron los planes adoptados y el
+desvío máximo fue 0,21 m, frente a 0,22 m con la referencia.
+El fallo de transición de la primera corrida sigue sin causa aislada.
+
+Compilaron `salus_navigation` y `salus_bringup` y pasaron 439 pruebas
+de navegación. La patrulla completa de Polo queda fuera del ensayo.
