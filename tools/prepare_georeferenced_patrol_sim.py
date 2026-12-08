@@ -117,6 +117,7 @@ def _write_world(
     longitude: float,
     yaw_deg: float,
     plane_size_m: float,
+    real_time_factor: float | None,
 ) -> None:
     tree = ET.parse(source_world)
     spherical = tree.find(".//spherical_coordinates")
@@ -136,6 +137,16 @@ def _write_world(
         ".//model[@name='ground_plane']//geometry/plane/size"
     ):
         plane_size_node.text = f"{plane_size_m:.3f} {plane_size_m:.3f}"
+    if real_time_factor is not None:
+        if not math.isfinite(real_time_factor) or real_time_factor <= 0:
+            raise RoutePreparationError("real-time factor must be positive and finite")
+        physics = tree.find(".//physics")
+        if physics is None:
+            raise RoutePreparationError("source world does not contain a physics profile")
+        factor = physics.find("real_time_factor")
+        if factor is None:
+            factor = ET.SubElement(physics, "real_time_factor")
+        factor.text = str(real_time_factor)
     tree.write(destination, encoding="utf-8", xml_declaration=True)
     os.chmod(destination, 0o600)
 
@@ -157,6 +168,7 @@ def prepare_artifacts(
     output_dir: Path,
     container_root: str = DEFAULT_CONTAINER_ROOT,
     datum_yaw_deg: float = 0.0,
+    real_time_factor: float | None = None,
 ) -> dict[str, Any]:
     """Create the private and sanitized artifacts needed for one georeferenced run."""
     routes = _load_routes(routes_file)
@@ -221,6 +233,7 @@ def prepare_artifacts(
         datum_lon,
         datum_yaw_deg,
         ground_plane_size_m,
+        real_time_factor,
     )
     _write_private(
         mission_path,
@@ -325,6 +338,7 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--container-root", default=DEFAULT_CONTAINER_ROOT)
     parser.add_argument("--datum-yaw-deg", default=0.0, type=float)
+    parser.add_argument("--real-time-factor", type=float)
     args = parser.parse_args()
     result = prepare_artifacts(
         routes_file=args.routes_file,
@@ -333,6 +347,7 @@ def main() -> int:
         output_dir=args.output_dir,
         container_root=args.container_root,
         datum_yaw_deg=args.datum_yaw_deg,
+        real_time_factor=args.real_time_factor,
     )
     print(
         "prepared georeferenced patrol artifacts "

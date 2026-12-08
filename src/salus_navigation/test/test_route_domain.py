@@ -9,7 +9,8 @@ from salus_navigation.route_preparation import (
 from salus_navigation.route_preparation import validate_inputs
 from salus_navigation.route_anchor import select_anchor
 from salus_navigation.route_chunker import (
-    build_chunk, limit_chunk_to_horizon, next_start, resolve_dispatch_start,
+    build_chunk, forward_entry_preference, limit_chunk_to_horizon, next_start,
+    preference_waypoints, resolve_dispatch_start,
 )
 from salus_navigation.route_checkpoint_tracker import (
     CheckpointOccurrence, IntermediateCheckpointTracker,
@@ -20,6 +21,35 @@ from salus_navigation.route_executor_node import RouteExecutorNode, chunk_goal_r
 from salus_navigation.patrol_domain import PatrolMachine, PatrolMissionSpec, PatrolPhase, PatrolRoute
 
 def point(x, index): return RouteWaypoint(0, 0, nan, index, map_x=x, map_y=0)
+
+@pytest.mark.parametrize("start, selected, expected", [
+    (1, (1, 2), (0, 1, 2)),
+    (4, (4, 5), (3, 4, 5)),
+    (0, (0, 1), (5, 0, 1)),
+    (2, (2,), (1, 2)),
+])
+def test_preference_uses_ordered_chunk_and_immediate_predecessor(start, selected, expected):
+    points = tuple(
+        RouteWaypoint(0, 0, nan, index, map_x=x, map_y=y)
+        for index, (x, y) in enumerate(((0, 0), (30, 0), (60, 0), (60, 1.5), (30, 1.5), (0, 1.5)))
+    )
+    route = PreparedRoute(points, True, len(points), 0.0, 60.0, 3)
+    chunk = RouteChunk(tuple(points[index] for index in selected), start, selected[-1], 0)
+
+    assert tuple(point.input_index for point in preference_waypoints(route, chunk, start)) == expected
+
+
+@pytest.mark.parametrize("start,end,join", [
+    ((-4, 2), (35, 0), (12, 0)),
+    ((5, 2), (35, 0), (17, 0)),
+    ((-4, 2), (8, 0), (8, 0)),
+])
+def test_forward_entry_preference_joins_only_the_outgoing_leg(start, end, join):
+    terminal = (40, 3)
+    reference = forward_entry_preference(start, ((0, 0), end, terminal))
+    expected_tail = (terminal,) if join == end else (end, terminal)
+    assert reference == (start, join, *expected_tail)
+
 
 def test_expansion_marks_synthetic_points_and_resolves_yaw():
     route = resolve_yaws(expand([point(0, 0), point(10, 1)], 2.0, False), False)
@@ -1435,3 +1465,129 @@ def test_link_resume_preserves_route_checkpoint_and_loop_iteration():
     assert not resume_after_link_loss(mission)
     mission.phase, mission.pause_reason = RoutePhase.PAUSED, "manual takeover"
     assert not resume_after_link_loss(mission)
+
+
+@pytest.mark.parametrize("x,y,fresh,eligible", [
+    (-5.0, 1.9, True, True),
+    (1.5, 1.1, True, True),
+    (-9.0, 0.0, True, False),
+    (1.0, 3.0, True, False),
+    (1.0, 0.0, False, False),
+    (20.0, 0.0, True, False),
+])
+def test_forward_rejoin_stays_on_current_leg(x, y, fresh, eligible):
+    node = SimpleNamespace(
+        _chunk=RouteChunk((point(0, 0), point(20, 1)), 0, 1, 0),
+        _pose_sample=SimpleNamespace(x=x, y=y),
+        _pose_sample_is_fresh=lambda: fresh,
+    )
+    assert RouteExecutorNode._forward_bypass_allowed(node, ("route", 0, 0)) is eligible
+    assert not RouteExecutorNode._forward_bypass_allowed(node, ("route", 0, 1))
+
+
+@pytest.mark.parametrize("fresh,explicit,expected", [
+    (True, False, 1), (False, False, 0), (True, True, 0),
+])
+def test_occupied_dispatch_entry_is_credited_only_with_fresh_soft_pose(fresh, explicit, expected):
+    from dataclasses import replace
+
+    first = replace(point(0, 0), yaw_explicit=explicit)
+    chunk = RouteChunk((first, point(15, 1)), 0, 1, 0)
+    mission = SimpleNamespace(prepared=SimpleNamespace(loop=False), target_index=0)
+    evidence = []
+    node = SimpleNamespace(
+        _mission=mission,
+        _pose_sample=SimpleNamespace(x=0.1, y=0),
+        _pose_sample_is_fresh=lambda: fresh,
+        get_parameter=lambda _: SimpleNamespace(value=2.5),
+        _record_checkpoint_reached=lambda *args, **kwargs: evidence.append((args, kwargs)),
+    )
+    result = RouteExecutorNode._credit_occupied_chunk_entry(node, chunk)
+    assert result.start == mission.target_index == expected
+    assert len(evidence) == expected
+    assert result.waypoints[-1] == chunk.waypoints[-1]
+
+
+def test_entry_rejection_exposes_heading_and_guard_reason():
+    events = []
+    node = SimpleNamespace(
+        _mission=SimpleNamespace(mission_id="loop", chunk_id=0),
+        _event=lambda *args, **kwargs: events.append((args, kwargs)),
+    )
+    RouteExecutorNode._log_entry_rejection(node, {"candidate": -118.0}, "PLANNER_U_TURN",
+                                           return_m=3.2)
+    args, details = events[0]
+    assert args[1] == "ROUTE_ENTRY_PLAN_REJECTED"
+    assert details["reason_code"] == "PLANNER_U_TURN"
+    assert details["candidate_yaw_deg"] == -118.0
+    assert details["return_m"] == 3.2
+
+
+@pytest.mark.parametrize("reason,eligible,expected", [
+    ("PLANNER_LOOP", True, True),
+    ("PLANNER_U_TURN", True, True),
+    ("PLANNER_ACTION_FAILED", True, False),
+    ("PLANNER_LOOP", False, False),
+])
+def test_entry_preview_tries_forward_suffix_once(reason, eligible, expected):
+    points = (point(5, 0), point(35, 1), point(65, 2))
+    route = PreparedRoute(points, True, 3, 35.0, 120.0, 5)
+    original = RouteChunk(points, 0, 2, 0, (0, 0, 0))
+    node = SimpleNamespace(
+        _mission=SimpleNamespace(mission_id="loop", prepared=route),
+        _chunk=original, _forward_bypass_allowed=lambda key: eligible,
+    )
+    preview = dict(forward_chunk=None, rejections=[reason], start=(0., 0.), heading=0.)
+    heading = RouteExecutorNode._preview_forward_entry(node, preview)
+    assert (heading is not None) is expected
+    assert node._chunk is original
+    if expected:
+        assert preview["forward_chunk"].waypoints == points[1:]
+        assert preview["goals"][-1] == (65, 0)
+        assert preview["forward_reference"] == ((0, 0), (17, 0), (35, 0), (65, 0))
+        assert RouteExecutorNode._preview_forward_entry(node, preview) is None
+
+
+@pytest.mark.parametrize("stamp,applied,ready", [
+    (900_000_000, ((0, 0), (10, 0)), True),
+    (100_000_000, ((0, 0), (10, 0)), False),
+    (800_000_000, ((0, 0), (10, 0)), False),
+    (900_000_000, ((0, 0), (9, 0)), False),
+    (1_100_000_000, ((0, 0), (10, 0)), False),
+])
+def test_preference_dispatch_requires_fresh_ack_for_current_geometry(stamp, applied, ready):
+    node = SimpleNamespace(
+        _preference_points=lambda: ((0, 0), (10, 0)),
+        _preference_ack=(stamp, applied),
+        _preference_publication=(850_000_000, ((0, 0), (10, 0))),
+        get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(nanoseconds=1_000_000_000)),
+    )
+    assert RouteExecutorNode._preference_is_applied(node) is ready
+
+
+@pytest.mark.parametrize("epoch,waited,ready,outcome", [
+    (8, 0.2, False, None),
+    (8, 0.2, True, "dispatched"),
+    (8, 1.6, True, "ROUTE_PREFERENCE_ACK_TIMEOUT"),
+    (7, 0.2, True, None),
+])
+def test_preference_pending_dispatch_is_bounded_and_cancelable(epoch, waited, ready, outcome):
+    chunk = object()
+    outcomes = []
+    node = SimpleNamespace(
+        _lock=nullcontext(),
+        _preference_dispatch=(epoch, chunk, 0.0, object(), True),
+        _goal_epoch=8,
+        _chunk=chunk,
+        _mission=SimpleNamespace(phase=RoutePhase.ACTIVE, mission_id="route", chunk_id=2),
+        _steady_now=lambda: waited,
+        _preference_is_applied=lambda: ready,
+        _event=lambda *args, **kwargs: None,
+        _send_confirmed_chunk=lambda request, *, require_validated_path: (
+            outcomes.append("dispatched") if require_validated_path else None
+        ),
+        _pause=outcomes.append,
+    )
+    RouteExecutorNode._tick_preference_dispatch(node)
+    assert outcomes == ([] if outcome is None else [outcome])
+    assert (node._preference_dispatch is not None) is (epoch == 8 and not ready and waited < 1.5)

@@ -18,6 +18,23 @@ autoridad de velocidad.
   y no se versionan; no se genera una máscara global PGM.
 - API de rutas: `/route_executor/set_route_mission_ll`,
   `/route_executor/cancel_route_mission` y `/route_executor/get_route_mission_state`.
+### Contratos de despacho y llegada
+
+- El ejecutor convierte la ruta a coordenadas de mapa al prepararla. Nav2
+  recibe esas mismas coordenadas y el ejecutor verifica la llegada contra el
+  mismo punto. La tolerancia terminal sigue siendo de 2,5 m. Las metas GPS
+  que llegan sin posiciones preparadas se convierten en el servidor.
+- Un waypoint inicial automático, sin acción y dentro de tolerancia se
+  acredita con odometría fresca antes del despacho. La misión conserva la
+  evidencia de llegada y el siguiente objetivo pendiente.
+- Si Nav2 anuncia éxito con la pose vencida, el ejecutor espera hasta dos
+  segundos por una muestra fresca. Si no llega, pausa la ruta. Si llega
+  fuera de tolerancia, se evalúa la recuperación.
+- Las pruebas habituales aíslan el despacho, la llegada y el rumbo de
+  arranque. En el perfil de simulación con rumbo externo, la referencia
+  absoluta proviene de Gazebo. Una vuelta completa de PatrullaSencillaPolo
+  se reserva para investigaciones puntuales.
+
 - Al iniciar un loop nuevo, `route_executor` usa posición y yaw disponibles de
   `/odometry/global` (muestra reciente según `route_progress_pose_max_age_s`,
   0,5 s por defecto) para elegir un tramo cercano cuyo avance concuerde con el
@@ -78,6 +95,42 @@ autoridad de velocidad.
   `NavigateThroughPoses`. Sólo los checkpoints originales incrementan el
   progreso de misión o ejecutan acciones; un sintético terminal no acredita
   un checkpoint.
+- La capa de preferencia del costmap usa el chunk activo y su predecesor
+  inmediato como referencia. Así distingue los tramos de ida y vuelta aun
+  cuando sean paralelos. El costo favorece el corredor y permite rodeos
+  cuando el camino directo está ocupado.
+- En una transición sin freno de llegada, el árbitro publica la
+  telemetría terminal de Nav2 al recibir el éxito. El ejecutor puede
+  preparar el tramo siguiente en ese momento y la frecuencia de
+  telemetría periódica se conserva para los demás estados.
+- Cuando la navegación real habilita la preferencia, el ejecutor publica
+  el trazado del tramo nuevo al despacharlo y espera que el costmap
+  confirme haberlo aplicado. La confirmación debe corresponder a los
+  mismos puntos y a la publicación vigente. La espera máxima es de 1,5 s
+  de reloj monotónico. Al vencer, la ruta queda en pausa con
+  `ROUTE_PREFERENCE_ACK_TIMEOUT`. El paso de un tramo al siguiente
+  conserva la política de frenado existente. En simulación con la capa
+  configurada, usar `require_route_preference_ack:=true`.
+- En el perfil `r3`, la vista previa de entrada prueba distintos rumbos
+  para el primer checkpoint automático cercano de la patrulla. Si todos
+  generan un bucle o giro en U, y ese checkpoint es opcional y la pose
+  está dentro del corredor de reincorporación, se puede probar una vez
+  el sufijo hacia delante. Los checkpoints con acciones, roles especiales
+  o rumbo explícito quedan protegidos. La admisión verifica maniobra,
+  objetivo terminal y vigencia de la pose inicial. Si no hay un plan
+  admisible, la misión queda en pausa antes del despacho.
+- **Empalme recto al reincorporarse.** En esa alternativa, la referencia
+  parte de la pose inicial validada y empalma con el tramo de salida
+  12 m por delante del punto omitido o de la proyección de Rover, si ya
+  avanzó más allá de ese punto. En tramos más cortos, el empalme acaba
+  en el siguiente punto. Geométricamente sólo cambia la referencia de
+  preferencia para la vista previa y ese chunk. El pedido a Nav2 conserva
+  las visitas restantes y el destino terminal. Al pasar al siguiente
+  chunk se vuelve a usar su predecesor. El punto omitido queda registrado
+  como `ROUTE_CHECKPOINT_SKIPPED` con motivo `PLANNER_FORWARD_REJOIN`.
+- El despacho y la comprobación de llegada comparten las coordenadas
+  de mapa preparadas. Para acreditar el terminal, el ejecutor comprueba
+  una pose fresca y su cercanía al objetivo, incluso si Nav2 devuelve éxito.
 - Las acciones `brake_hold` y `set_navigation_profile` se ejecutan sólo en
   checkpoints originales. Tienen estado explícito y se cancelan ante takeover,
   collision stop o cancelación de misión.

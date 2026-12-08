@@ -1,3 +1,4 @@
+import ast
 from pathlib import Path
 import subprocess
 
@@ -14,8 +15,11 @@ def test_operational_profile_wraps_the_checkpoint_without_recomposing_packages()
     contents = LAUNCH.read_text(encoding="utf-8")
     assert "integration_sim.launch.py" in contents
     assert "IncludeLaunchDescription" in contents
-    for package in ("salus_control", "salus_navigation", "salus_web"):
-        assert package not in contents
+    assert not any(
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Node"
+        for node in ast.walk(ast.parse(contents))
+    )
+    assert '"nav2_params_file": LaunchConfiguration("nav2_params_file")' in contents
 
 
 def test_operational_profile_has_full_remote_defaults() -> None:

@@ -2,4 +2,7 @@
   <class type="salus_navigation_costmap::VectorKeepoutLayer" base_class_type="nav2_costmap_2d::Layer">
     <description>Rasterizes only map-fixed keepouts intersecting the active costmap window.</description>
   </class>
+  <class type="salus_navigation_costmap::RoutePreferenceLayer" base_class_type="nav2_costmap_2d::Layer">
+    <description>Experimental soft cost for departing the active route reference.</description>
+  </class>
 </library>

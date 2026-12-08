@@ -1,3 +1,5 @@
+from contextlib import nullcontext
+from types import SimpleNamespace
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -233,3 +235,50 @@ def test_startup_coordinator_keeps_lifecycle_activation_causal() -> None:
     assert "path_health_preflight" in source
     assert '"planner_server", "controller_server", "bt_navigator", "behavior_server"' in source
     assert "smoother_server" not in source
+
+
+def test_prepared_map_goal_preserves_the_route_executor_coordinates():
+    request = SetNavGoalLL.Request(
+        lats=[-31.0], lons=[-64.0], yaws_deg=[40.0],
+        map_xs=[313.22], map_ys=[-129.72],
+    )
+    waypoints, error = NavCommandServer._waypoints(request)
+    assert not error
+    assert NavCommandServer._prepared_map_waypoints(request, waypoints) == (
+        [(313.22, -129.72, 40.0)], "",
+    )
+    request.map_ys = []
+    assert NavCommandServer._prepared_map_waypoints(request, waypoints)[1]
+    request.map_ys = [float("nan")]
+    assert NavCommandServer._prepared_map_waypoints(request, waypoints)[1]
+    request.map_xs = []
+    request.map_ys = []
+    assert NavCommandServer._prepared_map_waypoints(request, waypoints) == (None, "")
+
+
+
+def test_route_dispatch_uses_prepared_position_without_calling_from_ll():
+    request = SetNavGoalLL.Request(
+        lats=[-31.0], lons=[-64.0], yaws_deg=[40.0],
+        map_xs=[313.22], map_ys=[-129.72], suppress_success_brake=True,
+    )
+    calls = []
+
+    def dispatch(points, **kwargs):
+        calls.append((points, kwargs))
+        return ""
+
+    server = SimpleNamespace(
+        _lock=nullcontext(),
+        _arbiter=SimpleNamespace(manual_enabled=False),
+        _waypoints=NavCommandServer._waypoints,
+        _prepared_map_waypoints=NavCommandServer._prepared_map_waypoints,
+        _request_map_goals=dispatch,
+        _event=lambda *args, **kwargs: 18,
+    )
+    response = NavCommandServer._on_set_goal(server, request, SetNavGoalLL.Response())
+    assert response.ok and response.goal_event_id == 18
+    assert calls == [
+        ([(313.22, -129.72, 40.0)],
+         {"suppress_success_brake": True, "dispatch_deadline_steady_ns": 0}),
+    ]

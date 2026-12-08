@@ -41,9 +41,16 @@ def _diff_paths(left, right, prefix=()):
         yield prefix, left, right
 
 
-def test_real_yaml_differs_only_in_clock_and_sim_global_observation_range():
+def test_real_yaml_differs_only_in_clock_observation_range_and_opt_in_preference():
     sim = _yaml(CONFIG / "nav2_core_sim.yaml")
     real = _yaml(CONFIG / "nav2_core_real.yaml")
+    global_params = real["global_costmap"]["global_costmap"]["ros__parameters"]
+    assert global_params["plugins"].pop() == "route_preference_layer"
+    assert global_params.pop("route_preference_layer") == {
+        "plugin": "salus_navigation_costmap::RoutePreferenceLayer",
+        "enabled": False,
+    }
+    assert "route_preference_layer" not in real["local_costmap"]["local_costmap"]["ros__parameters"]["plugins"]
     differences = list(_diff_paths(sim, real))
     assert differences
     range_path = ("global_costmap", "global_costmap", "ros__parameters",

@@ -99,6 +99,20 @@ def test_get_state_returns_terminal_result_atomically() -> None:
     assert response.nav_result_event_id == 14
 
 
+def test_successful_route_handoff_publishes_terminal_telemetry_immediately() -> None:
+    server = make_server(handle=FakeHandle())
+    server._suppress_success_brake = True
+    observations = []
+    server._publish_telemetry = lambda: observations.append(
+        (server._goal_result_event_id, server._goal_result_text, server._goal_active_locked())
+    )
+    server._start_brake_hold = lambda *_: observations.append("unexpected brake")
+
+    server._on_goal_result(terminal_future(GoalStatus.STATUS_SUCCEEDED), 3)
+
+    assert observations == [(14, "succeeded", False)]
+
+
 def test_planner_log_is_reported_on_matching_goal_abort() -> None:
     server = make_server(handle=FakeHandle())
     server._on_rosout(Log(name="planner_server", msg="GridBased: failed to create plan"))
