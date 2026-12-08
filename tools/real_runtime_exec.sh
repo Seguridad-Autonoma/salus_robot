@@ -104,6 +104,8 @@ docker_args=(
   -e "RMW_IMPLEMENTATION=${runtime_rmw_implementation}"
   -e "ROS_DOMAIN_ID=${runtime_ros_domain_id}"
   -e "ROS_LOCALHOST_ONLY=0"
+  -e "SALUS_STEERING_MAINTENANCE=${SALUS_STEERING_MAINTENANCE:-false}"
+  -e "SALUS_STEERING_FIRMWARE_REVISION=${SALUS_STEERING_FIRMWARE_REVISION:-}"
 )
 if ((${#devices[@]})); then
   docker_args+=("${devices[@]}")

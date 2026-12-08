@@ -2,8 +2,14 @@
 
 Preparar el runtime con tools/prepare_real_runtime.sh en un workspace
 independiente. Confirmar la pareja de SHAs de firmware y runtime antes de
-habilitar steering_maintenance_enabled y configurar steering_firmware_revision
-con los ocho dígitos hexadecimales de la imagen. Operar por SSH con
+habilitar el mantenimiento. Para systemd definir
+`SALUS_STEERING_MAINTENANCE=true` y
+`SALUS_STEERING_FIRMWARE_REVISION=<ocho dígitos hexadecimales>` en el
+archivo de entorno del servicio. En launch manual los argumentos
+equivalentes son `steering_maintenance_enabled` y
+`steering_firmware_revision`. Construir el binario desde el SHA exacto
+de firmware que se quiera emparejar, incluso si se fusionó mediante squash.
+Operar por SSH con
 ros2 run salus_control steering_maintenance. El servicio usa la frontera DDS
 del controlador del rover.
 

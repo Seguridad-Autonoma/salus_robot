@@ -7,7 +7,7 @@ from launch import LaunchDescription
 from launch.conditions import IfCondition
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -73,8 +73,15 @@ def generate_launch_description() -> LaunchDescription:
                               choices=["standard", "r3"]),
         DeclareLaunchArgument("experimental_collision_hold", default_value="true"),
         DeclareLaunchArgument("experimental_collision_restart", default_value="false"),
-        DeclareLaunchArgument("steering_firmware_revision", default_value=""),
-        DeclareLaunchArgument("steering_maintenance_enabled", default_value="false"),
+        DeclareLaunchArgument(
+            "steering_firmware_revision",
+            default_value=EnvironmentVariable("SALUS_STEERING_FIRMWARE_REVISION", default_value=""),
+        ),
+        DeclareLaunchArgument(
+            "steering_maintenance_enabled",
+            default_value=EnvironmentVariable("SALUS_STEERING_MAINTENANCE", default_value="false"),
+            choices=["false", "true"],
+        ),
         DeclareLaunchArgument("enable_uart_remote_stop", default_value="false"),
         DeclareLaunchArgument("enable_remote_link_monitor", default_value="false"),
         DeclareLaunchArgument("operator_health_url", default_value=""),
