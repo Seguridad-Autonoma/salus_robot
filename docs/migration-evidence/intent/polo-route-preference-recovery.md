@@ -290,3 +290,36 @@ Cerca de los segundos simulados 2015 y 2019, Rover cambió el rumbo físico
 Se publicó un plan de Nav2 a los 2018,41 s entre los cambios. La
 coincidencia identifica un intervalo para reproducir; la publicación
 por sí sola no acredita la adopción del plan por el controlador.
+
+### Primera investigación del cambio de dirección en recta
+
+Para el episodio de los 2018,41 s se proyectó la misma pose física de
+Rover sobre el plan publicado anterior y sobre el nuevo. A tres metros
+de arco hacia delante, el punto comparable pasó de 0,29 m a 0,13 m a
+la izquierda del eje de Rover. La tangente de ese punto cambió 5,6°.
+La modificación del plan local es medible con el mismo objetivo activo,
+pero su magnitud y el solo orden de publicación no explican por sí solos
+los dos giros opuestos. Para la próxima reproducción registrar
+`/controller_server/path_events` con ObservedRpp y correlacionar su
+cabecera con el plan publicado, la consigna y la pose. Esto permite
+separar la publicación de una propuesta de la adopción efectiva.
+
+La inversión de la consigna ya había ocurrido antes de esa publicación.
+Entre 2014 y 2015 s la velocidad angular solicitada fue negativa
+(entre −0,29 y −0,22 rad/s). Entre 2017,75 y 2018,40 s ya era positiva
+(entre +0,31 y +0,33 rad/s). El plan publicado a los 2018,41 s queda
+descartado como disparador de la inversión de signo en este episodio.
+El cambio de dirección previo bajo el mismo objetivo pasa a ser el
+intervalo principal para revisar seguimiento y objetivo de anticipación.
+
+### Integración del empalme
+
+El empalme recto forma parte del ejecutor en la rama de trabajo y se
+aplica cuando se habilita la vista previa de patrulla y ésta selecciona
+la alternativa hacia delante. Las reglas de armado y despacho se
+documentan junto a las de waypoints, orientación y horizonte en
+[el README de navegación](../../../src/salus_navigation/README.md).
+Con el código de la rama, el tramo corto en Gazebo produjo tres
+`PLANNER_LOOP`, seleccionó `PLANNER_FORWARD_REJOIN` y acreditó los
+dos puntos siguientes. Compiló `salus_navigation` y pasaron 424
+pruebas de navegación en Humble.
