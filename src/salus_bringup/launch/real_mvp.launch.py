@@ -71,6 +71,11 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("use_keepout", default_value="true"),
         DeclareLaunchArgument("patrol_turn_profile", default_value="standard",
                               choices=["standard", "r3"]),
+        DeclareLaunchArgument(
+            "route_preference",
+            default_value=EnvironmentVariable("SALUS_ROUTE_PREFERENCE", default_value="false"),
+            choices=["false", "true"],
+        ),
         DeclareLaunchArgument("experimental_collision_hold", default_value="true"),
         DeclareLaunchArgument("experimental_collision_restart", default_value="false"),
         DeclareLaunchArgument(
@@ -179,6 +184,7 @@ def generate_launch_description() -> LaunchDescription:
                 "experimental_collision_restart": LaunchConfiguration(
                     "experimental_collision_restart"
                 ),
+                "route_preference": LaunchConfiguration("route_preference"),
                 "patrol_turn_profile": LaunchConfiguration("patrol_turn_profile"),
                 "use_keepout": use_keepout,
                 "zones_runtime_dir": zones_runtime_dir,

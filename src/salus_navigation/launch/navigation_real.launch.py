@@ -44,6 +44,8 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("use_keepout", default_value="true"),
         DeclareLaunchArgument("patrol_turn_profile", default_value="standard",
                               choices=["standard", "r3"]),
+        DeclareLaunchArgument("route_preference", default_value="false",
+                              choices=["false", "true"]),
         DeclareLaunchArgument("experimental_collision_hold", default_value="true"),
         DeclareLaunchArgument("experimental_collision_restart", default_value="false"),
         DeclareLaunchArgument("zones_runtime_dir", default_value="runtime/zones"),
@@ -76,6 +78,7 @@ def generate_launch_description() -> LaunchDescription:
                 "use_keepout": use_keepout,
                 "experimental_collision_hold": collision_hold,
                 "experimental_collision_restart": LaunchConfiguration("experimental_collision_restart"),
+                "route_preference": LaunchConfiguration("route_preference"),
                 "patrol_turn_profile": LaunchConfiguration("patrol_turn_profile"),
             }.items(),
         ),
@@ -84,6 +87,7 @@ def generate_launch_description() -> LaunchDescription:
             launch_arguments={
                 "use_sim_time": "false",
                 "route_execution_mode": route_execution_mode,
+                "require_route_preference_ack": LaunchConfiguration("route_preference"),
                 "preview_patrol_entry": PythonExpression([
                     "'", LaunchConfiguration("patrol_turn_profile"), "' == 'r3'",
                 ]),

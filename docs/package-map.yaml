@@ -55,6 +55,7 @@ packages:
     owner: autonomy
     maneuver_admission: pure_geometry_bounded_wait_and_latched_operator_block_pc_only
     route_recovery: candidate_rejection_retry_with_independent_tf_and_costmap_freshness
+    simulation_route_preference: ordered_active_chunk_reference_and_terminal_pose_validation
     build_type: ament_python
     language: python
     may_depend_on: [salus_interfaces, salus_description, salus_navigation_bt]

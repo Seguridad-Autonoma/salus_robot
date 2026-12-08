@@ -4,6 +4,9 @@ float64 yaw_deg
 float64[] lats
 float64[] lons
 float64[] yaws_deg
+# Optional prepared positions in map. When present, match lats/lons/yaws_deg.
+float64[] map_xs
+float64[] map_ys
 bool loop
 bool suppress_success_brake
 # Host monotonic deadline for Nav2 dispatch, in ns. Zero is unrestricted.

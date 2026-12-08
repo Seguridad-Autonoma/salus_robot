@@ -1,0 +1,482 @@
+# Polo 52 — preferencia por waypoints y reanudación de ruta
+
+## Incidente y diagnóstico
+
+El 4 de diciembre de 2026, la ruta automática de Polo 52 se detuvo tras una
+predicción de colisión a las 20:46:51, hora de Córdoba. Los puntos del tramo
+definían una recta de unos 35 m. El plan de Nav2 se apartó 1,75 m y la odometría
+siguió la curva. La Jetson usaba Smac Hybrid-A* con el perfil `r3` (radio
+mínimo de 3 m). Los tres reintentos terminaron con `clearance_degraded`.
+
+El replay reprodujo una excursión comparable, 1,69 m en un costmap reconstruido
+y 1,60 m en un mapa vacío. El último costmap completo precedía al plan por
+4,7 s. La forma exacta del desvío y el objeto detectado no quedaron confirmados.
+Cambiar el rumbo inicial, suavizar o insertar puntos no eliminó consistentemente
+la excursión. Se probó un corredor fijo y se descartó como solución general
+por requerir geometría específica de cada lugar.
+
+## Diseño del prototipo
+
+- El ejecutor publica los waypoints del tramo despachado más su predecesor
+  inmediato, en orden. Esto cubre tramos de un solo objetivo y el cierre del
+  bucle. Usar toda la misión como referencia daba preferencias similares
+  para ida y vuelta cuando ambos trazados eran casi paralelos.
+- La capa experimental agrega un costo cuadrático con peso 16 y tope 96
+  dentro de una ventana de 45 m por lado respecto del rover. Opera sobre el
+  costmap global y conserva el máximo entre el costo existente y la
+  preferencia. Un rodeo puede separarse de la ruta. El valor de 1,35 m se usó
+  para evaluar algunas alternativas offline y no es un límite del prototipo.
+- El ejecutor contrasta el éxito de Nav2 con odometría fresca y la distancia al
+  terminal del tramo. La tolerancia experimental de 2,5 m coincide con el
+  PositionGoalChecker del escenario. Un éxito prematuro alimenta la
+  recuperación existente sin acreditar el waypoint. La admisión también
+  rechaza candidatos cuyo extremo queda a más de 0,75 m de su meta
+  suministrada en el mismo frame. El bloqueo de la prueba se reprodujo incluso
+  cuando esta comprobación del candidato no se disparó.
+- Los reintentos siguen siendo acotados. La prueba de retirada libera el paso
+  durante `WAITING_RETRY`; no verifica recuperación tras agotar los intentos.
+
+## Evidencia
+
+| Prueba | Resultado |
+| --- | --- |
+| Cinco pares paralelos de Polo y tres rumbos iniciales, Smac offline | Con la misión completa, 11/15 planes pasaron más cerca del tramo opuesto, con 2,37 m de desvío máximo. Con el tramo activo, 5/15 y 0,59 m. Los casos restantes se concentraron en los pares más juntos. |
+| Rodeo integrado en Gazebo con preferencia habilitada | 2,35 m de excursión máxima del centro; el rover se reincorporó y completó la misión. |
+| Bloqueo total sin verificar la pose terminal | Dos ejecuciones marcaron `COMPLETED` a unos 2,8 m para una meta a 33 m. El plan capturado terminaba cerca del primer waypoint, a 5,1 m. |
+| Retirada durante la espera en Gazebo | La misión pasó de `WAITING_RETRY` a `COMPLETED` con el mismo ID. Se detuvo a 2,72 m y finalizó a 31,00 m, dentro de la tolerancia de llegada a 33 m. |
+
+El replay usa geometría de la ruta, mapas sintéticos o reconstruidos y huella
+configurada. La prueba de rodeo usó zonas sintéticas, no tráfico en movimiento.
+Todavía queda medir la huella y la separación del rover en movimiento en los
+pares paralelos más juntos y validar el comportamiento en hardware.
+
+## Activación en simulación
+
+Compilar el workspace con `--symlink-install`. Copiar
+`src/salus_navigation/config/nav2_core_sim.yaml` a un YAML de prueba y, bajo
+`global_costmap.global_costmap.ros__parameters`, añadir
+`route_preference_layer` al final de `plugins` y definir:
+
+```yaml
+route_preference_layer:
+  plugin: salus_navigation_costmap::RoutePreferenceLayer
+  enabled: true
+```
+
+Pasar ese YAML a `sim_operational.launch.py` con
+`nav2_params_file:=<ruta>` y usar `patrol_turn_profile:=r3`. Para Polo 52,
+preparar el mundo georreferenciado con la librería privada de rutas y
+seleccionar el waypoint 1 como datum y spawn. Los puntos GPS, costmaps
+grabados y registros de simulación quedan fuera de Git. El bringup completo real permite habilitar la capa de forma explícita. Ver [activación supervisada](../../runbooks/real-mvp.md#prueba-supervisada-de-preferencia-por-el-tramo-activo).
+
+## Reincorporación tras un bucle y validación de llegada
+
+El replay del 6 de diciembre reprodujo el retroceso de Smac hacia un objetivo
+intermedio y la vuelta hacia una meta terminal a menos de un metro. El
+ejecutor puede proponer la reincorporación de un checkpoint intermedio
+automático al recibir un bloqueo por loop o giro en U. Requiere pose fresca
+cerca del tramo de salida y reutiliza la cancelación, retención y validación
+de bypass. Los checkpoints con acciones, roles especiales o yaw explícito
+siguen protegidos. Si Nav2 informa éxito con pose vencida, el ejecutor espera
+hasta dos segundos antes de pausar por falta de confirmación. Una pose fresca
+fuera de tolerancia sigue el flujo de recuperación.
+
+Para una vuelta local de PatrullaSencillaPolo, preparar el mundo con
+`tools/prepare_georeferenced_patrol_sim.py --real-time-factor 2` y ejecutar
+Gazebo en modo servidor. Medir el cociente de segundos simulados y reales
+durante la vuelta. El factor solicitado es un objetivo de Gazebo y no un
+cambio en el paso de física ni en los límites de velocidad del vehículo.
+
+La primera corrida integral de Polo se bloqueó en el primer tramo de cinco
+poses. El replay aislado encontró un bucle de 19,8 m hacia el punto de
+arranque, que ya estaba bajo el Rover, cuando Smac recibió la tangente de
+llegada de ese punto. Retirar solo ese objetivo del pedido conservó las cuatro
+visitas pendientes y el plan superó el chequeo de maniobras. El ejecutor ahora
+acredita un punto inicial automático con odometría fresca dentro de su
+tolerancia antes del despacho y emite el evento de checkpoint alcanzado.
+
+La repetición de cuatro poses con rumbo por desplazamiento también se
+bloqueó. El primer plan se publicó con yaw global de 0°, mientras el spawn de
+Gazebo tenía yaw de −118,6°. El replay Smac con inicio a 0° volvió a disparar
+PLANNER_U_TURN. Para aislar el arranque del planificador, repetir con
+`orientation_source:=external_heading`, que en simulación proporciona un
+rumbo desde el reposo. La prueba con GNSS por desplazamiento sigue siendo
+una prueba independiente de localización.
+
+El fixture de rumbo externo usaba odometría relativa, que también reportaba
+0° en reposo. Con la pose de referencia de Gazebo, el primer plan recibió
+−118,6° y la prueba integral acotada salió del tramo inicial. Acreditó
+cinco checkpoints en 47,7 segundos simulados y activó el tramo siguiente.
+Esto valida el arranque con referencia absoluta simulada.
+
+La vuelta acelerada se bloqueó en el checkpoint siguiente a los 17
+acreditados. El ejecutor verificaba (313,22; −129,72) y la meta de Nav2
+era (313,41; −129,17). La pose quedó a 2,56 m del primero, fuera de
+la tolerancia de 2,5 m, mientras Nav2 declaró éxito repetidamente.
+El despacho ahora reutiliza en Nav2 las coordenadas de mapa calculadas por
+el ejecutor, igual que la verificación de llegada y el corredor de
+preferencia. Las solicitudes GPS sin coordenadas preparadas siguen usando
+fromLL. El cambio de servicio exige recompilar salus_interfaces y sus
+consumidores juntos.
+
+La vista previa de entrada publica ROUTE_ENTRY_PLAN_REJECTED para cada rumbo
+rechazado y ROUTE_ENTRY_PAUSED al detenerse antes del despacho. Los eventos
+quedan correlacionados por misión y tramo, también cuando el coordinador
+posee la patrulla. Esto permite distinguir una vuelta rechazada por el guardia
+de una vista previa sin plan o vencida sin aflojar sus condiciones.
+
+### Alternativa de entrada hacia delante
+
+Si todos los rumbos de entrada devuelven un bucle o giro en U, el
+ejecutor puede pedir un único plan sin el primer checkpoint opcional.
+Se aplica el filtro existente de posición y corredor. Se conservan los
+puntos restantes, el objetivo final y las comprobaciones de maniobra y
+de trayectoria. El punto omitido se registra como
+`PLANNER_FORWARD_REJOIN` y no se acredita como alcanzado.
+
+En Gazebo a 2×, con el coordinador de patrulla y rumbo absoluto simulado,
+el tramo libre reprodujo tres rechazos `PLANNER_LOOP`. El candidato
+alternativo permitió omitir el primer punto y acreditar los dos siguientes.
+La prueba se limitó al tramo de entrada. La localización real y la vuelta
+completa quedan fuera de esta verificación.
+
+Con el corredor bloqueado en Gazebo, Smac rechazó los tres planes con
+`PLANNER_ACTION_FAILED`. El ejecutor quedó en
+`ROUTE_ENTRY_NO_ADMISSIBLE_PLAN` antes de despachar y sin acreditar puntos.
+La suite de navegación pasó 421 pruebas.
+
+### Medición de la trayectoria recorrida en la entrada
+
+En la geometría reproducida, el primer checkpoint estaba unos 44° a la
+izquierda del rumbo inicial, dentro del semiplano delantero. Una regla
+basada en que el punto está detrás no se activa en este caso.
+
+Se repitió el mismo tramo con `8aecd5a`, el coordinador, perfil `r3` y
+rumbo absoluto simulado. La única diferencia de configuración fue
+`route_preference_layer.enabled`. Se midió la posición central de
+`/simulation/ground_truth` en los primeros 35 m de avance hacia el
+objetivo del tramo, desde la primera publicación del controlador.
+
+| Capa de preferencia | Distancia lateral máxima respecto de la recta al objetivo | Checkpoints alcanzados |
+| --- | ---: | ---: |
+| Activa | 2,00 m | 2 |
+| Apagada | 1,29 m | 2 |
+
+Las dos trazas cruzaron la recta. Esta prueba aísla el aporte de la capa
+en esta entrada y deja pendiente verificar cualquier ajuste en tramos
+paralelos. La preferencia se mantuvo activa en las demás corridas comparables.
+
+Con la capa apagada y el corredor totalmente bloqueado, el ejecutor
+quedó en `ROUTE_ENTRY_NO_ADMISSIBLE_PLAN` sin despachar un tramo.
+
+### Distancia al trazado que usa la capa
+
+Una segunda comparación registró `/route_executor/preference_path` y
+`/simulation/ground_truth` con tiempo de simulación. Se usó el último
+trazado publicado para cada pose y se tomó una muestra cada 0,2 m de avance
+en los primeros 35 m. El datum y el punto de partida del mundo se alinearon
+en el origen, con orientación de mapa de 0°.
+
+Al despachar la reincorporación, la referencia empieza en el checkpoint
+omitido, 4,7 m por delante longitudinalmente. El tramo entre ese punto y
+el objetivo pasa aproximadamente a 1,4 m al lado de la posición inicial.
+La distancia de salida al extremo del trazado es 4,92 m con las dos
+configuraciones.
+
+| Intervalo de avance | Distancia media con preferencia | Distancia media sin preferencia |
+| --- | ---: | ---: |
+| 0–35 m | 0,80 m | 1,06 m |
+| 0–5 m | 3,01 m | 3,24 m |
+| 5–15 m | 0,58 m | 1,02 m |
+| 15–35 m | 0,35 m | 0,54 m |
+
+En esta entrada la preferencia sí acerca el rover a los waypoints al
+mismo tiempo que aumenta el alejamiento de la recta que une la pose
+inicial con el objetivo. La próxima variante a contrastar es una
+referencia de reincorporación que empalme el tramo de salida. Estos
+resultados no justifican bajar globalmente el peso de la capa.
+
+### Referencia de empalme en la reincorporación
+
+En una copia experimental del ejecutor se cambió solo el trazado de
+preferencia durante el primer tramo con `PLANNER_FORWARD_REJOIN`.
+Se comparó un empalme recto desde la pose inicial con uno curvo que
+arranca tangente al rumbo de Rover. Ambos se unieron al tramo original
+12 m después del checkpoint omitido en esta geometría. Se dejó la
+capa de preferencia activa con sus costos actuales. Las muestras del
+empalme se publicaron como referencia, sin incorporarlas al pedido
+de navegación como waypoints.
+
+| Referencia | Excursión máxima respecto de la recta al objetivo | Excursión entre ambos lados | Distancia media al trazado original |
+| --- | ---: | ---: | ---: |
+| Actual | 2,28 m | 2,99 m | 0,80 m |
+| Empalme recto | 1,61 m | 2,34 m | 0,74 m |
+| Empalme curvo | 2,01 m | 2,65 m | 0,75 m |
+
+Las métricas usan la posición física simulada, muestreada cada 0,2 m
+de avance en los primeros 35 m. Las tres variantes acreditaron los dos
+checkpoints siguientes. Los perfiles de producción quedan fuera del
+experimento.
+
+Con el corredor totalmente bloqueado, ambas variantes quedaron en pausa
+sin despachar un tramo. Nav2 rechazó los candidatos originales, por lo que
+el empalme experimental no llegó a activarse en este escenario.
+
+En una segunda corrida del empalme recto, la excursión máxima fue 1,57 m
+y la distancia media al trazado original fue 0,71 m. En esa repetición,
+el ejecutor rechazó el primer éxito de Nav2 con
+`candidate_invalid:terminal_pose_not_reached`. Un reintento acreditó el
+checkpoint y permitió despachar el tramo siguiente. La comparación de
+llegada y la prueba en tramos paralelos quedan pendientes antes de incorporar
+el cambio al runtime.
+
+### Verificación adicional de llegada y carriles paralelos
+
+Se repitió la entrada original capturando además `/odometry/global`.
+El ejecutor aceptó la llegada al primer objetivo en esa corrida. El rechazo
+observado en la repetición anterior fue intermitente. El log anterior
+confirma que Nav2 y el ejecutor usaban el mismo objetivo de mapa, pero no
+conserva la pose que usó cada uno al evaluar la llegada. La causa exacta
+del desacuerdo sigue sin confirmarse.
+
+En una patrulla sintética con ida y vuelta separadas aproximadamente 4,1 m,
+ninguna muestra de la huella entre 5 y 35 m de avance quedó más cerca del
+carril de vuelta, tanto con la referencia actual como con el empalme recto.
+Ambas configuraciones acreditaron el primer objetivo y detectaron
+`PLANNER_LOOP` al planificar el tramo siguiente, que conecta la ida
+con la vuelta. Este caso verifica la reincorporación, no la vuelta completa.
+
+Nav2 Humble mide la llegada respecto del último punto del plan entregado
+al controlador, mientras que el ejecutor verifica el waypoint de mapa.
+En la corrida con desacuerdo, el extremo publicado del plan y el
+waypoint distaban aproximadamente 0,10 m. Esa diferencia puede producir
+un desacuerdo cerca del umbral común de 2,5 m. La medición posterior en
+reposo situó a Rover dentro de ambos radios, por lo que la diferencia
+entre las poses usadas al instante de llegada sigue por medir.
+[Implementación del controlador de Nav2 Humble](https://github.com/ros-navigation/navigation2/blob/humble/nav2_controller/src/controller_server.cpp#L409-L425)
+
+Se repitió con una separación de aproximadamente 1,8 m. Entre 5 y
+35 m de avance, el empalme recto mantuvo el centro de Rover al menos
+0,28 m del lado de ida respecto de la línea media aproximada. Con la
+referencia actual, el centro rozó esa línea (mínimo de −0,01 m).
+La distancia de la huella física al límite de carril no fue evaluada.
+En ambas corridas se acreditó el primer objetivo, sin rechazo de llegada,
+y reapareció el bucle al conectar con la vuelta.
+
+### Vuelta completa a velocidad aumentada con interfaz gráfica
+
+La patrulla Polo completó la vuelta y acreditó checkpoints de la segunda
+en 871,2 s de reloj y 1536,4 s de simulación (1,76× efectivo). El empalme
+recto estaba habilitado en la copia experimental del ejecutor. En la
+primera vuelta no se registró `PLANNER_FORWARD_REJOIN`. La simulación
+se detuvo mediante la cancelación de la patrulla durante la segunda vuelta.
+
+En el log de la primera vuelta se agruparon 12 episodios de cambio de
+consigna de dirección de al menos 10° en hasta 0,25 s de reloj, con
+velocidad solicitada de al menos 0,6 m/s en ambas muestras. Ocho
+coincidieron dentro de 0,2 s de reloj del inicio de un objetivo de Nav2.
+El cambio mayor, 16,9°, ocurrió tras sustituir un plan durante el mismo
+objetivo. Esta métrica describe consignas y abarca rectas y curvas.
+
+En la segunda vuelta se capturaron 113,5 s simulados de posición real de
+Gazebo en movimiento. La distancia al segmento más cercano de la
+referencia completa de la misión tuvo mediana de 0,75 m, percentil 95
+de 1,29 m y máximo de 1,51 m. Es una distancia al segmento más cercano
+y puede subestimar el desvío respecto del carril asignado donde hay
+ramales paralelos. La primera vuelta no tiene una traza continua de pose.
+
+Cerca de los segundos simulados 2015 y 2019, Rover cambió el rumbo físico
+8,2° y 9,0° en sentidos opuestos, con el mismo objetivo activo.
+Se publicó un plan de Nav2 a los 2018,41 s entre los cambios. La
+coincidencia identifica un intervalo para reproducir; la publicación
+por sí sola no acredita la adopción del plan por el controlador.
+
+### Primera investigación del cambio de dirección en recta
+
+Para el episodio de los 2018,41 s se proyectó la misma pose física de
+Rover sobre el plan publicado anterior y sobre el nuevo. A tres metros
+de arco hacia delante, el punto comparable pasó de 0,29 m a 0,13 m a
+la izquierda del eje de Rover. La tangente de ese punto cambió 5,6°.
+La modificación del plan local es medible con el mismo objetivo activo,
+pero su magnitud y el solo orden de publicación no explican por sí solos
+los dos giros opuestos. Para la próxima reproducción registrar
+`/controller_server/path_events` con ObservedRpp y correlacionar su
+cabecera con el plan publicado, la consigna y la pose. Esto permite
+separar la publicación de una propuesta de la adopción efectiva.
+
+La inversión de la consigna ya había ocurrido antes de esa publicación.
+Entre 2014 y 2015 s la velocidad angular solicitada fue negativa
+(entre −0,29 y −0,22 rad/s). Entre 2017,75 y 2018,40 s ya era positiva
+(entre +0,31 y +0,33 rad/s). El plan publicado a los 2018,41 s queda
+descartado como disparador de la inversión de signo en este episodio.
+El cambio de dirección previo bajo el mismo objetivo pasa a ser el
+intervalo principal para revisar seguimiento y objetivo de anticipación.
+
+### Integración del empalme
+
+El empalme recto forma parte del ejecutor en la rama de trabajo y se
+aplica cuando se habilita la vista previa de patrulla y ésta selecciona
+la alternativa hacia delante. Las reglas de armado y despacho se
+documentan junto a las de waypoints, orientación y horizonte en
+[el README de navegación](../../../src/salus_navigation/README.md).
+Con el código de la rama, el tramo corto en Gazebo produjo tres
+`PLANNER_LOOP`, seleccionó `PLANNER_FORWARD_REJOIN` y acreditó los
+dos puntos siguientes. Compiló `salus_navigation` y pasaron 424
+pruebas de navegación en Humble.
+
+### Geometría que precede a la inversión en recta
+
+Se proyectó la huella física y el plan publicado a los 1985,51 s sobre
+el tramo activo de preferencia 25–26 (índices de ruta expandida desde
+cero). El tramo 25–26 mide 51,1 m y la continuación 26–27 gira sólo
+0,54°. La presencia del tramo paralelo de vuelta explica por qué la
+distancia al segmento más cercano de toda la misión subestimó este
+desvío.
+
+El plan publicado salió casi sobre el tramo de ida y se alejó hacia el
+paralelo. A 40 m de avance sobre el eje, la separación era 3,02 m. En
+los siguientes 8,7 m, el plan volvió a 0,24 m del eje cerca del punto
+26, todavía intermedio dentro del chunk. Rover llegó a 3,85 m del eje
+a los 2013 s. Entre 2013 y 2020 s se acercó hasta 0,46 m, mientras
+el rumbo pasó de −1,8° a −37,5° y volvió a −1,4°. El rumbo de la
+recta era −4,2°. La recuperación lateral ya estaba en curso antes de
+que se publicara el plan siguiente a los 2018,41 s.
+
+Una reconstrucción de Regulated Pure Pursuit con pose física y el
+último plan publicado coincidió en el sentido del giro en 62 de 69
+muestras con consigna de magnitud igual o superior a 0,04 rad/s. La
+inversión reconstruida ocurrió unos 0,8 s más tarde que la orden
+registrada y el error absoluto medio fue 0,20 rad/s. La traza carece
+de la pose TF, la trayectoria adoptada y el punto de seguimiento
+exactos por ciclo. Es evidencia de que la geometría permite producir
+la corrección, con incertidumbre sobre el seguimiento exacto.
+
+Hipótesis para reproducir en Gazebo: el plan prolonga un rumbo de
+entrada unos 4° desalineado y vuelve demasiado tarde al carril de ida
+para pasar por el punto intermedio 26. Repetir el tramo 25–26–27 con
+idénticas metas, posición, mapa y perfil, variando sólo el rumbo
+inicial entre el registrado y el alineado con la recta. Registrar el
+plan adoptado y `/lookahead_point`, además de la referencia, odometría,
+posición física y consigna. Comparar desvío respecto del tramo activo
+y pico de corrección. Si la excursión persiste al alinear el rumbo,
+aislar la orientación exigida en el punto 26 y el costmap.
+
+### Prueba del rumbo inicial en el tramo 25–26–27
+
+En Gazebo se trasladó al origen la geometría de la referencia grabada,
+conservando sus ángulos, distancias y las dos metas 26 y 27. La prueba
+envió ambas metas juntas vía `SetNavGoalLL`, con rumbos reconstruidos
+a partir de las tangentes y el perfil `r3`. El tramo de preferencia se
+publicó desde antes del despacho. La ejecución de la patrulla original
+llegaba en movimiento; las tres variantes de este ensayo salieron en
+reposo. El mundo libre y los parámetros fueron comunes a todas.
+
+Se capturó `/simulation/ground_truth`, `/cmd_vel_final`,
+`/lookahead_point` y `/controller_server/path_events`. Los primeros
+planes adoptados se identificaron por la cabecera original de `/plan`.
+El desvío se midió respecto del eje de ida 25–26.
+
+| Rumbo de salida | Desvío máximo del primer plan adoptado | Desvío físico máximo | Mayor cambio de rumbo en 0,6 s en los últimos 15 m |
+| --- | ---: | ---: | ---: |
+| −9,72° registrado al publicarse el plan | 0,79 m | 0,75 m | 3,58° |
+| −4,17° alineado con la recta | 0,76 m | 0,81 m | 4,66° |
+| 0° aproximado en el avance original | 0,80 m | 0,79 m | 2,13° |
+
+Las tres variantes completaron las metas en 54–55 s simulados. Variar
+sólo el rumbo desde reposo no reprodujo la excursión original de 3,85 m
+ni su corrección brusca. El siguiente contraste es un despacho en marcha
+desde el chunk anterior, capturando la referencia y el costmap en cada
+cambio de chunk para contrastarlos con el plan adoptado.
+
+### Despacho con referencia anterior en el mapa de costos
+
+Se reprodujo el tramo 25–26–27 con el mismo mundo libre, rumbos de
+meta y perfil. Se usaron las referencias anterior y nueva grabadas
+en la patrulla. En el ensayo en marcha, un objetivo previo llevó a
+Rover hasta el empalme sin freno de llegada. Se comparó publicar la
+referencia nueva antes del despacho con mantener la anterior durante
+aproximadamente 1,1 s simulados después del despacho. En reposo se
+repitió el contraste con pose y rumbo iniciales iguales.
+
+Tres celdas sobre la recta nueva (a 8, 25 y 40 m) tenían costo 96 con
+la referencia vieja y costo 0 con la nueva. La trayectoria adoptada se
+correlacionó por cabecera con los eventos de ObservedRpp. Los desvíos
+se miden respecto del mismo eje de ida.
+
+| Despacho | Referencia en el costmap | Desvío máximo del primer plan adoptado | Desvío físico máximo | Pico angular pedido en los últimos 15 m |
+| --- | --- | ---: | ---: | ---: |
+| En marcha | Anterior | 2,95 m | 2,91 m | 0,486 rad/s |
+| En marcha | Nueva | 0,77 m | 1,06 m | 0,085 rad/s |
+| Desde reposo | Anterior | 3,29 m | 2,10 m hasta el aborto | Sin datos en esa ventana |
+| Desde reposo | Nueva | 0,65 m | 0,61 m | 0,141 rad/s |
+
+Las dos corridas en marcha completaron las metas. En el despacho
+en marcha, las velocidades físicas iniciales fueron 1,33 y 1,57 m/s,
+y los rumbos fueron −10,99° y −8,41°, respectivamente. El contraste
+desde reposo verifica que el efecto sobre el primer plan también
+ocurre con pose y rumbo iguales.
+
+En la vuelta original se publicó la referencia nueva sólo 21 ms
+simulados antes del plan. El mapa global en este perfil se actualiza
+a 3 Hz. Se reprodujo el mecanismo, pero faltó el mapa consumido en
+esa corrida para confirmar su estado exacto. El cambio propuesto es
+condicionar el primer cálculo del tramo a una confirmación de que
+la capa aplicó su referencia al mapa, con una espera acotada y el
+comportamiento de bloqueo existente ante un vencimiento.
+
+### Confirmación del costmap antes de despachar
+
+La capa devuelve la referencia aplicada y el ejecutor verifica su
+geometría y vigencia antes del primer plan. El costmap confirma al
+terminar de escribir la capa en el mapa maestro. La espera máxima es
+1,5 s monotónicos. Si falta la confirmación, la misión se pausa. La
+composición real la habilita junto con la capa. La simulación requiere
+`require_route_preference_ack:=true` con un YAML que cargue la capa.
+
+Se compiló `salus_navigation_costmap`, `salus_navigation` y
+`salus_bringup` en Humble. Pasaron 433 pruebas de navegación. Se
+ejecutó sólo el tramo corto de una patrulla sintética de seis
+waypoints. El código final activó el empalme, alcanzó los tres
+checkpoints exigidos y despachó dos tramos tras esperar 0,145 s y
+0,097 s reales. Los intervalos físicos simulados por debajo de
+0,05 m/s fueron aproximadamente 0,15 s y 0,11 s, respectivamente.
+La primera corrida de la implementación midió esperas de 0,188 s a
+0,233 s y pausas de 0,32 s simulados. La corrida sin espera registró
+una velocidad mínima de 0,12 m/s en el primer cambio y llegó al
+límite de tiempo del ensayo antes de un segundo cambio comparable.
+La variante sin confirmación disponible se pausó con
+`ROUTE_PREFERENCE_ACK_TIMEOUT` antes del primer despacho.
+
+El ensayo valida la admisión y el vencimiento. La continuidad de
+movimiento entre tramos sigue pendiente de pulir y verificar. No se
+ejecutó la patrulla completa de Polo ni hubo despliegue al rover.
+
+### Notificación inmediata de llegada para continuar la ruta
+
+El árbitro publica la telemetría terminal al recibir el éxito de
+Nav2 cuando el objetivo tiene suprimido el freno normal de llegada.
+Se conserva la publicación periódica de 5 Hz y el freno de los
+objetivos que lo requieren. El cambio no altera la selección o el
+tamaño de los tramos ni los cálculos del planificador.
+
+Se hizo una comparación A/B en la patrulla sintética de seis
+waypoints, deteniendo ambos ensayos al acreditar tres checkpoints.
+En los dos cambios observados por condición, el tiempo de reloj
+entre el éxito de Nav2 y el inicio del siguiente objetivo, descontada
+la espera de confirmación del costmap, bajó de 155/194 ms a 47/37 ms.
+La espera de confirmación cambió de 215/23 ms a 301/273 ms entre las
+corridas. El hueco total fue 370/217 ms frente a 348/310 ms y hubo
+velocidad cero en los cuatro cambios. La notificación adelanta la
+transición, pero no elimina la microparada y el tiempo total depende
+de la fase del ciclo del costmap. Pasaron 434 pruebas de navegación.
+
+### Integración para el runtime real
+
+La integración a main conserva la confirmación del costmap, el empalme
+recto y la notificación inmediata de llegada. La preferencia y su
+confirmación se habilitan juntas mediante `SALUS_ROUTE_PREFERENCE=true`
+en el runtime real y quedan desactivadas por defecto hasta la prueba
+supervisada. El empalme usa la vista previa del perfil `r3`.
+La agrupación experimental de puntos separados pertenece a una rama
+de pruebas. La evidencia de Gazebo respalda la integración del código,
+con la verificación física de continuidad y del giro de Polo pendiente.

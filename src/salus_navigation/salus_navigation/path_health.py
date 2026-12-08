@@ -552,6 +552,16 @@ class PathHealthNode(Node):
             # There is no active route on the first tick.  This is the one
             # deliberate reason to enter the planner branch without TF.
             result = self._policy._result(PathHealth.REPLAN, "path_missing", 0.0, 0, 0, 0.0)
+        elif (request.context == EvaluatePathHealth.Request.CANDIDATE
+              and request.goals
+              and request.goals[-1].header.frame_id == path_frame
+              and math.hypot(
+                  request.path.poses[-1].pose.position.x - request.goals[-1].pose.position.x,
+                  request.path.poses[-1].pose.position.y - request.goals[-1].pose.position.y,
+              ) > 0.75):
+            result = self._policy._result(PathHealth.STOP_AND_WAIT,
+                                          "candidate_invalid:goal_not_reached",
+                                          0.0, 0, 0, 0.0)
         elif not path_frame:
             if request.context == EvaluatePathHealth.Request.ACTIVE:
                 self._policy._reset_far_observation()

@@ -167,6 +167,15 @@ planificador es compartido por Nav2 y el selector de rumbo actúa solo en el
 primer tramo cercano del bucle de patrulla con rumbo automático. La selección
 no altera la velocidad, el límite de dirección ni el guard de maniobras.
 
+Si todos los rumbos probados generan un bucle o giro en U, el ejecutor
+puede probar una reincorporación que omite el primer checkpoint opcional.
+El empalme recto acompaña esa maniobra como referencia de costmap y termina
+al cambiar de chunk. Buscar `ROUTE_CHECKPOINT_SKIPPED` con motivo
+`PLANNER_FORWARD_REJOIN` y verificar el trazado en
+`/route_executor/preference_path`. La visualización cruda de `/plan`
+también puede mostrar candidatos de la vista previa.
+[Reglas de armado y despacho de la ruta](../../src/salus_navigation/README.md)
+
 Para volver al perfil habitual, seleccionar `standard` en el entorno y
 reiniciar el runtime según el mismo procedimiento. La aceptación física del
 perfil R3 queda pendiente.
@@ -206,3 +215,28 @@ la conversión inversa automática de la pose del EKF. Conserva
 `require_fresh_route_start_pose` vale `false` en el nodo y se activa en el
 launch real. Antes de activar una ruta, exige una posición finita y
 reciente según `route_progress_pose_max_age_s`.
+
+## Prueba supervisada de preferencia por el tramo activo
+
+El arranque real `real_mvp.launch.py` deja la preferencia desactivada por
+defecto. Fijar `SALUS_ROUTE_PREFERENCE=true` en el archivo de entorno
+para la prueba supervisada. `real_runtime_exec.sh` transmite el valor al contenedor,
+también cuando se usa un wrapper de campo. Un lanzamiento directo puede pasar
+`route_preference:=true` a `real_mvp.launch.py`.
+
+Con el rover detenido y el servicio iniciado, consultar dentro del contenedor:
+
+```bash
+ros2 param get /global_costmap/global_costmap route_preference_layer.enabled
+ros2 param get /route_executor require_route_preference_ack
+ros2 param get /planner_server GridBased.minimum_turning_radius
+```
+
+Las dos primeras consultas deben devolver `true`. La tercera comprueba el radio
+seleccionado por el perfil de giro. La capa aplica un costo suave al costmap
+global y conserva los costos de obstáculos. Para volver al perfil base, poner
+`SALUS_ROUTE_PREFERENCE=false` y reiniciar el servicio siguiendo el procedimiento
+habitual de operación real. La primera pasada queda pendiente de validación
+supervisada en hardware. El ejecutor, el servicio de metas geográficas y
+sus consumidores deben usar el mismo overlay de `salus_interfaces`, ya
+que el servicio admite coordenadas de mapa preparadas.

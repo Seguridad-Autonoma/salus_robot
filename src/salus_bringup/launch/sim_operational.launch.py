@@ -98,6 +98,11 @@ def generate_launch_description() -> LaunchDescription:
                 / "worlds" / "empty.world"
             ),
         ),
+        DeclareLaunchArgument(
+            "nav2_params_file",
+            default_value=str(Path(get_package_share_directory("salus_navigation"))
+                              / "config" / "nav2_core_sim.yaml"),
+        ),
         DeclareLaunchArgument("spawn_x", default_value="0.0"),
         DeclareLaunchArgument("spawn_y", default_value="0.0"),
         DeclareLaunchArgument("spawn_yaw", default_value="0.0"),
@@ -146,6 +151,7 @@ def generate_launch_description() -> LaunchDescription:
                 "rviz": LaunchConfiguration("rviz"),
                 "launch_navigation": "true",
                 "use_keepout": LaunchConfiguration("use_keepout"),
+                "nav2_params_file": LaunchConfiguration("nav2_params_file"),
                 "zones_runtime_dir": PathJoinSubstitution([runtime_dir, "zones"]),
                 "launch_routes": "true",
                 "launch_patrol": "true",

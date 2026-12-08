@@ -1,4 +1,6 @@
 schema_version: 1
+# Experimental route preference and recovery, simulation evidence:
+# docs/migration-evidence/intent/polo-route-preference-recovery.md
 allowed_states:
   - pending
   - characterized
