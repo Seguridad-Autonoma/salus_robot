@@ -289,6 +289,16 @@ class RouteExecutorNode(Node):
                             self._set_profile, callback_group=self._profile_group)
         self._preference_path = self.create_publisher(Path, "/route_executor/preference_path", 1)
         self.create_timer(0.25, self._publish_preference_path)
+        self._require_preference_ack = bool(
+            self.declare_parameter("require_route_preference_ack", False).value)
+        self._preference_ack = None
+        self._preference_publication = None
+        self._preference_dispatch = None
+        if self._require_preference_ack:
+            self.create_subscription(
+                Path, "/route_executor/preference_applied", self._on_preference_applied, 1)
+            self.create_timer(0.05, self._tick_preference_dispatch,
+                              clock=Clock(clock_type=ClockType.STEADY_TIME))
         self.create_timer(0.1, self._tick_preparation)
         # Safety/recovery deadlines must advance even when /clock is paused.
         self.create_timer(0.2, self._tick_recovery,
@@ -968,6 +978,8 @@ class RouteExecutorNode(Node):
         with self._lock:
             if self._mission.phase != RoutePhase.ACTIVE:
                 return
+            if getattr(self, "_preference_dispatch", None) is not None:
+                return
             health = self._path_health
             reason = "" if health is None else str(health.reason)
             now = self._steady_now()
@@ -1397,6 +1409,7 @@ class RouteExecutorNode(Node):
                         request.yaws_deg[0], approach_xy, self._pose_heading_deg, *goals[:2])),
                     "deadline": self._steady_now() + 8.0, "future": None, "handle": None,
                     "rejections": [], "forward_chunk": None,
+                    "reference_wait_started": self._steady_now(),
                 }
                 return
         self._dispatch_chunk(request, require_validated_path=require_validated_path)
@@ -1434,6 +1447,9 @@ class RouteExecutorNode(Node):
             forward_chunk=suffix, skipped=(iteration, index), request=request,
             goals=goals, forward_reference=reference,
         )
+        if getattr(self, "_require_preference_ack", False):
+            preview["reference_wait_started"] = self._steady_now()
+            self._publish_preference_path()
         return request.yaws_deg[0]
 
     def _tick_entry_preview(self):
@@ -1453,13 +1469,22 @@ class RouteExecutorNode(Node):
             if future is None:
                 if not self._entry_planner.server_is_ready():
                     return
-                heading = next(preview["headings"], None)
-                if heading is None:
-                    heading = self._preview_forward_entry(preview)
+                if "waiting_heading" not in preview:
+                    heading = next(preview["headings"], None)
+                    if heading is None:
+                        heading = self._preview_forward_entry(preview)
+                    preview["waiting_heading"] = heading
+                heading = preview["waiting_heading"]
                 if heading is None:
                     self._entry_preview = None
                     self._pause("ROUTE_ENTRY_NO_ADMISSIBLE_PLAN")
                     return
+                if self._require_preference_ack and not self._preference_is_applied():
+                    if self._steady_now() - preview["reference_wait_started"] >= 1.5:
+                        self._cancel_entry_preview()
+                        self._pause("ROUTE_PREFERENCE_ACK_TIMEOUT")
+                    return
+                del preview["waiting_heading"]
                 preview["candidate"] = heading
                 request = preview["request"]
                 goal = ComputePathThroughPoses.Goal()
@@ -1574,6 +1599,61 @@ class RouteExecutorNode(Node):
                 handle.cancel_goal_async()
 
     def _dispatch_chunk(self, request, *, require_validated_path=False):
+        if self._require_preference_ack and not self._preference_is_applied():
+            self._goal_epoch += 1
+            self._goal_request_pending = True
+            self._preference_dispatch = (
+                self._goal_epoch, self._chunk, self._steady_now(),
+                request, require_validated_path,
+            )
+            self._publish_preference_path()
+            return
+        self._send_confirmed_chunk(request, require_validated_path=require_validated_path)
+
+    def _on_preference_applied(self, message):
+        with self._lock:
+            if message.header.frame_id != "map":
+                return
+            stamp = message.header.stamp
+            self._preference_ack = (
+                stamp.sec * 1_000_000_000 + stamp.nanosec,
+                tuple((pose.pose.position.x, pose.pose.position.y) for pose in message.poses),
+            )
+            self._tick_preference_dispatch()
+
+    def _preference_is_applied(self):
+        points = self._preference_points()
+        if len(points) < 2:
+            return True
+        if self._preference_ack is None or self._preference_publication is None:
+            return False
+        stamp, applied = self._preference_ack
+        first_sent, published = self._preference_publication
+        return (applied == points == published and stamp >= first_sent
+                and 0 <= self.get_clock().now().nanoseconds - stamp <= 750_000_000)
+
+    def _tick_preference_dispatch(self):
+        with self._lock:
+            pending = self._preference_dispatch
+            if pending is None:
+                return
+            epoch, chunk, started, request, require_validated_path = pending
+            if (epoch != self._goal_epoch or chunk is not self._chunk
+                    or self._mission.phase != RoutePhase.ACTIVE):
+                self._preference_dispatch = None
+                return
+            waited = self._steady_now() - started
+            if waited >= 1.5:
+                self._preference_dispatch = None
+                self._pause("ROUTE_PREFERENCE_ACK_TIMEOUT")
+            elif self._preference_is_applied():
+                self._preference_dispatch = None
+                self._event(DiagnosticStatus.OK, "ROUTE_PREFERENCE_APPLIED",
+                            "route preference applied before dispatch", waited_s=round(waited, 3),
+                            mission_id=self._mission.mission_id, chunk_id=self._mission.chunk_id)
+                self._send_confirmed_chunk(request, require_validated_path=require_validated_path)
+
+    def _send_confirmed_chunk(self, request, *, require_validated_path=False):
         self._prepare_checkpoint_tracker()
         self._event(
             DiagnosticStatus.OK,
@@ -1816,7 +1896,7 @@ class RouteExecutorNode(Node):
         self._recovery_checkpoint_reached = False
         if self._mission.phase == RoutePhase.ACTIVE:
             transition(self._mission, RoutePhase.PAUSED, reason)
-            if reason.startswith("ROUTE_ENTRY_"):
+            if reason.startswith(("ROUTE_ENTRY_", "ROUTE_PREFERENCE_")):
                 self._event(
                     DiagnosticStatus.WARN, "ROUTE_ENTRY_PAUSED", "route paused before Nav2 dispatch",
                     mission_id=self._mission.mission_id,
@@ -1981,31 +2061,36 @@ class RouteExecutorNode(Node):
                          for key, value in details.items()]
         self._events.publish(event)
 
+    def _preference_points(self):
+        route = self._mission.prepared
+        if self._mission.phase != RoutePhase.ACTIVE or route is None or self._chunk is None:
+            return ()
+        preview = self._entry_preview
+        accepted = self._forward_entry_reference
+        if preview is not None and preview["forward_chunk"] is not None:
+            return preview["forward_reference"]
+        if accepted is not None and accepted[0] is self._chunk:
+            return accepted[1]
+        return tuple((point.map_x, point.map_y) for point in
+                     preference_waypoints(route, self._chunk, self._mission.target_index))
+
     def _publish_preference_path(self) -> None:
         with self._lock:
             message = Path()
             message.header.frame_id = "map"
-            message.header.stamp = self.get_clock().now().to_msg()
-            route = self._mission.prepared
-            if (self._mission.phase == RoutePhase.ACTIVE
-                    and route is not None and self._chunk is not None):
-                preview = self._entry_preview
-                accepted = self._forward_entry_reference
-                if preview is not None and preview["forward_chunk"] is not None:
-                    points = preview["forward_reference"]
-                elif accepted is not None and accepted[0] is self._chunk:
-                    points = accepted[1]
-                else:
-                    points = (
-                        (point.map_x, point.map_y)
-                        for point in preference_waypoints(route, self._chunk, self._mission.target_index)
-                    )
-                for x, y in points:
-                    pose = PoseStamped()
-                    pose.pose.position.x = x
-                    pose.pose.position.y = y
-                    pose.pose.orientation.w = 1.0
-                    message.poses.append(pose)
+            now = self.get_clock().now()
+            message.header.stamp = now.to_msg()
+            points = self._preference_points()
+            if (self._preference_publication is None or self._preference_publication[1] != points
+                    or now.nanoseconds < self._preference_publication[0]):
+                self._preference_publication = (now.nanoseconds, points)
+                self._preference_ack = None
+            for x, y in points:
+                pose = PoseStamped()
+                pose.pose.position.x = x
+                pose.pose.position.y = y
+                pose.pose.orientation.w = 1.0
+                message.poses.append(pose)
             self._preference_path.publish(message)
 
     def _publish_paths(self) -> None:

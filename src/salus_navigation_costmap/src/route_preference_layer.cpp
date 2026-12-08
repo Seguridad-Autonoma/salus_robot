@@ -25,8 +25,13 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         path_ = std::move(message);
       });
+    applied_ = node->create_publisher<nav_msgs::msg::Path>(
+      "/route_executor/preference_applied", rclcpp::QoS(1));
     current_ = true;
   }
+
+  void activate() override {applied_->on_activate();}
+  void deactivate() override {applied_->on_deactivate();}
 
   bool isClearable() override {return false;}
   void reset() override {}
@@ -110,6 +115,8 @@ public:
         if (master.getCost(i, j) < cost) {master.setCost(i, j, cost);}
       }
     }
+    // The master grid has been updated before acknowledging this exact reference.
+    if (applied_->is_activated()) {applied_->publish(*cycle_path_);}
   }
 
 private:
@@ -117,6 +124,7 @@ private:
   std::mutex mutex_;
   nav_msgs::msg::Path::ConstSharedPtr path_, cycle_path_;
   rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr subscription_;
+  rclcpp_lifecycle::LifecyclePublisher<nav_msgs::msg::Path>::SharedPtr applied_;
   std::optional<Bounds> bounds_;
 };
 }  // namespace salus_navigation_costmap

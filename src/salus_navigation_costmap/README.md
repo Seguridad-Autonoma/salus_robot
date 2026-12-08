@@ -34,4 +34,9 @@ prueba. Consume `/route_executor/preference_path` (`nav_msgs/Path`, frame
 con el tramo activo y su predecesor. Una ruta inactiva publica un path vacío.
 La capa ignora referencias vencidas de más de 2 s, y combina su costo con el
 costmap mediante máximo, sin borrar costos de obstáculos ni zonas de exclusión.
+Después de aplicar los costos, la capa activa publica el mismo
+`nav_msgs/Path` en `/route_executor/preference_applied` (fiable, volátil,
+profundidad 1). El ejecutor lo consume para liberar el primer plan del
+tramo. Una capa deshabilitada o una referencia sin al menos dos poses
+no produce confirmación.
 [Configuración y evidencia](../../docs/migration-evidence/intent/polo-route-preference-recovery.md).

@@ -1546,3 +1546,48 @@ def test_entry_preview_tries_forward_suffix_once(reason, eligible, expected):
         assert preview["goals"][-1] == (65, 0)
         assert preview["forward_reference"] == ((0, 0), (17, 0), (35, 0), (65, 0))
         assert RouteExecutorNode._preview_forward_entry(node, preview) is None
+
+
+@pytest.mark.parametrize("stamp,applied,ready", [
+    (900_000_000, ((0, 0), (10, 0)), True),
+    (100_000_000, ((0, 0), (10, 0)), False),
+    (800_000_000, ((0, 0), (10, 0)), False),
+    (900_000_000, ((0, 0), (9, 0)), False),
+    (1_100_000_000, ((0, 0), (10, 0)), False),
+])
+def test_preference_dispatch_requires_fresh_ack_for_current_geometry(stamp, applied, ready):
+    node = SimpleNamespace(
+        _preference_points=lambda: ((0, 0), (10, 0)),
+        _preference_ack=(stamp, applied),
+        _preference_publication=(850_000_000, ((0, 0), (10, 0))),
+        get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(nanoseconds=1_000_000_000)),
+    )
+    assert RouteExecutorNode._preference_is_applied(node) is ready
+
+
+@pytest.mark.parametrize("epoch,waited,ready,outcome", [
+    (8, 0.2, False, None),
+    (8, 0.2, True, "dispatched"),
+    (8, 1.6, True, "ROUTE_PREFERENCE_ACK_TIMEOUT"),
+    (7, 0.2, True, None),
+])
+def test_preference_pending_dispatch_is_bounded_and_cancelable(epoch, waited, ready, outcome):
+    chunk = object()
+    outcomes = []
+    node = SimpleNamespace(
+        _lock=nullcontext(),
+        _preference_dispatch=(epoch, chunk, 0.0, object(), True),
+        _goal_epoch=8,
+        _chunk=chunk,
+        _mission=SimpleNamespace(phase=RoutePhase.ACTIVE, mission_id="route", chunk_id=2),
+        _steady_now=lambda: waited,
+        _preference_is_applied=lambda: ready,
+        _event=lambda *args, **kwargs: None,
+        _send_confirmed_chunk=lambda request, *, require_validated_path: (
+            outcomes.append("dispatched") if require_validated_path else None
+        ),
+        _pause=outcomes.append,
+    )
+    RouteExecutorNode._tick_preference_dispatch(node)
+    assert outcomes == ([] if outcome is None else [outcome])
+    assert (node._preference_dispatch is not None) is (epoch == 8 and not ready and waited < 1.5)

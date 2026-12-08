@@ -155,6 +155,7 @@ def generate_launch_description() -> LaunchDescription:
                 default_value="adaptive_dense",
                 choices=["single_checkpoint", "legacy_pair", "adaptive_dense"],
             ),
+            DeclareLaunchArgument("require_route_preference_ack", default_value="false"),
             DeclareLaunchArgument("adaptive_dense_leg_max_m", default_value="20.0"),
             DeclareLaunchArgument("adaptive_dense_horizon_m", default_value="60.0"),
             DeclareLaunchArgument("nav_goal_horizon_m", default_value="120.0"),
@@ -424,6 +425,7 @@ def generate_launch_description() -> LaunchDescription:
                 "salus_navigation", "route_executor_sim.launch.py", {
                     **common,
                     "route_execution_mode": route_execution_mode,
+                    "require_route_preference_ack": LaunchConfiguration("require_route_preference_ack"),
                     "preview_patrol_entry": PythonExpression([
                         "'", LaunchConfiguration("patrol_turn_profile"), "' == 'r3'",
                     ]),

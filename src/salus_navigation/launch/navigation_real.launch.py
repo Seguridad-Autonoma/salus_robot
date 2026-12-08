@@ -85,6 +85,7 @@ def generate_launch_description() -> LaunchDescription:
             launch_arguments={
                 "use_sim_time": "false",
                 "route_execution_mode": route_execution_mode,
+                "require_route_preference_ack": LaunchConfiguration("route_preference"),
                 "preview_patrol_entry": PythonExpression([
                     "'", LaunchConfiguration("patrol_turn_profile"), "' == 'r3'",
                 ]),

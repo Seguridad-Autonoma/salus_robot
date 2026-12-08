@@ -423,3 +423,30 @@ esa corrida para confirmar su estado exacto. El cambio propuesto es
 condicionar el primer cálculo del tramo a una confirmación de que
 la capa aplicó su referencia al mapa, con una espera acotada y el
 comportamiento de bloqueo existente ante un vencimiento.
+
+### Confirmación del costmap antes de despachar
+
+La capa devuelve la referencia aplicada y el ejecutor verifica su
+geometría y vigencia antes del primer plan. El costmap confirma al
+terminar de escribir la capa en el mapa maestro. La espera máxima es
+1,5 s monotónicos. Si falta la confirmación, la misión se pausa. La
+composición real la habilita junto con la capa. La simulación requiere
+`require_route_preference_ack:=true` con un YAML que cargue la capa.
+
+Se compiló `salus_navigation_costmap`, `salus_navigation` y
+`salus_bringup` en Humble. Pasaron 433 pruebas de navegación. Se
+ejecutó sólo el tramo corto de una patrulla sintética de seis
+waypoints. El código final activó el empalme, alcanzó los tres
+checkpoints exigidos y despachó dos tramos tras esperar 0,145 s y
+0,097 s reales. Los intervalos físicos simulados por debajo de
+0,05 m/s fueron aproximadamente 0,15 s y 0,11 s, respectivamente.
+La primera corrida de la implementación midió esperas de 0,188 s a
+0,233 s y pausas de 0,32 s simulados. La corrida sin espera registró
+una velocidad mínima de 0,12 m/s en el primer cambio y llegó al
+límite de tiempo del ensayo antes de un segundo cambio comparable.
+La variante sin confirmación disponible se pausó con
+`ROUTE_PREFERENCE_ACK_TIMEOUT` antes del primer despacho.
+
+El ensayo valida la admisión y el vencimiento. La continuidad de
+movimiento entre tramos sigue pendiente de pulir y verificar. No se
+ejecutó la patrulla completa de Polo ni hubo despliegue al rover.

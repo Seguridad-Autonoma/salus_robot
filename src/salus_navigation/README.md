@@ -99,6 +99,14 @@ autoridad de velocidad.
   inmediato como referencia. Así distingue los tramos de ida y vuelta aun
   cuando sean paralelos. El costo favorece el corredor y permite rodeos
   cuando el camino directo está ocupado.
+- Cuando la navegación real habilita la preferencia, el ejecutor publica
+  el trazado del tramo nuevo al despacharlo y espera que el costmap
+  confirme haberlo aplicado. La confirmación debe corresponder a los
+  mismos puntos y a la publicación vigente. La espera máxima es de 1,5 s
+  de reloj monotónico. Al vencer, la ruta queda en pausa con
+  `ROUTE_PREFERENCE_ACK_TIMEOUT`. El paso de un tramo al siguiente
+  conserva la política de frenado existente. En simulación con la capa
+  configurada, usar `require_route_preference_ack:=true`.
 - En el perfil `r3`, la vista previa de entrada prueba distintos rumbos
   para el primer checkpoint automático cercano de la patrulla. Si todos
   generan un bucle o giro en U, y ese checkpoint es opcional y la pose
