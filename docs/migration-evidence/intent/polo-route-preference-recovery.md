@@ -262,3 +262,31 @@ referencia actual, el centro rozó esa línea (mínimo de −0,01 m).
 La distancia de la huella física al límite de carril no fue evaluada.
 En ambas corridas se acreditó el primer objetivo, sin rechazo de llegada,
 y reapareció el bucle al conectar con la vuelta.
+
+### Vuelta completa a velocidad aumentada con interfaz gráfica
+
+La patrulla Polo completó la vuelta y acreditó checkpoints de la segunda
+en 871,2 s de reloj y 1536,4 s de simulación (1,76× efectivo). El empalme
+recto estaba habilitado en la copia experimental del ejecutor. En la
+primera vuelta no se registró `PLANNER_FORWARD_REJOIN`. La simulación
+se detuvo mediante la cancelación de la patrulla durante la segunda vuelta.
+
+En el log de la primera vuelta se agruparon 12 episodios de cambio de
+consigna de dirección de al menos 10° en hasta 0,25 s de reloj, con
+velocidad solicitada de al menos 0,6 m/s en ambas muestras. Ocho
+coincidieron dentro de 0,2 s de reloj del inicio de un objetivo de Nav2.
+El cambio mayor, 16,9°, ocurrió tras sustituir un plan durante el mismo
+objetivo. Esta métrica describe consignas y abarca rectas y curvas.
+
+En la segunda vuelta se capturaron 113,5 s simulados de posición real de
+Gazebo en movimiento. La distancia al segmento más cercano de la
+referencia completa de la misión tuvo mediana de 0,75 m, percentil 95
+de 1,29 m y máximo de 1,51 m. Es una distancia al segmento más cercano
+y puede subestimar el desvío respecto del carril asignado donde hay
+ramales paralelos. La primera vuelta no tiene una traza continua de pose.
+
+Cerca de los segundos simulados 2015 y 2019, Rover cambió el rumbo físico
+8,2° y 9,0° en sentidos opuestos, con el mismo objetivo activo.
+Se publicó un plan de Nav2 a los 2018,41 s entre los cambios. La
+coincidencia identifica un intervalo para reproducir; la publicación
+por sí sola no acredita la adopción del plan por el controlador.
