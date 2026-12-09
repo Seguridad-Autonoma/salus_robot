@@ -918,3 +918,23 @@ m/s. Coincidieron con los despachos posteriores a los waypoints 5,
 7, 9, 10, 11 y 14. En los puntos 7 y 14 duraron 0,294 y 0,441 s,
 respectivamente. La evidencia compartida se recibió antes de estas
 detenciones. Los tramos se despacharon en modo secuencial.
+
+Al cerrar manualmente la vuelta con evidencia compartida, se habían
+acreditado 43 de 51 puntos y Rover seguía en movimiento hacia el
+siguiente a 1,60 m/s. El último estado aún era ACTIVE. El controlador
+publicó 27 confirmaciones terminales y las 27 se correlacionaron y
+acreditaron en el ejecutor. No hubo espera de recuperación, aviso de
+intervención ni falta de referencia de plan en esta corrida.
+Se midieron 22 detenciones de 0,126 a 0,588 s simulados, con mediana
+de 0,305 s. Todas coincidieron con el despacho secuencial siguiente.
+Quedaron ocho puntos y el cierre de vuelta sin ensayar en esa corrida.
+Se observaron avisos de saturación de dirección, independientes de
+la confirmación de llegada.
+
+El PR #370 sobre main actualizado contiene la confirmación rápida y el
+margen de recuperación. El build y las verificaciones de seguridad,
+integración y navegación canónica pasaron para su SHA 050d35b.
+El experimento con medición compartida permanece en Gazebo. Para su
+integración futura queda probar el resto de la vuelta y el cierre, y
+reemplazar el transporte diagnóstico del prototipo por evidencia
+correlacionada con la ejecución real de la meta y del plan.
