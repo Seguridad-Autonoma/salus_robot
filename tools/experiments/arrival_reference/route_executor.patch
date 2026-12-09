@@ -1,0 +1,72 @@
+--- a/src/salus_navigation/salus_navigation/route_executor_node.py
++++ b/src/salus_navigation/salus_navigation/route_executor_node.py
+@@ -15 +15 @@
+-from diagnostic_msgs.msg import DiagnosticStatus, KeyValue
++from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
+@@ -259,0 +260,5 @@
++        self._arrival_dispatch_ns = None
++        self._arrival_plan_ns = None
++        self._arrival_measurement = None
++        self.create_subscription(
++            DiagnosticArray, "/arrival_experiment/controller_evidence", self._on_arrival_evidence, 10)
+@@ -750,0 +756,43 @@
++    def _on_arrival_evidence(self, message):
++        if message.header.frame_id != "map" or len(message.status) != 1:
++            return
++        status = message.status[0]
++        values = {entry.key: entry.value for entry in status.values}
++        try:
++            plan_ns = int(values["plan_stamp_ns"])
++            if status.name == "arrival_confirmed":
++                coordinates = tuple(float(values[key]) for key in ("goal_x", "goal_y", "robot_x", "robot_y"))
++                if not all(isfinite(value) for value in coordinates):
++                    return
++        except (KeyError, ValueError):
++            return
++        with self._lock:
++            if self._arrival_dispatch_ns is None or plan_ns < self._arrival_dispatch_ns:
++                return
++            if status.name == "plan_adopted":
++                self._arrival_plan_ns = plan_ns
++                self._arrival_measurement = None
++            elif status.name == "arrival_confirmed" and plan_ns == self._arrival_plan_ns:
++                stamp = message.header.stamp
++                self._arrival_measurement = (stamp.sec * 1_000_000_000 + stamp.nanosec, coordinates)
++
++    def _shared_arrival_pose(self):
++        evidence = self._arrival_measurement
++        if evidence is None or self._collision_stop:
++            return None
++        stamp_ns, (goal_x, goal_y, robot_x, robot_y) = evidence
++        age_ns = self.get_clock().now().nanoseconds - stamp_ns
++        terminal = self._chunk.waypoints[-1]
++        if (not 0 <= age_ns <= 500_000_000
++                or hypot(goal_x - terminal.map_x, goal_y - terminal.map_y) > 0.001
++                or hypot(robot_x - terminal.map_x, robot_y - terminal.map_y) > TERMINAL_CHECKPOINT_RADIUS_M):
++            return None
++        self._arrival_measurement = None
++        self._event(
++            DiagnosticStatus.OK, "ROUTE_SHARED_ARRIVAL_CONFIRMED", "controller pose confirmed terminal",
++            mission_id=self._mission.mission_id, chunk_id=self._mission.chunk_id,
++            plan_stamp_ns=self._arrival_plan_ns, input_index=terminal.input_index,
++            distance_m=round(hypot(robot_x - terminal.map_x, robot_y - terminal.map_y), 4),
++        )
++        return robot_x, robot_y
++
+@@ -785,0 +834,4 @@
++            shared_pose = self._shared_arrival_pose() if result == "succeeded" else None
++            if shared_pose is not None:
++                self._apply_terminal_result(result, shared_pose=shared_pose)
++                return
+@@ -791 +843 @@
+-    def _apply_terminal_result(self, result: str, failure_code: str = "") -> None:
++    def _apply_terminal_result(self, result: str, failure_code: str = "", *, shared_pose=None) -> None:
+@@ -793,0 +846 @@
++            robot_x, robot_y = shared_pose if shared_pose is not None else (self._pose.x, self._pose.y)
+@@ -796 +849 @@
+-                robot_x=self._pose.x, robot_y=self._pose.y, tolerance_m=TERMINAL_CHECKPOINT_RADIUS_M,
++                robot_x=robot_x, robot_y=robot_y, tolerance_m=TERMINAL_CHECKPOINT_RADIUS_M,
+@@ -1788,0 +1842,3 @@
++        self._arrival_dispatch_ns = self.get_clock().now().nanoseconds
++        self._arrival_plan_ns = None
++        self._arrival_measurement = None

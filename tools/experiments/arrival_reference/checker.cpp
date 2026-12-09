@@ -3,7 +3,9 @@
 #include <mutex>
 #include <stdexcept>
 
+#include "diagnostic_msgs/msg/diagnostic_array.hpp"
 #include "nav2_controller/plugins/position_goal_checker.hpp"
+#include "rclcpp/create_publisher.hpp"
 #include "nav2_core/exceptions.hpp"
 #include "nav2_regulated_pure_pursuit_controller/regulated_pure_pursuit_controller.hpp"
 #include "pluginlib/class_list_macros.hpp"
@@ -61,6 +63,8 @@ public:
     PositionGoalChecker::initialize(parent, name, costmap);
     costmap_ = costmap;
     node_ = parent;
+    evidence_ = rclcpp::create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
+      *parent.lock(), "/arrival_experiment/controller_evidence", rclcpp::QoS(10));
     subscription_ = parent.lock()->create_subscription<geometry_msgs::msg::PoseStamped>(
       "/arrival_experiment/waypoint", rclcpp::QoS(8).reliable().transient_local(),
       [](const geometry_msgs::msg::PoseStamped::SharedPtr message) {
@@ -79,6 +83,7 @@ public:
   {
     PositionGoalChecker::reset();
     logged_ = false;
+    announced_ = false;
   }
 
   bool isGoalReached(
@@ -90,6 +95,10 @@ public:
     geometry_msgs::msg::PoseStamped reference;
     if (!costmap || !node || !find_reference(reference)) {
       return false;
+    }
+    if (!announced_) {
+      publish_evidence(reference, nullptr);
+      announced_ = true;
     }
     try {
       const auto tf = costmap->getTfBuffer()->lookupTransform(
@@ -105,6 +114,7 @@ public:
       }
       if (!logged_) {
         logged_ = true;
+        publish_evidence(reference, &tf);
         RCLCPP_INFO(node->get_logger(),
           "ARRIVAL_BOUND stamp=%.6f waypoint=%.4f endpoint=%.4f pose_age=%.4f",
           rclcpp::Time(reference.header.stamp).seconds(), distance,
@@ -117,6 +127,33 @@ public:
   }
 
 private:
+  void publish_evidence(
+    const geometry_msgs::msg::PoseStamped & reference,
+    const geometry_msgs::msg::TransformStamped * pose)
+  {
+    diagnostic_msgs::msg::DiagnosticArray message;
+    message.header = pose ? pose->header : reference.header;
+    diagnostic_msgs::msg::DiagnosticStatus status;
+    status.name = pose ? "arrival_confirmed" : "plan_adopted";
+    const auto add = [&status](const char * key, const std::string & value) {
+      diagnostic_msgs::msg::KeyValue entry;
+      entry.key = key;
+      entry.value = value;
+      status.values.push_back(entry);
+    };
+    add("plan_stamp_ns", std::to_string(rclcpp::Time(reference.header.stamp).nanoseconds()));
+    if (pose) {
+      add("goal_x", std::to_string(reference.pose.position.x));
+      add("goal_y", std::to_string(reference.pose.position.y));
+      add("robot_x", std::to_string(pose->transform.translation.x));
+      add("robot_y", std::to_string(pose->transform.translation.y));
+    }
+    message.status.push_back(status);
+    evidence_->publish(message);
+  }
+
+  rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr evidence_;
+  bool announced_{false};
   std::weak_ptr<nav2_costmap_2d::Costmap2DROS> costmap_;
   rclcpp_lifecycle::LifecycleNode::WeakPtr node_;
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr subscription_;

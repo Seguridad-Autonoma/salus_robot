@@ -886,3 +886,25 @@ simulado de las corridas comparativas. La primera llegada instrumentada
 dio 2,493 m al waypoint original y 2,519 m al extremo que recibió el
 controlador, con una pose de 42 ms de antigüedad. El cierre de la vuelta
 y la idoneidad de esta asociación para el runtime real siguen pendientes.
+
+### Acreditación con la medición del controlador
+
+La llegada en el waypoint 7 de la vuelta con referencia común confirmó
+que dos estimaciones de pose todavía podían discrepar. En el
+experimento siguiente, el controlador publica la adopción del plan y
+la pose TF exacta usada al declarar llegada. El ejecutor acepta esa
+evidencia sólo tras recibir el éxito correlacionado de Nav2, con una
+marca de plan posterior al despacho, del plan adoptado, con el mismo
+waypoint y con una muestra de hasta 0,5 s dentro del radio normal. La
+evidencia se consume una sola vez. Si no es aceptable, aplica la
+verificación habitual con odometría global. La lógica se mantiene
+aislada en el overlay de Gazebo.
+
+En dos corridas cortas con el ejecutor habitual, los waypoints 7 y 14
+se acreditaron con la misma medición del controlador, a 2,4530 m y
+2,4787 m respectivamente. No hubo espera de recuperación en esas
+llegadas. También se verificaron rechazos por plan ajeno, pose vencida,
+meta incorrecta, pose fuera del radio, colisión y reutilización.
+No se modificó el despacho secuencial de tramos. Queda probar una
+vuelta completa con esta versión y definir mensajes y correlación
+de objetivo para el runtime real.
