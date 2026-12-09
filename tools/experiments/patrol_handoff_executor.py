@@ -51,6 +51,10 @@ class SimHandoffExecutor(RouteExecutorNode):
                     chunk_id=self._mission.chunk_id, **details)
 
     def _send_confirmed_chunk(self, request, *, require_validated_path=False):
+        if require_validated_path:
+            self._cancel_experiment()
+            self._event_handoff("ROUTE_HANDOFF_STANDARD_RECOVERY")
+            return super()._send_confirmed_chunk(request, require_validated_path=True)
         if self.prepared_path is not None and self.next_chunk == self._chunk:
             self.active_path = self.prepared_path
             self.prepared_path = self.next_chunk = None
@@ -58,7 +62,7 @@ class SimHandoffExecutor(RouteExecutorNode):
             self._target_offset = len(self._chunk.waypoints) - 1
             self._prepare_checkpoint_tracker()
             return
-        if not self.gazebo_pose or require_validated_path:
+        if not self.gazebo_pose:
             self._pause("SIM_HANDOFF_UNSUPPORTED_ROUTE")
             return
         self._prepare_checkpoint_tracker()
@@ -129,6 +133,7 @@ class SimHandoffExecutor(RouteExecutorNode):
             self.work[1].add_done_callback(self._cancel_late_entry_plan)
         self.follow_handle = self.follow_result = self.work = self.health_check = None
         self.next_chunk = self.prepared_path = self.active_path = None
+        self.attempted = False
         self.crossing = False
         self.future_deadline = None
 

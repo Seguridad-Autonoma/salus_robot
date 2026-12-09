@@ -690,3 +690,19 @@ distancia al terminal y se cerró por pedido del operador con 20 puntos
 acreditados. En la repetición experimental con `15f830c`, Rover pasó el
 punto del falso aviso de giro en U y acreditó al menos seis puntos.
 La vuelta completa con el traspaso anticipado sigue en evaluación.
+
+### Reintento habitual después de un traspaso
+
+Antes del cambio, el desacuerdo de llegada en el waypoint 14 dejó a
+Rover con 13 créditos. El adaptador experimental rechazaba el despacho
+de recuperación que exige una trayectoria validada. Ahora entrega ese
+reintento al ejecutor habitual y cancela su trabajo especulativo, sin
+cambiar la tolerancia de 2,5 m.
+
+En una corrida focalizada de Polo, con el punto de partida simulado
+movido a la recta anterior al waypoint 12, se confirmó el traspaso en
+el waypoint 12. Se reprodujo el desacuerdo de llegada al waypoint 14.
+El ejecutor habitual validó el reintento, acreditó ese waypoint y
+despachó el tramo siguiente. Las 133 pruebas focalizadas de dominio,
+correlación de metas y recuperación pasaron. Luego se relanzó la
+patrulla completa desde el arranque usado en la comparación visible.
