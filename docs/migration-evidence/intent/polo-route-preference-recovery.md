@@ -725,3 +725,16 @@ resultado, no valores internos del ciclo exacto de Nav2. Para evaluar
 una corrección, conservar el radio de 2,5 m, alinear la meta terminal
 realmente utilizada por el controlador con el waypoint y verificar el
 uso de TF en el chequeo de llegada con una marca temporal coherente.
+
+En la vuelta completa se observó un segundo efecto del desacuerdo
+en el waypoint 14. Al despachar el reintento, la pose global registrada
+ya estaba a 1,947 m del waypoint original. El plan de reintento dibujó
+un círculo de aproximadamente 21 m para volver a ese mismo punto con
+el rumbo pedido. El detector terminó en `PLANNER_LOOP` y Rover
+permaneció inmóvil durante el reintento. La vuelta quedó con 13 créditos.
+
+Para corregir este caso, probar primero una confirmación terminal
+acotada con pose global fresca y el waypoint original antes de pedir
+otro plan. Mantener el radio y los requisitos de llegada vigentes.
+El objetivo terminal y la referencia temporal de Nav2 siguen siendo
+una segunda línea de corrección si persiste el desacuerdo.
