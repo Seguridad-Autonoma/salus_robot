@@ -530,3 +530,33 @@ Queda por validar que la versión integrada acredite el punto de unión,
 descarte planes caducados y preserve el corredor actual en cambios no
 rectos. Con sólo dos llamadas por ensayo se compara cantidad de
 planificación; no se midió CPU ni carga en Jetson.
+
+### Curva suave y bloqueo posterior a la planificación
+
+Se verificó en la Jetson `c7e4f66` el modo `adaptive_dense`, el
+horizonte de agrupación de 60 m, la velocidad de 1,6 m/s y el radio
+mínimo de 3 m. El ensayo de 34 m usó el YAML de Nav2 real, perfil r3
+y preferencia activa, con reloj Gazebo, rumbo absoluto simulado y
+tópico de exclusiones aislado. Sigue siendo un ensayo de FollowPath
+directo. Los parámetros de armado de patrulla se verificaron en campo
+pero el prototipo no los ejercita.
+
+| Curva corta | Velocidad mínima en la unión | Desvío lateral máximo | Solicitudes de plan |
+| --- | ---: | ---: | ---: |
+| Secuencial, con espera modelada | 0,00 m/s | 0,47 m | 2 |
+| Anticipado | 1,59 m/s | 0,34 m | 2 |
+
+En el traspaso anticipado, el centro pasó a 0,04 m de la unión. Es
+evidencia geométrica, sin acreditar un waypoint en el ejecutor real.
+Con exclusión introducida después de preparar el segundo plan, la
+revalidación rechazó ese plan. El primer ensayo bloqueado expuso que
+`path_health` publica el rechazo del candidato en el tópico que
+consume el árbitro. El controlador del primer tramo abortó por falta
+de progreso. Para integrar el traspaso, el rechazo de un candidato
+anticipado debe descartar esa propuesta sin sustituir el estado de
+seguridad del plan activo. La protección del plan activo debe seguir
+evaluándolo. La vuelta completa se reserva para el flujo integrado.
+
+En la repetición aislada del bloqueo tardío, Rover se detuvo en
+11,39 m, antes de la unión de 15 m. El resultado del primer objetivo
+fue `ABORTED` por falta de progreso y no hubo traspaso.
