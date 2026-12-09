@@ -361,3 +361,12 @@ incluye todo el tramo ordenado. La búsqueda tiene un presupuesto de 8 s
 de reloj monotónico. Se pausa si no hay candidato admisible, cambia la
 pose inicial o se agota el tiempo. El candidato elegido se envía por
 el flujo habitual de Nav2 y vuelve a pasar sus protecciones.
+
+### Consulta de un plan futuro
+
+`/path_health/preview` usa el servicio `salus_interfaces/srv/EvaluatePathHealth`.
+Evalúa las poses candidatas contra la geometría, la pose y el costmap
+vigentes. Toda petición en este endpoint se evalúa como candidata. El
+resultado se devuelve al solicitante y no se publica como estado del plan
+activo ni actualiza el registro de recuperación. La admisión y vigilancia
+del plan activo siguen en `/path_health/evaluate`.

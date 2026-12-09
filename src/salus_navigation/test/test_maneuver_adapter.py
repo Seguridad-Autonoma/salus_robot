@@ -165,3 +165,17 @@ def test_input_freshness_expires_without_any_path_evaluation(monkeypatch):
     node._publish_inputs()
     assert [item.reason for item in inputs] == ["inputs_fresh", "costmap_stale"]
     assert not published
+
+
+def test_preview_rejects_maneuver_without_publishing_or_latching(monkeypatch):
+    node, published, _ = node_fixture(monkeypatch)
+    active = ((0., 0.), (15., 0.))
+    assert evaluate(node, active).state == PathHealth.KEEP_PATH
+    count = len(published)
+    request = EvaluatePathHealth.Request(
+        path=make_path(arc(180)), context=EvaluatePathHealth.Request.RESET)
+    preview = node._on_preview(request, EvaluatePathHealth.Response()).health
+    assert preview.state == PathHealth.STOP_AND_WAIT
+    assert "PLANNER_U_TURN" in preview.reason
+    assert len(published) == count
+    assert evaluate(node, active).state == PathHealth.KEEP_PATH

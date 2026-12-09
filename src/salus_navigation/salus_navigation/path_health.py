@@ -339,6 +339,7 @@ class PathHealthNode(Node):
         self._tf_buffer = Buffer()
         self._tf_listener = TransformListener(self._tf_buffer, self)
         self.create_service(EvaluatePathHealth, str(self.get_parameter("service_name").value), self._on_evaluate)
+        self.create_service(EvaluatePathHealth, "/path_health/preview", self._on_preview)
 
     def _on_costmap(self, message):
         self._costmap_frame = message.header.frame_id
@@ -520,8 +521,12 @@ class PathHealthNode(Node):
         report.header.stamp = message.stamp
         self._evidence_pub.publish(report)
 
-    def _on_evaluate(self, request, response):
-        if request.context == EvaluatePathHealth.Request.RESET:
+    def _on_preview(self, request, response):
+        return self._on_evaluate(request, response, preview=True)
+
+    def _on_evaluate(self, request, response, *, preview=False):
+        context = EvaluatePathHealth.Request.CANDIDATE if preview else request.context
+        if context == EvaluatePathHealth.Request.RESET:
             self._restart_candidate = None
             self._awaiting_initial_path = True
             self._maneuver_wait.reset()
@@ -544,7 +549,7 @@ class PathHealthNode(Node):
         path_stamp = request.path.header.stamp
         path_stamp_ns = path_stamp.sec * 1_000_000_000 + path_stamp.nanosec
         if (self._restart_evidence_enabled and self._restart_after_ns
-                and request.context == EvaluatePathHealth.Request.ACTIVE
+                and context == EvaluatePathHealth.Request.ACTIVE
                 and path_stamp_ns <= self._restart_after_ns):
             result = self._policy._result(PathHealth.REPLAN, "collision_requires_new_plan",
                                           0.0, 0, 0, 0.0)
@@ -552,7 +557,7 @@ class PathHealthNode(Node):
             # There is no active route on the first tick.  This is the one
             # deliberate reason to enter the planner branch without TF.
             result = self._policy._result(PathHealth.REPLAN, "path_missing", 0.0, 0, 0, 0.0)
-        elif (request.context == EvaluatePathHealth.Request.CANDIDATE
+        elif (context == EvaluatePathHealth.Request.CANDIDATE
               and request.goals
               and request.goals[-1].header.frame_id == path_frame
               and math.hypot(
@@ -563,11 +568,11 @@ class PathHealthNode(Node):
                                           "candidate_invalid:goal_not_reached",
                                           0.0, 0, 0, 0.0)
         elif not path_frame:
-            if request.context == EvaluatePathHealth.Request.ACTIVE:
+            if context == EvaluatePathHealth.Request.ACTIVE:
                 self._policy._reset_far_observation()
             result = self._policy._result(PathHealth.STOP_AND_WAIT, "path_frame_missing", float("inf"), 0, 0, 0.0)
         elif self._costmap is not None and path_frame != self._costmap_frame:
-            if request.context == EvaluatePathHealth.Request.ACTIVE:
+            if context == EvaluatePathHealth.Request.ACTIVE:
                 self._policy._reset_far_observation()
             result = self._policy._result(PathHealth.STOP_AND_WAIT, "costmap_frame_mismatch", float("inf"), 0, 0, 0.0)
         else:
@@ -581,7 +586,7 @@ class PathHealthNode(Node):
                                for pose in request.path.poses)
                 key = (path_frame, points)  # sparse signatures miss inserted loops
                 remaining = points
-                if request.context == EvaluatePathHealth.Request.ACTIVE:
+                if context == EvaluatePathHealth.Request.ACTIVE:
                     if key != self._maneuver_key:
                         self._maneuver_key, self._maneuver_progress_m = key, 0.0
                     remaining, self._maneuver_progress_m = forward_suffix(
@@ -593,16 +598,16 @@ class PathHealthNode(Node):
                 result = self._policy.evaluate(
                     request.path, robot_x=point.x, robot_y=point.y,
                     costmap=self._costmap, now_s=now_s,
-                    track_active_state=request.context == EvaluatePathHealth.Request.ACTIVE,
+                    track_active_state=context == EvaluatePathHealth.Request.ACTIVE,
                     keepout_revision=self._keepout_revision)
-                if request.context == EvaluatePathHealth.Request.CANDIDATE and result.state != PathHealth.KEEP_PATH:
+                if context == EvaluatePathHealth.Request.CANDIDATE and result.state != PathHealth.KEEP_PATH:
                     result = self._policy._result(
                         PathHealth.STOP_AND_WAIT,
                         f"candidate_invalid:{result.reason}",
                         result.costmap_age_s, result.max_cost,
                         result.checked_samples, result.cross_track_error_m)
             except Exception as exc:
-                if request.context == EvaluatePathHealth.Request.ACTIVE:
+                if context == EvaluatePathHealth.Request.ACTIVE:
                     self._policy._reset_far_observation()
                 # The BT service has a bounded timeout.  A malformed or
                 # temporarily unavailable TF lookup must become a safe result,
@@ -611,6 +616,19 @@ class PathHealthNode(Node):
                     PathHealth.STOP_AND_WAIT,
                     f"tf_unavailable:{type(exc).__name__}",
                     float("inf"), 0, 0, 0.0)
+        if preview:
+            # Reject unsafe geometry without changing the active maneuver latch
+            # or publishing command-arbiter state.
+            if result.state == PathHealth.KEEP_PATH and maneuver is not None and maneuver.reason:
+                result = self._policy._result(
+                    PathHealth.STOP_AND_WAIT, f"candidate_invalid:{maneuver.reason}",
+                    result.costmap_age_s, result.max_cost, result.checked_samples,
+                    result.cross_track_error_m)
+            response.health = PathHealth(
+                stamp=self.get_clock().now().to_msg(), state=result.state, reason=result.reason,
+                costmap_age_s=result.costmap_age_s, max_cost=result.max_cost,
+                checked_samples=result.checked_samples, cross_track_error_m=result.cross_track_error_m)
+            return response
         candidate = request.context == EvaluatePathHealth.Request.CANDIDATE
         admissible = result.state == PathHealth.KEEP_PATH
         decision = self._maneuver_wait.observe(

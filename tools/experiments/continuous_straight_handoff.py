@@ -19,7 +19,7 @@ from salus_interfaces.srv import EvaluatePathHealth
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("sequential", "ahead", "blocked", "late-block"))
+    parser.add_argument("mode", choices=("sequential", "ahead", "blocked", "late-block", "active-block"))
     parser.add_argument("--sequential-wait", type=float, default=0.45,
                         help="Simulated seconds of costmap confirmation delay in the baseline")
     parser.add_argument("--curve", action="store_true")
@@ -30,6 +30,7 @@ def main():
     planner = ActionClient(node, ComputePathToPose, "/compute_path_to_pose")
     controller = ActionClient(node, FollowPath, "/follow_path")
     health = node.create_client(EvaluatePathHealth, "/path_health/evaluate")
+    preview = node.create_client(EvaluatePathHealth, "/path_health/preview")
     reference = node.create_publisher(Path, "/route_executor/preference_path", 1)
     keepouts = node.create_publisher(
         ProjectedKeepoutState, "/handoff_experiment/keepout",
@@ -70,7 +71,7 @@ def main():
         until(future.done, timeout)
         return future.result()
 
-    def plan(x, y=0.0, yaw=0.0):
+    def plan(x, y=0.0, yaw=0.0, *, future=False):
         nonlocal plan_calls
         plan_calls += 1
         goal = ComputePathToPose.Goal(goal=pose(x, y, yaw), planner_id="GridBased")
@@ -86,21 +87,25 @@ def main():
         end = path.poses[-1].pose.position
         if math.hypot(end.x - x, end.y - y) > 0.75:
             return None
-        if check(path, goal.goal).state != PathHealth.KEEP_PATH:
+        if check(path, goal.goal, read_only=future).state != PathHealth.KEEP_PATH:
             return None
         return path
 
-    def check(path, goal):
+    def check(path, goal, *, read_only=False, active=False):
         request = EvaluatePathHealth.Request(
-            path=path, context=EvaluatePathHealth.Request.CANDIDATE, goals=[goal])
-        return result(health.call_async(request)).health
+            path=path, goals=[goal], context=(
+                EvaluatePathHealth.Request.ACTIVE if active else EvaluatePathHealth.Request.CANDIDATE))
+        return result((preview if read_only else health).call_async(request)).health
 
     def stop_at_first(current, reason):
         terminal = result(current, 40).status
         until(lambda: abs(samples[-1][3]) < 0.05, 8)
-        assert samples[-1][1] < 17
-        if args.mode != "late-block":
+        if args.mode == "active-block":
+            assert terminal == GoalStatus.STATUS_ABORTED
+            assert max(sample[1] for sample in samples) < 12
+        else:
             assert terminal == GoalStatus.STATUS_SUCCEEDED
+            assert samples[-1][1] < 17
         print(json.dumps({"mode": args.mode, "calls": plan_calls,
                           "stopped_x": samples[-1][1], "reason": reason,
                           "first_goal_status": terminal}))
@@ -137,7 +142,7 @@ def main():
         node.set_parameters([rclpy.parameter.Parameter("use_sim_time", value=True)])
         subscription = node.create_subscription(Odometry, "/simulation/ground_truth", observe, 10)
         assert planner.wait_for_server(45) and controller.wait_for_server(15)
-        assert health.wait_for_service(10)
+        assert health.wait_for_service(10) and preview.wait_for_service(10)
         timer = node.create_timer(0.25, publish_reference)
         until(lambda: samples and node.get_clock().now().nanoseconds > 0, 15)
         if args.mode == "blocked":
@@ -157,20 +162,28 @@ def main():
         t0 = samples[-1][0]
         terminal_y = route[-1][1]
         terminal_yaw = math.atan2(2.4, 11.0) if args.curve else 0.0
-        upcoming = plan(34, terminal_y, terminal_yaw)
+        upcoming = plan(34, terminal_y, terminal_yaw, future=args.mode != "sequential")
         if upcoming is None:
             assert args.mode == "blocked"
             stop_at_first(current, "initial candidate rejected")
             return
         assert args.mode != "blocked", "blocked goal unexpectedly admitted"
-        if args.mode in ("ahead", "late-block"):
+        if args.mode in ("ahead", "late-block", "active-block"):
             assert not current.done(), "handoff missed the active goal"
-            if args.mode == "late-block":
-                publish_block(18)
+            if args.mode in ("late-block", "active-block"):
+                publish_block(18 if args.mode == "late-block" else 12)
             until(lambda: samples[-1][1] >= 11.0 or current.done(), 8)
+            if args.mode == "active-block":
+                reason = "controller aborted before the handoff"
+                if not current.done():
+                    verdict = check(initial, pose(15), active=True)
+                    assert verdict.state == PathHealth.STOP_AND_WAIT, verdict.reason
+                    reason = verdict.reason
+                stop_at_first(current, reason)
+                return
             assert not current.done(), "handoff missed the active goal"
             # Check the prepared path against the latest costmap before adoption.
-            verdict = check(upcoming, pose(34, terminal_y, terminal_yaw))
+            verdict = check(upcoming, pose(34, terminal_y, terminal_yaw), read_only=True)
             if args.mode == "late-block":
                 assert verdict.state != PathHealth.KEEP_PATH, "late block was not observed"
                 stop_at_first(current, verdict.reason)

@@ -560,3 +560,23 @@ evaluándolo. La vuelta completa se reserva para el flujo integrado.
 En la repetición aislada del bloqueo tardío, Rover se detuvo en
 11,39 m, antes de la unión de 15 m. El resultado del primer objetivo
 fue `ABORTED` por falta de progreso y no hubo traspaso.
+
+### Validación aislada de la trayectoria futura
+
+Se agregó `/path_health/preview` con el mismo tipo de servicio. La
+consulta devuelve el resultado de geometría, maniobra y costmap sin
+publicar al árbitro ni modificar el estado de la maniobra activa.
+Se mantuvo el endpoint existente para la admisión y vigilancia de
+trayectorias activas. Pasaron 440 pruebas de navegación.
+
+En Gazebo, con la configuración de Nav2 real adaptada al reloj simulado,
+el traspaso libre mantuvo 1,59 m/s y pasó a 0,04 m de la unión. Al agregar
+la exclusión después de calcular el plan futuro, la consulta lo rechazó
+por `clearance_degraded`. El primer objetivo terminó con éxito y Rover
+se detuvo a 13,00 m, dentro de la tolerancia de la meta de 15 m. Hubo
+dos solicitudes de planificación por ensayo.
+Con la exclusión invadiendo también el tramo activo, el controlador
+detectó colisión por delante y abortó antes del traspaso. Rover quedó
+detenido a 9,09 m, antes de la exclusión que empezaba a 12 m.
+El prototipo sigue usando FollowPath directo. Queda integrar la
+coordinación y acreditación de checkpoints antes de correr Polo completo.
