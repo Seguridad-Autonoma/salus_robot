@@ -498,3 +498,35 @@ El fallo de transición de la primera corrida sigue sin causa aislada.
 
 Compilaron `salus_navigation` y `salus_bringup` y pasaron 439 pruebas
 de navegación. La patrulla completa de Polo queda fuera del ensayo.
+
+### Prototipo de traspaso anticipado en recta
+
+El observador de Gazebo `tools/experiments/continuous_straight_handoff.py`
+pide un plan por tramo, valida el candidato con `/path_health/evaluate`
+y prueba el reemplazo de `FollowPath` mientras el primer objetivo
+sigue activo. Usa un corredor común recto de 34 m, con unión nominal
+a 15 m. El traspaso se inicia cerca de 11 m, después de solicitar el
+segundo plan a los 8 m. La prueba bloqueada usa una zona de exclusión
+proyectada, con `source_topic: /handoff_experiment/keepout` en las capas
+vectoriales del costmap del ensayo. Ejecutar únicamente en Gazebo
+aislado, con el ejecutor de rutas y el coordinador apagados.
+
+| Ensayo | Solicitudes al planificador | Velocidad mínima en la transición | Desvío lateral máximo |
+| --- | ---: | ---: | ---: |
+| Secuencial con 0,45 s simulados de espera modelada | 2 | 0,00 m/s | 0,18 m |
+| Traspaso anticipado | 2 | 1,60 m/s | 0,43 m |
+| Segundo objetivo en exclusión | 2 | Se detuvo a 13,01 m del origen | — |
+
+En la prueba secuencial sin espera modelada el mínimo fue 1,56 m/s.
+Con traspaso Nav2 registró la adopción de un nuevo plan en la acción
+de control y el pico de velocidad angular cerca de la unión fue
+0,047 rad/s. Al rechazar el segundo plan en el ensayo bloqueado,
+el controlador terminó el primero con su tolerancia habitual y
+Rover se detuvo antes de la zona.
+
+Este prototipo prueba el traspaso de trayectorias, sin coordinación de
+misiones ni crédito de checkpoints. El retardo secuencial es inyectado.
+Queda por validar que la versión integrada acredite el punto de unión,
+descarte planes caducados y preserve el corredor actual en cambios no
+rectos. Con sólo dos llamadas por ensayo se compara cantidad de
+planificación; no se midió CPU ni carga en Jetson.
