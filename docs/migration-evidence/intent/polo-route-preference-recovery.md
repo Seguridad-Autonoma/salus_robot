@@ -639,3 +639,18 @@ del resultado de validación futura sin dormir el ejecutor. Con 10 s de
 demora, el tramo activo terminó primero, se registró el descarte sin
 traspaso y Rover se detuvo en x=30,31 m con dos créditos. Esta corrida
 ejercitó el descarte al terminar el tramo, antes del plazo monotónico.
+
+### Arranque de Polo Sencilla
+
+Se comparó la misma misión de 51 waypoints con el ejecutor habitual y el
+adaptador experimental, con el perfil real de Nav2 en Gazebo. El arranque
+original quedó sobre dos segmentos posibles. Para comparar los ejecutores
+se desplazó el inicio simulado 4 m hacia delante manteniendo el rumbo.
+
+El ejecutor habitual acreditó el primer waypoint. El adaptador se pausó
+antes de acreditarlo cuando consultaba la salud del plan activo sin las
+metas del tramo. Pasar esas metas al evaluador permitió acreditar el
+primer waypoint. Después, el detector emitió
+`maneuver:WAITING_REPLAN:PLANNER_U_TURN` y el adaptador se pausó.
+La pausa ahora registra el motivo del evaluador. Queda comprobar cómo
+resuelve esa geometría el flujo habitual, que sí dispone de replanificación.

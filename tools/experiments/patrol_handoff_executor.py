@@ -113,6 +113,7 @@ class SimHandoffExecutor(RouteExecutorNode):
         super()._advance()
 
     def _pause(self, reason, *, cancel_goal=True):
+        self._event_handoff("ROUTE_HANDOFF_PAUSED", reason=reason)
         self._cancel_experiment()
         super()._pause(reason, cancel_goal=cancel_goal)
 
@@ -207,13 +208,16 @@ class SimHandoffExecutor(RouteExecutorNode):
             verdict = self.health_check.result().health
             self.health_check = None
             if verdict.state == PathHealth.STOP_AND_WAIT:
-                self._pause("SIM_HANDOFF_ACTIVE_PATH_BLOCKED")
+                self._pause(f"SIM_HANDOFF_ACTIVE_PATH_BLOCKED: {verdict.reason}")
                 return
         now = self._steady_now()
         if self.health_check is None and now - self.last_check >= 0.25:
             self.last_check = now
+            chunk = self.next_chunk if self.crossing else self._chunk
+            goals = [self._entry_pose((point.map_x, point.map_y), point.yaw_deg)
+                     for point in chunk.waypoints]
             self.health_check = self.evaluate.call_async(EvaluatePathHealth.Request(
-                path=self.active_path, context=EvaluatePathHealth.Request.ACTIVE))
+                path=self.active_path, goals=goals, context=EvaluatePathHealth.Request.ACTIVE))
 
     def _step(self, kind, result, data):
         if kind.endswith("_accepted"):
@@ -223,7 +227,7 @@ class SimHandoffExecutor(RouteExecutorNode):
                 self._reject(kind)
         elif kind.endswith("_planned"):
             if result.status != GoalStatus.STATUS_SUCCEEDED:
-                self._reject(kind)
+                self._reject(kind, f"planner_action_status_{result.status}")
                 return
             path = result.result.path
             client = self.evaluate if kind == "initial_planned" else self.preview
