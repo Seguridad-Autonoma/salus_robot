@@ -173,7 +173,11 @@ class SimHandoffExecutor(RouteExecutorNode):
                 return
             endpoint = self._chunk.waypoints[-1]
             distance = hypot(self._pose.x - endpoint.map_x, self._pose.y - endpoint.map_y)
-            if not self.attempted and distance <= 8.0:
+            # A loop can pass near its terminal before traversing the chunk.
+            # Require ordered visits to its intermediate checkpoints before
+            # publishing or planning a continuation from this position.
+            tracker = self._checkpoint_tracker
+            if not self.attempted and distance <= 8.0 and tracker is not None and tracker.complete:
                 candidate = self._select_next()
                 if candidate is not None:
                     self.attempted = True

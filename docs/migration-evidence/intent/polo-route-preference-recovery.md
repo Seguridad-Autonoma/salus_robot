@@ -654,3 +654,12 @@ primer waypoint. Después, el detector emitió
 `maneuver:WAITING_REPLAN:PLANNER_U_TURN` y el adaptador se pausó.
 La pausa ahora registra el motivo del evaluador. Queda comprobar cómo
 resuelve esa geometría el flujo habitual, que sí dispone de replanificación.
+
+En la comparación visible, el plan inicial del adaptador pasó a menos
+de 0,14 m de los cinco puntos del primer tramo. Antes de acreditar
+ninguno, solicitó un plan futuro porque el terminal estaba cerca del
+arranque. Ese plan dibujó el giro en U y quedó hasta 19,23 m de los puntos
+del tramo activo. El validador lo descartó antes de enviarlo al controlador.
+Ahora la anticipación exige haber acreditado en orden los checkpoints
+intermedios del tramo activo. La repetición eliminó el pedido prematuro,
+pero el plan activo aún disparó el mismo aviso tras el primer crédito.
