@@ -788,3 +788,15 @@ el terminal, así que interpretó el retorno de la ruta como un giro en U
 no pedido. Con la misma trayectoria y el mismo rumbo medido, el detector
 rechaza con sólo el terminal y acepta con las metas ordenadas. El
 adaptador conserva las metas originales para ambas validaciones.
+
+En la vuelta reiniciada con `1e3db7f`, los primeros cinco traspasos
+confirmados mantuvieron al menos 1,56 m/s en la ventana de un segundo
+a cada lado del cambio. En el registro hasta el segundo 635,67 de
+Gazebo hubo siete episodios de marcha casi nula después del arranque.
+Se midió desde la primera muestra de velocidad de hasta 0,05 m/s
+hasta volver a superar 0,25 m/s, contando episodios de al menos
+0,12 s. Duraron entre 0,13 y 0,55 s y coincidieron con el despacho
+secuencial del siguiente tramo. Hubo dos discrepancias de llegada,
+resueltas con `ROUTE_TERMINAL_CONFIRMED_BEFORE_RETRY` sin la espera
+ordinaria. El plan del waypoint 28 todavía no se había alcanzado
+al tomar este corte.
