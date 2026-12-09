@@ -754,3 +754,12 @@ tramo siguiente, sin solicitar el retorno al waypoint 14. Pasaron las
 137 pruebas focalizadas. En la suite de navegación pasaron 443 pruebas.
 El smoke de arranque real en PC quedó bloqueado por la ausencia del
 plugin `salus_navigation_bt::ObservedRpp` en el entorno utilizado.
+
+La confirmación previa al reintento admite hasta 3 m sólo para un
+checkpoint normal de la vuelta de patrulla, sin acción ni rumbo
+explícito. Requiere éxito previo de Nav2 y una pose global posterior
+y fresca del mismo tramo. Al usar el margen por encima de 2,5 m se
+emite `ROUTE_TERMINAL_RECOVERY_MARGIN_USED` con el punto y la distancia.
+HOME, los recorridos finitos y los puntos con acción o rumbo explícito
+conservan 2,5 m. Pasaron 142 pruebas focalizadas, incluidas las de
+límite, vigencia de la pose y elegibilidad.

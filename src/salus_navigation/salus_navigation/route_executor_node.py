@@ -91,6 +91,7 @@ def terminal_nav_result_is_current(
 
 TERMINAL_POSE_NOT_REACHED = "candidate_invalid:terminal_pose_not_reached"
 TERMINAL_CHECKPOINT_RADIUS_M = 2.5
+PATROL_TERMINAL_RECOVERY_RADIUS_M = 3.0
 
 
 def chunk_goal_request(
@@ -1146,11 +1147,26 @@ class RouteExecutorNode(Node):
                 and self._pose_sample.source_stamp_s > rejected_pose[1]
             ):
                 terminal = original.waypoints[-1]
-                if checkpoint_within_tolerance(
-                    checkpoint_x=terminal.map_x, checkpoint_y=terminal.map_y,
-                    robot_x=self._pose_sample.x, robot_y=self._pose_sample.y,
-                    tolerance_m=TERMINAL_CHECKPOINT_RADIUS_M,
-                ):
+                distance = hypot(
+                    self._pose_sample.x - terminal.map_x,
+                    self._pose_sample.y - terminal.map_y,
+                )
+                within_normal_radius = distance <= TERMINAL_CHECKPOINT_RADIUS_M
+                within_patrol_margin = (
+                    distance <= PATROL_TERMINAL_RECOVERY_RADIUS_M
+                    and self._mission.parent_patrol_id
+                    and self._mission.prepared.loop
+                    and eligible_checkpoint(terminal)
+                )
+                if within_normal_radius or within_patrol_margin:
+                    if not within_normal_radius:
+                        self._event(
+                            DiagnosticStatus.OK, "ROUTE_TERMINAL_RECOVERY_MARGIN_USED",
+                            "patrol checkpoint confirmed within terminal recovery margin",
+                            mission_id=self._mission.mission_id,
+                            chunk_id=self._mission.chunk_id,
+                            input_index=terminal.input_index, distance_m=round(distance, 3),
+                        )
                     self._terminal_pose_rejection = None
                     self._candidate_rejection = ""
                     self._recovery_checkpoint_reached = False

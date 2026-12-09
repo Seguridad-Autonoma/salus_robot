@@ -1617,12 +1617,24 @@ def test_sparse_straight_extension_respects_geometry_horizon_and_hard_checkpoint
 
 
 @pytest.mark.parametrize(
-    "fresh,stamp,distance,confirms",
-    [(True, 11.0, 1.95, True), (False, 11.0, 1.95, False),
-     (True, 10.0, 1.95, False), (True, 11.0, 2.53, False)],
+    "fresh,stamp,distance,loop,action,explicit_yaw,confirms",
+    [(True, 11.0, 1.95, False, "", False, True),
+     (False, 11.0, 2.75, True, "", False, False),
+     (True, 10.0, 2.75, True, "", False, False),
+     (True, 11.0, 2.75, True, "", False, True),
+     (True, 11.0, 3.0, True, "", False, True),
+     (True, 11.0, 3.01, True, "", False, False),
+     (True, 11.0, 2.75, False, "", False, False),
+     (True, 11.0, 2.75, True, "brake", False, False),
+     (True, 11.0, 2.75, True, "", True, False)],
 )
-def test_terminal_retry_rechecks_only_new_fresh_pose(fresh, stamp, distance, confirms):
-    chunk = RouteChunk((point(0.0, 0),), 0, 0, 0, (0,))
+def test_terminal_retry_rechecks_only_new_fresh_pose(
+    fresh, stamp, distance, loop, action, explicit_yaw, confirms,
+):
+    checkpoint = RouteWaypoint(0.0, 0.0, 0.0, 0, action_json=action,
+                               map_x=0.0, map_y=0.0, yaw_explicit=explicit_yaw)
+    chunk = RouteChunk((checkpoint,), 0, 0, 0, (0,))
+    events = []
     completed = []
     dispatched = []
     reason = "candidate_invalid:terminal_pose_not_reached"
@@ -1631,11 +1643,12 @@ def test_terminal_retry_rechecks_only_new_fresh_pose(fresh, stamp, distance, con
         _terminal_pose_rejection=(chunk, 10.0), _candidate_rejection=reason,
         _pose_sample=SimpleNamespace(x=distance, y=0.0, source_stamp_s=stamp),
         _pose_sample_is_fresh=lambda: fresh,
-        _mission=SimpleNamespace(mission_id="m"),
+        _mission=SimpleNamespace(mission_id="m", chunk_id=1, parent_patrol_id="patrol",
+                                 prepared=SimpleNamespace(loop=loop)),
         _reached_occurrences=set(),
         _finish_recovery=lambda accepted: completed.append(accepted),
         _complete_current_chunk=completed.append,
-        _event=lambda *args, **kwargs: None,
+        _event=lambda _level, code, *_args, **_kwargs: events.append(code),
         _dispatch_retry=lambda *args, **kwargs: dispatched.append(kwargs),
     )
 
@@ -1643,3 +1656,4 @@ def test_terminal_retry_rechecks_only_new_fresh_pose(fresh, stamp, distance, con
 
     assert completed == ([True, "recovery_geometry"] if confirms else [])
     assert dispatched == ([] if confirms else [{"require_validated_path": True}])
+    assert ("ROUTE_TERMINAL_RECOVERY_MARGIN_USED" in events) == (confirms and distance > 2.5)
