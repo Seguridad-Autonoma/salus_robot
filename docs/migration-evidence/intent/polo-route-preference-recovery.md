@@ -908,3 +908,13 @@ meta incorrecta, pose fuera del radio, colisión y reutilización.
 No se modificó el despacho secuencial de tramos. Queda probar una
 vuelta completa con esta versión y definir mensajes y correlación
 de objetivo para el runtime real.
+
+En la vuelta completa con medición compartida, el primer corte de
+análisis a 410,235 s de Gazebo registró siete llegadas terminales
+confirmadas con evidencia compartida y ninguna entrada en espera
+de recuperación. Después de excluir el arranque se observaron seis
+detenciones de 0,168 a 0,588 s siguiendo la métrica de 0,05 a 0,25
+m/s. Coincidieron con los despachos posteriores a los waypoints 5,
+7, 9, 10, 11 y 14. En los puntos 7 y 14 duraron 0,294 y 0,441 s,
+respectivamente. La evidencia compartida se recibió antes de estas
+detenciones. Los tramos se despacharon en modo secuencial.
