@@ -1614,3 +1614,32 @@ def test_sparse_straight_extension_respects_geometry_horizon_and_hard_checkpoint
                         allow_sparse_straight=True)
     assert chunk.waypoints == points[:expected]
     assert build_chunk(route, 0, mode="adaptive_dense").waypoints == points[:2]
+
+
+@pytest.mark.parametrize(
+    "fresh,stamp,distance,confirms",
+    [(True, 11.0, 1.95, True), (False, 11.0, 1.95, False),
+     (True, 10.0, 1.95, False), (True, 11.0, 2.53, False)],
+)
+def test_terminal_retry_rechecks_only_new_fresh_pose(fresh, stamp, distance, confirms):
+    chunk = RouteChunk((point(0.0, 0),), 0, 0, 0, (0,))
+    completed = []
+    dispatched = []
+    reason = "candidate_invalid:terminal_pose_not_reached"
+    fake = SimpleNamespace(
+        _lock=nullcontext(), _chunk=chunk, _recovery_checkpoint_reached=False,
+        _terminal_pose_rejection=(chunk, 10.0), _candidate_rejection=reason,
+        _pose_sample=SimpleNamespace(x=distance, y=0.0, source_stamp_s=stamp),
+        _pose_sample_is_fresh=lambda: fresh,
+        _mission=SimpleNamespace(mission_id="m"),
+        _reached_occurrences=set(),
+        _finish_recovery=lambda accepted: completed.append(accepted),
+        _complete_current_chunk=completed.append,
+        _event=lambda *args, **kwargs: None,
+        _dispatch_retry=lambda *args, **kwargs: dispatched.append(kwargs),
+    )
+
+    RouteExecutorNode._begin_recovery_retry(fake, SimpleNamespace(reason=reason, attempt=1))
+
+    assert completed == ([True, "recovery_geometry"] if confirms else [])
+    assert dispatched == ([] if confirms else [{"require_validated_path": True}])

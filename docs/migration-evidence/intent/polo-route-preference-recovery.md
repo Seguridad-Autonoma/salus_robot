@@ -738,3 +738,19 @@ acotada con pose global fresca y el waypoint original antes de pedir
 otro plan. Mantener el radio y los requisitos de llegada vigentes.
 El objetivo terminal y la referencia temporal de Nav2 siguen siendo
 una segunda línea de corrección si persiste el desacuerdo.
+
+El ejecutor vuelve a comprobar el waypoint original antes de despachar
+un reintento por `terminal_pose_not_reached`. Sólo puede acreditarlo
+con una muestra global fresca y posterior a la que se usó al rechazar
+la llegada del mismo tramo. La comprobación conserva el radio de
+2,5 m. Una muestra repetida, vencida o fuera del radio mantiene el
+reintento validado.
+
+En la prueba focalizada se reprodujo el desacuerdo tras el empalme del
+waypoint 12. Al éxito de FollowPath, la pose global daba 2,608 m al
+waypoint 14. Antes de reintentar, una muestra posterior permitió
+acreditarlo por `recovery_geometry`. Se despachó directamente el
+tramo siguiente, sin solicitar el retorno al waypoint 14. Pasaron las
+137 pruebas focalizadas. En la suite de navegación pasaron 443 pruebas.
+El smoke de arranque real en PC quedó bloqueado por la ausencia del
+plugin `salus_navigation_bt::ObservedRpp` en el entorno utilizado.

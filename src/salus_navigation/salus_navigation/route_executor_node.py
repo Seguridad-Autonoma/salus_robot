@@ -89,6 +89,10 @@ def terminal_nav_result_is_current(
     )
 
 
+TERMINAL_POSE_NOT_REACHED = "candidate_invalid:terminal_pose_not_reached"
+TERMINAL_CHECKPOINT_RADIUS_M = 2.5
+
+
 def chunk_goal_request(
     chunk,
     prepared,
@@ -179,6 +183,7 @@ class RouteExecutorNode(Node):
         self._active_profile = "urban"
         self._path_health = None
         self._terminal_pose_wait = None
+        self._terminal_pose_rejection = None
         self._candidate_rejection = ""
         self._path_inputs = None
         self._candidate_retry_at_ns = None
@@ -787,9 +792,13 @@ class RouteExecutorNode(Node):
             terminal = self._chunk.waypoints[-1]
             if not checkpoint_within_tolerance(
                 checkpoint_x=terminal.map_x, checkpoint_y=terminal.map_y,
-                robot_x=self._pose.x, robot_y=self._pose.y, tolerance_m=2.5,
+                robot_x=self._pose.x, robot_y=self._pose.y, tolerance_m=TERMINAL_CHECKPOINT_RADIUS_M,
             ):
-                reason = "candidate_invalid:terminal_pose_not_reached"
+                reason = TERMINAL_POSE_NOT_REACHED
+                sample = self._pose_sample
+                self._terminal_pose_rejection = (
+                    None if sample is None else (self._chunk, sample.source_stamp_s)
+                )
                 self.get_logger().warning(
                     f"Route target ({terminal.map_x:.2f}, {terminal.map_y:.2f}) "
                     "was not reached despite Nav2 success"
@@ -1128,6 +1137,26 @@ class RouteExecutorNode(Node):
                 self._complete_current_chunk("recovery_geometry")
                 return
             original = self._chunk
+            rejected_pose = getattr(self, "_terminal_pose_rejection", None)
+            if (
+                decision.reason == TERMINAL_POSE_NOT_REACHED
+                and rejected_pose is not None
+                and rejected_pose[0] is original
+                and self._pose_sample_is_fresh()
+                and self._pose_sample.source_stamp_s > rejected_pose[1]
+            ):
+                terminal = original.waypoints[-1]
+                if checkpoint_within_tolerance(
+                    checkpoint_x=terminal.map_x, checkpoint_y=terminal.map_y,
+                    robot_x=self._pose_sample.x, robot_y=self._pose_sample.y,
+                    tolerance_m=TERMINAL_CHECKPOINT_RADIUS_M,
+                ):
+                    self._terminal_pose_rejection = None
+                    self._candidate_rejection = ""
+                    self._recovery_checkpoint_reached = False
+                    self._finish_recovery(True)
+                    self._complete_current_chunk("recovery_geometry")
+                    return
             credited = {
                 (iteration, index)
                 for mission_id, iteration, index in self._reached_occurrences
@@ -1371,6 +1400,7 @@ class RouteExecutorNode(Node):
 
     def _send_chunk(self, *, require_validated_path=False) -> None:
         self._terminal_pose_wait = None
+        self._terminal_pose_rejection = None
         self._candidate_retry_at_ns = (
             self.get_clock().now().nanoseconds if require_validated_path else None
         )
