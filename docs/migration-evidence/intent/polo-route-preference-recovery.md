@@ -584,7 +584,7 @@ coordinación y acreditación de checkpoints antes de correr Polo completo.
 ### Traspaso con acreditación de checkpoints
 
 `tools/experiments/patrol_handoff_executor.py` es un adaptador de Gazebo
-para rutas abiertas. Usa los servicios, armado de chunks, proyección,
+que se probó primero con rutas abiertas. Usa los servicios, armado de chunks, proyección,
 acreditación de checkpoints y publicación de preferencia del ejecutor.
 Su transporte experimental usa las acciones de Nav2 directamente. Se
 ejecutó en un contenedor sin red externa, con el ejecutor habitual
@@ -614,3 +614,28 @@ Estos ensayos cubren el ejecutor de rutas y no el coordinador de bucles
 ni la autoridad de transferencia del servidor de comandos de producción.
 La vuelta completa y el ensayo de expiración con retardo inyectado
 quedan pendientes.
+
+### Circuito corto con coordinador y validación tardía
+
+Se envió un circuito de siete puntos al servicio normal de patrulla en
+Gazebo, con el adaptador experimental como ejecutor. En el primer empalme
+la velocidad medida por Gazebo se mantuvo entre 1,597 y 1,608 m/s durante
+los dos segundos centrados en el traspaso. Los créditos llegaron en orden
+y el punto de unión se acreditó una sola vez.
+
+Más adelante Nav2 declaró alcanzado el terminal en (80, 6) m, pero el
+ejecutor no pudo acreditarlo por distancia. El circuito se pausó con
+tres puntos acreditados y `candidate_invalid:terminal_pose_not_reached`.
+Ese fallo fue posterior al empalme medido. Queda por comparar la pose del
+localizador al instante del éxito con la pose usada por Nav2, y verificar
+la diferencia entre el final de la trayectoria entregada y el waypoint.
+Se pospuso la patrulla completa de Polo por este resultado.
+
+El plan futuro tiene un plazo de 3 s de reloj monotónico y se descarta
+también si el tramo activo termina primero. El parámetro experimental
+`sim_future_validation_delay_s` es un número en segundos de reloj
+monotónico, de 0 a 15, con valor predeterminado de 0. Retrasa el consumo
+del resultado de validación futura sin dormir el ejecutor. Con 10 s de
+demora, el tramo activo terminó primero, se registró el descarte sin
+traspaso y Rover se detuvo en x=30,31 m con dos créditos. Esta corrida
+ejercitó el descarte al terminar el tramo, antes del plazo monotónico.

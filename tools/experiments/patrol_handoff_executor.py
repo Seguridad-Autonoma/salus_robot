@@ -36,6 +36,11 @@ class SimHandoffExecutor(RouteExecutorNode):
         self.crossing = False
         self.prepared_path = None
         self.last_check = 0.0
+        self.future_deadline = None
+        self.validation_ready_at = 0.0
+        self.validation_delay = float(self.declare_parameter("sim_future_validation_delay_s", 0.0).value)
+        if not 0.0 <= self.validation_delay <= 15.0:
+            raise ValueError("sim_future_validation_delay_s must be between 0 and 15")
         self.create_timer(0.05, self._handoff_tick)
 
     def _gazebo_pose(self, _message):
@@ -53,7 +58,7 @@ class SimHandoffExecutor(RouteExecutorNode):
             self._target_offset = len(self._chunk.waypoints) - 1
             self._prepare_checkpoint_tracker()
             return
-        if not self.gazebo_pose or require_validated_path or self._mission.prepared.loop:
+        if not self.gazebo_pose or require_validated_path:
             self._pause("SIM_HANDOFF_UNSUPPORTED_ROUTE")
             return
         self._prepare_checkpoint_tracker()
@@ -78,7 +83,7 @@ class SimHandoffExecutor(RouteExecutorNode):
     def _select_next(self):
         route = self._mission.prepared
         start = next_start(route, self._chunk)
-        if start >= len(route.waypoints):
+        if start == 0 or start >= len(route.waypoints):
             return None
         if not eligible_checkpoint(self._chunk.waypoints[-1]):
             return None
@@ -124,12 +129,19 @@ class SimHandoffExecutor(RouteExecutorNode):
         self.follow_handle = self.follow_result = self.work = self.health_check = None
         self.next_chunk = self.prepared_path = self.active_path = None
         self.crossing = False
+        self.future_deadline = None
 
     def _handoff_tick(self):
         with self._lock:
             if self._mission.phase != RoutePhase.ACTIVE or not self._pose_sample_is_fresh():
                 return
-            if self.work is not None and self.work[1] is not None and self.work[1].done():
+            now = self._steady_now()
+            if self.future_deadline is not None and now >= self.future_deadline:
+                self.work = None
+                self._reject("future", "handoff_deadline_expired")
+            if self.work is not None and self.work[1].done() and (
+                self.work[0] != "future_checked" or now >= self.validation_ready_at
+            ):
                 kind, pending, data = self.work
                 self.work = None
                 try:
@@ -148,6 +160,9 @@ class SimHandoffExecutor(RouteExecutorNode):
                 status = self.follow_result.result().status
                 self.follow_handle = self.follow_result = self.active_path = None
                 if status == GoalStatus.STATUS_SUCCEEDED:
+                    if self.next_chunk is not None:
+                        self.work = None
+                        self._reject("future", "terminal_reached_before_handoff")
                     self._apply_terminal_result("succeeded")
                 else:
                     self._pause("SIM_HANDOFF_ACTIVE_PATH_STOPPED")
@@ -162,6 +177,7 @@ class SimHandoffExecutor(RouteExecutorNode):
                 if candidate is not None:
                     self.attempted = True
                     self.next_chunk = candidate
+                    self.future_deadline = now + 3.0
                     self._publish_preference_path()
             if self.crossing:
                 if distance <= 2.5:
@@ -213,6 +229,8 @@ class SimHandoffExecutor(RouteExecutorNode):
             client = self.evaluate if kind == "initial_planned" else self.preview
             request = EvaluatePathHealth.Request(
                 path=path, goals=data, context=EvaluatePathHealth.Request.CANDIDATE)
+            if kind == "future_planned":
+                self.validation_ready_at = self._steady_now() + self.validation_delay
             self.work = (kind.replace("_planned", "_checked"), client.call_async(request), (path, data[-1]))
         elif kind.endswith("_checked"):
             if result.health.state != PathHealth.KEEP_PATH:
@@ -221,6 +239,7 @@ class SimHandoffExecutor(RouteExecutorNode):
                 self._send_follow("start_follow", data[0])
             else:
                 self.prepared_path = data
+                self.future_deadline = None
                 self._event_handoff("ROUTE_HANDOFF_PREPARED")
         elif kind == "revalidated":
             if result.health.state != PathHealth.KEEP_PATH:
@@ -248,6 +267,7 @@ class SimHandoffExecutor(RouteExecutorNode):
             self._pause(f"SIM_HANDOFF_INITIAL_REJECTED: {reason}")
         else:
             self.next_chunk = self.prepared_path = None
+            self.future_deadline = None
             self._event_handoff("ROUTE_HANDOFF_DISCARDED", reason=reason)
 
 
