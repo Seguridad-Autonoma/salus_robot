@@ -706,3 +706,22 @@ El ejecutor habitual validó el reintento, acreditó ese waypoint y
 despachó el tramo siguiente. Las 133 pruebas focalizadas de dominio,
 correlación de metas y recuperación pasaron. Luego se relanzó la
 patrulla completa desde el arranque usado en la comparación visible.
+
+### Medición de llegada al waypoint 14
+
+En una corrida aislada de Gazebo, iniciada en la recta previa al
+waypoint 12, se reprodujo el desacuerdo de llegada al waypoint 14.
+Al recibir el éxito de FollowPath, la pose global tenía 60 ms de
+antigüedad. Con esa misma pose en `map`, la distancia al waypoint
+era 2,529 m y al último punto de la trayectoria era 2,469 m. La
+separación entre ambas referencias en la reproducción previa era
+0,072 m. La diferencia de objetivo alcanza para explicar el desacuerdo
+en esta muestra, incluso antes de comparar transformaciones.
+
+Con la pose más reciente en `odom`, el diagnóstico midió 2,416 m al
+final del plan transformado con la TF más reciente y 2,188 m usando la
+TF a la fecha del plan. Son mediciones del adaptador al recibir el
+resultado, no valores internos del ciclo exacto de Nav2. Para evaluar
+una corrección, conservar el radio de 2,5 m, alinear la meta terminal
+realmente utilizada por el controlador con el waypoint y verificar el
+uso de TF en el chequeo de llegada con una marca temporal coherente.
