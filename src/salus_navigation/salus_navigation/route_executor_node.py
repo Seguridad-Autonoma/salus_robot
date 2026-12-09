@@ -89,6 +89,11 @@ def terminal_nav_result_is_current(
     )
 
 
+TERMINAL_POSE_NOT_REACHED = "candidate_invalid:terminal_pose_not_reached"
+TERMINAL_CHECKPOINT_RADIUS_M = 2.5
+PATROL_TERMINAL_RECOVERY_RADIUS_M = 3.0
+
+
 def chunk_goal_request(
     chunk,
     prepared,
@@ -177,6 +182,7 @@ class RouteExecutorNode(Node):
         self._active_profile = "urban"
         self._path_health = None
         self._terminal_pose_wait = None
+        self._terminal_pose_rejection = None
         self._candidate_rejection = ""
         self._path_inputs = None
         self._candidate_retry_at_ns = None
@@ -785,9 +791,13 @@ class RouteExecutorNode(Node):
             terminal = self._chunk.waypoints[-1]
             if not checkpoint_within_tolerance(
                 checkpoint_x=terminal.map_x, checkpoint_y=terminal.map_y,
-                robot_x=self._pose.x, robot_y=self._pose.y, tolerance_m=2.5,
+                robot_x=self._pose.x, robot_y=self._pose.y, tolerance_m=TERMINAL_CHECKPOINT_RADIUS_M,
             ):
-                reason = "candidate_invalid:terminal_pose_not_reached"
+                reason = TERMINAL_POSE_NOT_REACHED
+                sample = self._pose_sample
+                self._terminal_pose_rejection = (
+                    None if sample is None else (self._chunk, sample.source_stamp_s)
+                )
                 self.get_logger().warning(
                     f"Route target ({terminal.map_x:.2f}, {terminal.map_y:.2f}) "
                     "was not reached despite Nav2 success"
@@ -1019,6 +1029,23 @@ class RouteExecutorNode(Node):
                     RecoveryState.WAITING_DATA, RecoveryState.WAITING_RETRY):
                 data_reason = self._retry_data_block(now)
                 tf_fresh = costmap_fresh = not data_reason
+            if (
+                terminal_candidate
+                and self._recovery.state in (RecoveryState.CLEAR, RecoveryState.WAITING_RETRY)
+                and not self._collision_stop
+                and (health is None or health.state == PathHealth.KEEP_PATH)
+                and tf_fresh and costmap_fresh
+                and self._confirm_terminal_pose_after_success(reason)
+            ):
+                self._nav_failure_code = ""
+                self._recovery.reset()
+                self._event(
+                    DiagnosticStatus.OK, "ROUTE_TERMINAL_CONFIRMED_BEFORE_RETRY",
+                    "fresh pose confirmed arrival before retry",
+                    mission_id=self._mission.mission_id, chunk_id=self._mission.chunk_id,
+                )
+                self._complete_current_chunk("recovery_geometry")
+                return
             if getattr(self, "_waypoint_occupancy_enabled", False):
                 if self._waypoint_bypass is not None:
                     self._tick_waypoint_bypass()
@@ -1115,6 +1142,43 @@ class RouteExecutorNode(Node):
                     reason=decision.reason, attempt=decision.attempt,
                     max_attempts=self._recovery.max_attempts)
 
+    def _confirm_terminal_pose_after_success(self, reason: str) -> bool:
+        original = self._chunk
+        rejected_pose = getattr(self, "_terminal_pose_rejection", None)
+        if (
+            reason == TERMINAL_POSE_NOT_REACHED
+            and rejected_pose is not None
+            and rejected_pose[0] is original
+            and self._pose_sample_is_fresh()
+            and self._pose_sample.source_stamp_s > rejected_pose[1]
+        ):
+            terminal = original.waypoints[-1]
+            distance = hypot(
+                self._pose_sample.x - terminal.map_x,
+                self._pose_sample.y - terminal.map_y,
+            )
+            within_normal_radius = distance <= TERMINAL_CHECKPOINT_RADIUS_M
+            within_patrol_margin = (
+                distance <= PATROL_TERMINAL_RECOVERY_RADIUS_M
+                and self._mission.parent_patrol_id
+                and self._mission.prepared.loop
+                and eligible_checkpoint(terminal)
+            )
+            if within_normal_radius or within_patrol_margin:
+                if not within_normal_radius:
+                    self._event(
+                        DiagnosticStatus.OK, "ROUTE_TERMINAL_RECOVERY_MARGIN_USED",
+                        "patrol checkpoint confirmed within terminal recovery margin",
+                        mission_id=self._mission.mission_id,
+                        chunk_id=self._mission.chunk_id,
+                        input_index=terminal.input_index, distance_m=round(distance, 3),
+                    )
+                self._terminal_pose_rejection = None
+                self._candidate_rejection = ""
+                self._recovery_checkpoint_reached = False
+                return True
+        return False
+
     def _begin_recovery_retry(self, decision) -> None:
         with self._lock:
             replan_only = candidate_rejected(decision.reason)
@@ -1126,6 +1190,11 @@ class RouteExecutorNode(Node):
                 self._complete_current_chunk("recovery_geometry")
                 return
             original = self._chunk
+            if (decision.reason == TERMINAL_POSE_NOT_REACHED
+                    and self._confirm_terminal_pose_after_success(decision.reason)):
+                self._finish_recovery(True)
+                self._complete_current_chunk("recovery_geometry")
+                return
             credited = {
                 (iteration, index)
                 for mission_id, iteration, index in self._reached_occurrences
@@ -1368,6 +1437,7 @@ class RouteExecutorNode(Node):
 
     def _send_chunk(self, *, require_validated_path=False) -> None:
         self._terminal_pose_wait = None
+        self._terminal_pose_rejection = None
         self._candidate_retry_at_ns = (
             self.get_clock().now().nanoseconds if require_validated_path else None
         )
