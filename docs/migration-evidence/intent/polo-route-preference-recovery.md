@@ -841,3 +841,30 @@ velocidad mínima, tiempo con velocidad cero, carga del planificador y
 créditos de waypoint. Usar un recto, una curva de Polo y un bloqueo tardío
 antes de gastar otra vuelta completa. La configuración real y el árbol
 habitual deben permanecer como línea base de las pruebas.
+
+### Comparación de criterio de llegada en el controlador
+
+Se cerró la corrida visible tras confirmar el primer crédito de la
+segunda vuelta. En dos corridas cortas separadas del waypoint 12 al 14
+se probó un comprobador instrumentado de Gazebo. Ambos casos conservaron
+2,5 m. La referencia usó el criterio nativo de Nav2 y el prototipo
+comparó la pose del controlador, transformada a `map`, con el
+waypoint original 14. Esta referencia se fijó en la configuración del
+experimento y no forma parte del runtime del Rover.
+
+En el ciclo que declaró éxito, el caso nativo midió 2,345 m hasta el
+extremo que recibió el controlador y 2,756 m hasta el waypoint original
+desde la misma pose del controlador. Al recibir el resultado, el
+ejecutor midió 2,494 m hasta el waypoint y lo acreditó. En el caso con
+el waypoint original, el controlador midió 2,382 m al declarar éxito
+y el ejecutor midió 2,349 m al recibirlo. Ambas corridas acreditaron el
+punto sin reintento. La comparación demuestra que el criterio nativo
+puede dar por finalizado el movimiento fuera del radio del waypoint
+original y que la referencia experimental evitó esa condición en esta
+corrida. Las corridas independientes no prueban que desaparezcan todas
+las diferencias de pose o de instante.
+
+Para generalizar, asociar la meta original con el plan activo, en vez
+de inferir identidad por cercanía. Validar la transformación y su
+vigencia, probar el caso en recta y conservar la confirmación fresca
+del ejecutor. El prototipo no cambió el despacho entre tramos.
