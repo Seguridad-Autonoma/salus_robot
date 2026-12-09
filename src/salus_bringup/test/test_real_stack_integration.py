@@ -415,7 +415,7 @@ def _run_integration(log_root: Path, runtime_dir: Path, turn_profile: str) -> No
             "use_keepout:=true",
             f"zones_runtime_dir:={runtime_dir}",
             f"patrol_turn_profile:={turn_profile}",
-            *(("route_preference:=true",) if turn_profile == "r3" else ()),
+            *(("route_preference:=false",) if turn_profile == "standard" else ()),
         )
         processes.append(_start_launch(navigation_command, log_root / "navigation.log"))
 

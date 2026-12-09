@@ -154,10 +154,10 @@ frenado físico son tres observaciones distintas.
 
 ## Perfil de giro R3 para una prueba supervisada
 
-`SALUS_PATROL_TURN_PROFILE` acepta `standard` (predeterminado) y `r3`.
-Cuando el operador autorice la prueba, seleccionar `r3` en el entorno del
-servicio y arrancar el runtime con el procedimiento de este runbook. En un
-launch manual, el argumento equivalente es `patrol_turn_profile:=r3`.
+`SALUS_PATROL_TURN_PROFILE` acepta `standard` y `r3` (predeterminado).
+Cuando el operador autorice el arranque, comprobar el valor efectivo del
+servicio y seguir el procedimiento de este runbook. El argumento
+`patrol_turn_profile` permite elegir el perfil en un launch manual.
 
 Con los nodos activos y el robot inmovilizado, comprobar en el entorno ROS
 del runtime que `/planner_server` lea `GridBased.minimum_turning_radius=3.0`
@@ -189,10 +189,9 @@ checkout por fast-forward al SHA aprobado y ejecutar
 de contrato de `SetNavGoalLL` requiere recompilar el workspace completo
 que consume esa interfaz.
 
-Para la primera puesta en servicio tras actualizar, conservar
-`SALUS_PATROL_TURN_PROFILE=standard` y verificar readiness con el
-procedimiento anterior. La prueba R3 es un arranque separado con el
-operador presente. Ante un fallo de readiness, detener el servicio,
+Para la primera puesta en servicio tras actualizar, verificar readiness
+con el procedimiento anterior y comprobar los parámetros efectivos antes
+de la prueba supervisada. Ante un fallo de readiness, detener el servicio,
 recuperar el SHA anterior con su runtime preparado y volver a verificar
 readiness antes de reanudar la operación.
 
@@ -218,11 +217,13 @@ reciente según `route_progress_pose_max_age_s`.
 
 ## Prueba supervisada de preferencia por el tramo activo
 
-El arranque real `real_mvp.launch.py` deja la preferencia desactivada por
-defecto. Fijar `SALUS_ROUTE_PREFERENCE=true` en el archivo de entorno
-para la prueba supervisada. `real_runtime_exec.sh` transmite el valor al contenedor,
-también cuando se usa un wrapper de campo. Un lanzamiento directo puede pasar
-`route_preference:=true` a `real_mvp.launch.py`.
+El arranque real activa por defecto la preferencia de ruta y exige la
+confirmación del costmap. El perfil predeterminado `r3` habilita la
+vista previa del empalme recto. `real_runtime_exec.sh` transmite los valores
+efectivos al contenedor, también con un wrapper de campo. Al actualizar una
+instalación, revisar el archivo de entorno activo. Una asignación explícita
+`SALUS_ROUTE_PREFERENCE=false` o `SALUS_PATROL_TURN_PROFILE=standard`
+tiene prioridad sobre los nuevos valores predeterminados.
 
 Con el rover detenido y el servicio iniciado, consultar dentro del contenedor:
 
