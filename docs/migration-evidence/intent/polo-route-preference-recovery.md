@@ -800,3 +800,44 @@ secuencial del siguiente tramo. Hubo dos discrepancias de llegada,
 resueltas con `ROUTE_TERMINAL_CONFIRMED_BEFORE_RETRY` sin la espera
 ordinaria. El plan del waypoint 28 todavía no se había alcanzado
 al tomar este corte.
+
+### Diseño pendiente para llegada y continuidad
+
+La vuelta experimental pasó el empalme del waypoint 28 y seguía activa
+con 41 de 51 puntos al corte de la investigación. El PR de llegada se
+preparó desde main y contiene la confirmación rápida y el margen de
+recuperación. Las siguientes propuestas son experimentos separados.
+
+**Llegada.** Nav2 Humble compara su pose con el último punto del plan,
+transformado al marco del costmap local. El ejecutor compara su pose
+global con el waypoint original. Registrar el objetivo original y el
+final efectivo, las poses comparadas, sus marcos y marcas temporales,
+y la decisión del controlador en el ciclo exacto de llegada. Correlacionar
+con la secuencia del plan y el intento. Comparar en el waypoint 14 y en
+la recta. Si basta alinear la referencia temporal, conservar el
+comprobador de Nav2. Si persiste el desacuerdo por objetivos distintos,
+probar un criterio de llegada específico de patrulla con el waypoint
+solicitado como referencia, correlacionado con el objetivo activo.
+Validar que la ruta pueda entrar al radio de 2,5 m del waypoint antes
+de entregarla. Evitar desplazar artificialmente el final del plan o
+aumentar globalmente la tolerancia. Mantener la confirmación rápida del
+ejecutor como protección ante la latencia de muestras.
+
+**Continuidad.** El despacho habitual de una meta nueva cancela la
+anterior y espera su terminal si todavía está activa. Adelantar sólo
+esa llamada no conserva FollowPath. Comparar primero precálculo y
+confirmación de preferencia en segundo plano, con un candidato pendiente
+y costo medido. Luego probar que el árbol de navegación adopte la
+trayectoria revalidada dentro de la misma ejecución de FollowPath.
+Conservar las metas ordenadas, el horizonte actual, la acreditación del
+checkpoint al cruzarlo y el despacho habitual si la preparación caduca,
+hay un bloqueo o la adopción no llega a tiempo. Invalidar el candidato
+si cambia la misión, el tramo o el estado relevante del mapa. Mantener
+la autoridad del servidor de comandos y la recuperación habitual.
+
+Para comparar, medir confirmación de referencia y validación del
+costmap por separado, tiempo de planificación, demora hasta la adopción,
+velocidad mínima, tiempo con velocidad cero, carga del planificador y
+créditos de waypoint. Usar un recto, una curva de Polo y un bloqueo tardío
+antes de gastar otra vuelta completa. La configuración real y el árbol
+habitual deben permanecer como línea base de las pruebas.
