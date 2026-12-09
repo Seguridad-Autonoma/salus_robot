@@ -663,3 +663,11 @@ del tramo activo. El validador lo descartó antes de enviarlo al controlador.
 Ahora la anticipación exige haber acreditado en orden los checkpoints
 intermedios del tramo activo. La repetición eliminó el pedido prematuro,
 pero el plan activo aún disparó el mismo aviso tras el primer crédito.
+
+La reproducción con la trayectoria y la pose del aviso en RViz mostró
+que el detector clasificaba el tramo como `PLANNER_U_TURN` al incluir
+el primer waypoint ya acreditado. Con la misma geometría y sólo las metas
+pendientes, el aviso desapareció. El adaptador ahora recorta el prefijo
+acreditado al validar el plan activo, usando el identificador de misión y
+la ocurrencia del waypoint por vuelta. La planificación y la protección
+contra maniobras conservan sus respectivas validaciones.

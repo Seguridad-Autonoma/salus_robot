@@ -218,8 +218,13 @@ class SimHandoffExecutor(RouteExecutorNode):
         if self.health_check is None and now - self.last_check >= 0.25:
             self.last_check = now
             chunk = self.next_chunk if self.crossing else self._chunk
+            first_pending = 0
+            for offset, index, iteration in chunk.checkpoint_occurrences:
+                if (self._mission.mission_id, iteration, index) not in self._reached_occurrences:
+                    break
+                first_pending = offset + 1
             goals = [self._entry_pose((point.map_x, point.map_y), point.yaw_deg)
-                     for point in chunk.waypoints]
+                     for point in chunk.waypoints[first_pending:]]
             self.health_check = self.evaluate.call_async(EvaluatePathHealth.Request(
                 path=self.active_path, goals=goals, context=EvaluatePathHealth.Request.ACTIVE))
 
