@@ -671,3 +671,22 @@ pendientes, el aviso desapareció. El adaptador ahora recorta el prefijo
 acreditado al validar el plan activo, usando el identificador de misión y
 la ocurrencia del waypoint por vuelta. La planificación y la protección
 contra maniobras conservan sus respectivas validaciones.
+
+### Comparación visible con el ejecutor habitual
+
+La referencia de Polo Sencilla en RViz usó `integration_sim.launch.py`
+con `launch_routes:=true`. Ejecutó el `RouteExecutorNode` habitual del
+árbol de trabajo de la rama, con `adaptive_dense`, perfil de giro r3,
+preferencia de ruta con confirmación y el YAML real de Nav2 adaptado a
+simulación. Usa el despacho habitual mediante el servidor de comandos y
+el árbol de comportamiento de Nav2. El otro lanzamiento desactiva ese
+ejecutor e inicia `tools/experiments/patrol_handoff_executor.py` con
+`FollowPath` directo para probar el traspaso anticipado.
+
+Ambas corridas visibles usaron los mismos 51 waypoints y arrancaron 4 m
+más adelante para evitar la ambigüedad de selección entre dos tramos
+junto al inicio. La referencia recuperó el avance tras un desacuerdo de
+distancia al terminal y se cerró por pedido del operador con 20 puntos
+acreditados. En la repetición experimental con `15f830c`, Rover pasó el
+punto del falso aviso de giro en U y acreditó al menos seis puntos.
+La vuelta completa con el traspaso anticipado sigue en evaluación.
