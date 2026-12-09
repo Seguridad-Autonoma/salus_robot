@@ -1,0 +1,4 @@
+<library path="arrival_probe">
+  <class type="arrival_probe::Checker" base_class_type="nav2_core::GoalChecker"/>
+  <class type="arrival_probe::TrackedRpp" base_class_type="nav2_core::Controller"/>
+</library>

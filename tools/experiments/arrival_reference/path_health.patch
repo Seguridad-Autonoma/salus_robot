@@ -1,0 +1,19 @@
+--- a/src/salus_navigation/salus_navigation/path_health.py
++++ b/src/salus_navigation/salus_navigation/path_health.py
+@@ -269,0 +270,2 @@
++from geometry_msgs.msg import PoseStamped
++
+@@ -340,0 +343,4 @@
++        self.arrival_reference = self.create_publisher(
++            PoseStamped, "/arrival_experiment/waypoint",
++            QoSProfile(depth=8, durability=DurabilityPolicy.TRANSIENT_LOCAL),
++        )
+@@ -618,0 +625,8 @@
++        if (context == EvaluatePathHealth.Request.CANDIDATE
++                and result.state == PathHealth.KEEP_PATH and request.goals
++                and request.goals[-1].header.frame_id == path_frame == "map"
++                and (path_stamp.sec or path_stamp.nanosec)):
++            reference = PoseStamped()
++            reference.header = request.path.header
++            reference.pose = request.goals[-1].pose
++            self.arrival_reference.publish(reference)

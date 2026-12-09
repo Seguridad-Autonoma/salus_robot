@@ -868,3 +868,21 @@ Para generalizar, asociar la meta original con el plan activo, en vez
 de inferir identidad por cercanía. Validar la transformación y su
 vigencia, probar el caso en recta y conservar la confirmación fresca
 del ejecutor. El prototipo no cambió el despacho entre tramos.
+
+### Vuelta completa con referencia asociada al plan
+
+El experimento `tools/experiments/arrival_reference` elimina la
+coordenada fija del waypoint 14. El evaluador publica la meta terminal
+original de cada trayectoria candidata aprobada con la marca de
+esa trayectoria. El controlador registra la marca del plan adoptado y
+el comprobador sólo admite la referencia correspondiente. Usa una pose
+TF reciente de Rover en map y el mismo radio de 2,5 m. La caché guarda
+hasta ocho referencias y el comprobador no acredita un objetivo sin
+asociación. Sólo se cargó el plugin en Gazebo. La prueba usa el
+despacho habitual entre tramos y los 51 puntos de Polo.
+
+La prueba completa se inició en RViz con el mismo punto de partida
+simulado de las corridas comparativas. La primera llegada instrumentada
+dio 2,493 m al waypoint original y 2,519 m al extremo que recibió el
+controlador, con una pose de 42 ms de antigüedad. El cierre de la vuelta
+y la idoneidad de esta asociación para el runtime real siguen pendientes.
