@@ -208,9 +208,9 @@ class SimHandoffExecutor(RouteExecutorNode):
             elif self.prepared_path is not None and distance <= 4.0:
                 if self._checkpoint_tracker is not None and not self._checkpoint_tracker.complete:
                     return
-                path, goal = self.prepared_path
+                path, goals = self.prepared_path
                 self.work = ("revalidated", self.preview.call_async(
-                    EvaluatePathHealth.Request(path=path, goals=[goal])), path)
+                    EvaluatePathHealth.Request(path=path, goals=goals)), path)
 
     def _watch_active_path(self):
         if self.health_check is not None and self.health_check.done():
@@ -249,7 +249,7 @@ class SimHandoffExecutor(RouteExecutorNode):
                 path=path, goals=data, context=EvaluatePathHealth.Request.CANDIDATE)
             if kind == "future_planned":
                 self.validation_ready_at = self._steady_now() + self.validation_delay
-            self.work = (kind.replace("_planned", "_checked"), client.call_async(request), (path, data[-1]))
+            self.work = (kind.replace("_planned", "_checked"), client.call_async(request), (path, data))
         elif kind.endswith("_checked"):
             if result.health.state != PathHealth.KEEP_PATH:
                 self._reject(kind, result.health.reason)

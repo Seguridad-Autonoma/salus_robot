@@ -780,3 +780,11 @@ reintento validado. En la prueba focalizada del waypoint 14, la primera
 pose dio 2,506 m y la acreditación se produjo 0,105 s simulados después
 del éxito de FollowPath, sin entrar en espera de recuperación. Pasaron
 142 pruebas focalizadas.
+
+La reproducción del plan grabado al llegar al waypoint 28 confirmó el
+falso positivo de revalidación. La primera validación recibió la unión
+y los waypoints ordenados del tramo siguiente. La segunda recibió sólo
+el terminal, así que interpretó el retorno de la ruta como un giro en U
+no pedido. Con la misma trayectoria y el mismo rumbo medido, el detector
+rechaza con sólo el terminal y acepta con las metas ordenadas. El
+adaptador conserva las metas originales para ambas validaciones.
