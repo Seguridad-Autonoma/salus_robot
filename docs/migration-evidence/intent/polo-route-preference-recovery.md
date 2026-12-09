@@ -763,3 +763,20 @@ emite `ROUTE_TERMINAL_RECOVERY_MARGIN_USED` con el punto y la distancia.
 HOME, los recorridos finitos y los puntos con acción o rumbo explícito
 conservan 2,5 m. Pasaron 142 pruebas focalizadas, incluidas las de
 límite, vigencia de la pose y elegibilidad.
+
+En la vuelta completa con el margen de 3 m, otra discrepancia de
+llegada en recta dejó 9,345 s simulados entre el aviso de recuperación
+y la confirmación. El temporizador ordinario de 5 s se mide con reloj
+monotónico, mientras Gazebo avanzaba aproximadamente al doble.
+La misma vuelta luego quedó en 28 créditos por un caso diferente:
+la revalidación descartó un empalme futuro por `PLANNER_U_TURN` y el
+adaptador pausó al terminar el tramo activo.
+
+El ejecutor ahora puede confirmar la llegada con una muestra posterior
+antes de que venza la espera de reintento. Sólo toma este camino cuando
+la salud del plan y la frescura de datos lo permiten y no hay parada
+por colisión. Si la evidencia no alcanza, conserva la espera y el
+reintento validado. En la prueba focalizada del waypoint 14, la primera
+pose dio 2,506 m y la acreditación se produjo 0,105 s simulados después
+del éxito de FollowPath, sin entrar en espera de recuperación. Pasaron
+142 pruebas focalizadas.

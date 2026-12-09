@@ -1109,6 +1109,7 @@ def test_recovery_reuses_credited_chunk_suffix_after_costmap_clear():
         _send_chunk=lambda **kwargs: dispatched.append(fake._chunk),
         _dispatch_retry=lambda *args: RouteExecutorNode._dispatch_retry(fake, *args),
     )
+    fake._confirm_terminal_pose_after_success = lambda reason: False
     RouteExecutorNode._begin_recovery_retry(
         fake, SimpleNamespace(reason="NAV_ABORTED", attempt=1))
     RouteExecutorNode._check_recovery_clears(fake)
@@ -1652,6 +1653,9 @@ def test_terminal_retry_rechecks_only_new_fresh_pose(
         _dispatch_retry=lambda *args, **kwargs: dispatched.append(kwargs),
     )
 
+    fake._confirm_terminal_pose_after_success = (
+        lambda reason: RouteExecutorNode._confirm_terminal_pose_after_success(fake, reason)
+    )
     RouteExecutorNode._begin_recovery_retry(fake, SimpleNamespace(reason=reason, attempt=1))
 
     assert completed == ([True, "recovery_geometry"] if confirms else [])
