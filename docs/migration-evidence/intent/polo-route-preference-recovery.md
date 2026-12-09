@@ -580,3 +580,37 @@ detectó colisión por delante y abortó antes del traspaso. Rover quedó
 detenido a 9,09 m, antes de la exclusión que empezaba a 12 m.
 El prototipo sigue usando FollowPath directo. Queda integrar la
 coordinación y acreditación de checkpoints antes de correr Polo completo.
+
+### Traspaso con acreditación de checkpoints
+
+`tools/experiments/patrol_handoff_executor.py` es un adaptador de Gazebo
+para rutas abiertas. Usa los servicios, armado de chunks, proyección,
+acreditación de checkpoints y publicación de preferencia del ejecutor.
+Su transporte experimental usa las acciones de Nav2 directamente. Se
+ejecutó en un contenedor sin red externa, con el ejecutor habitual
+desactivado, `use_sim_time=true` y `require_route_preference_ack=true`.
+Se usó el YAML real de Nav2, perfil r3 y los parámetros de ruta de
+35 m de espaciado, 120 m de horizonte de despacho y cinco poses en la
+solicitud. La geometría corta tuvo cuatro checkpoints, separados 24 m
+en el eje longitudinal, con desplazamientos laterales de 0, 0, 2,5 y 6 m.
+
+El adaptador solicita el plan futuro una sola vez cuando faltan hasta
+8 m para el terminal. Lo revalida en el endpoint aislado cerca de la
+unión y mantiene la pose de unión en el pedido de planificación.
+Acredita el checkpoint al entrar en su radio con odometría fresca.
+El caso libre completó los cuatro puntos en orden, con un único crédito
+del punto de unión, dos solicitudes de plan y un mínimo de 1,59 m/s
+en la transición. Nav2 confirmó haber adoptado la otra trayectoria.
+
+Al bloquear sólo el tramo futuro después de la preparación, se descartó
+el plan por falta de espacio, se acreditaron los dos primeros puntos y
+Rover se detuvo a x=30,44 m, antes de la exclusión en x=38 m.
+Al invadir también el tramo activo, se acreditó sólo el primer punto y
+Rover se detuvo a x=27,21 m, antes de la exclusión en x=30 m. En ambos
+casos hubo dos solicitudes de plan y ningún traspaso.
+
+El adaptador es deliberadamente independiente del arranque real.
+Estos ensayos cubren el ejecutor de rutas y no el coordinador de bucles
+ni la autoridad de transferencia del servidor de comandos de producción.
+La vuelta completa y el ensayo de expiración con retardo inyectado
+quedan pendientes.
