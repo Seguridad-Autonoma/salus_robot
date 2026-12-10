@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import rclpy
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from nav2_msgs.msg import Costmap
+from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import Path
 from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
@@ -338,6 +339,10 @@ class PathHealthNode(Node):
         )
         self._tf_buffer = Buffer()
         self._tf_listener = TransformListener(self._tf_buffer, self)
+        self._terminal_waypoint = self.create_publisher(
+            PoseStamped, "/path_health/terminal_waypoint",
+            QoSProfile(depth=8, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+        )
         self.create_service(EvaluatePathHealth, str(self.get_parameter("service_name").value), self._on_evaluate)
 
     def _on_costmap(self, message):
@@ -642,6 +647,11 @@ class PathHealthNode(Node):
                 (request.path, tuple((p.pose.position.x, p.pose.position.y) for p in request.goals))
                 if result.state == PathHealth.KEEP_PATH else None
             )
+        if (candidate and result.state == PathHealth.KEEP_PATH and request.goals
+                and request.goals[-1].header.frame_id == path_frame == "map"
+                and path_stamp_ns > 0):
+            reference = PoseStamped(header=request.path.header, pose=request.goals[-1].pose)
+            self._terminal_waypoint.publish(reference)
         self._publish_evaluation_evidence(request, message, evaluated_pose)
         response.health = PathHealth()
         response.health.stamp = message.stamp

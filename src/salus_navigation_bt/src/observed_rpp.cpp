@@ -1,19 +1,146 @@
 // Copyright 2026 SALUS maintainers
 
 // Expose controller evidence while preserving Nav2's command and recovery behavior.
+#include <cmath>
+#include <deque>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 
 #include "nav2_core/exceptions.hpp"
+#include "nav2_controller/plugins/position_goal_checker.hpp"
+#include "rclcpp/create_publisher.hpp"
 #include "nav2_regulated_pure_pursuit_controller/regulated_pure_pursuit_controller.hpp"
 #include "pluginlib/class_list_macros.hpp"
 #include "salus_interfaces/msg/controller_path_event.hpp"
+#include "salus_interfaces/msg/waypoint_arrival.hpp"
 
 namespace salus_navigation_bt
 {
+class WaypointGoalChecker : public nav2_controller::PositionGoalChecker
+{
+  using Evidence = salus_interfaces::msg::WaypointArrival;
+  using Reference = geometry_msgs::msg::PoseStamped;
+
+public:
+  void initialize(
+    const rclcpp_lifecycle::LifecycleNode::WeakPtr & parent, const std::string & name,
+    const std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap) override
+  {
+    PositionGoalChecker::initialize(parent, name, costmap);
+    auto node = parent.lock();
+    clock_ = node->get_clock();
+    costmap_ = costmap;
+    evidence_ = rclcpp::create_publisher<Evidence>(
+      *node, "/controller_server/waypoint_arrival", 10);
+    references_sub_ = node->create_subscription<Reference>(
+      "/path_health/terminal_waypoint", rclcpp::QoS(8).reliable().transient_local(),
+      [this](Reference::ConstSharedPtr reference) {
+        const auto & point = reference->pose.position;
+        if (reference->header.frame_id != "map" ||
+        !std::isfinite(point.x) || !std::isfinite(point.y))
+        {
+          return;
+        }
+        const std::lock_guard<std::mutex> lock(references_mutex_);
+        references_.push_back(*reference);
+        if (references_.size() > 8) {
+          references_.pop_front();
+        }
+      });
+  }
+
+  void reset() override
+  {
+    PositionGoalChecker::reset();
+    announced_ = false;
+    confirmed_ = false;
+  }
+
+  void use_plan(const builtin_interfaces::msg::Time & stamp)
+  {
+    if (plan_stamp_ != stamp) {
+      plan_stamp_ = stamp;
+      announced_ = false;
+      confirmed_ = false;
+    }
+  }
+
+  bool isGoalReached(
+    const geometry_msgs::msg::Pose & pose, const geometry_msgs::msg::Pose & goal,
+    const geometry_msgs::msg::Twist & velocity) override
+  {
+    Evidence evidence;
+    evidence.header.frame_id = "map";
+    evidence.header.stamp = plan_stamp_;
+    evidence.plan_stamp = plan_stamp_;
+    if (!announced_) {
+      evidence.kind = Evidence::PLAN_ADOPTED;
+      evidence_->publish(evidence);
+      announced_ = true;
+    }
+    const auto costmap = costmap_.lock();
+    const auto reference = find_reference();
+    if (!costmap || !reference) {
+      return PositionGoalChecker::isGoalReached(pose, goal, velocity);
+    }
+    evidence.waypoint = reference->pose.position;
+    try {
+      const auto tf = costmap->getTfBuffer()->lookupTransform(
+        "map", costmap->getBaseFrameID(), tf2::TimePointZero);
+      const auto age = (clock_->now() -
+        rclcpp::Time(tf.header.stamp, clock_->get_clock_type())).seconds();
+      if (age < 0.0 || age > 0.5) {
+        return PositionGoalChecker::isGoalReached(pose, goal, velocity);
+      }
+      const auto & translation = tf.transform.translation;
+      const double distance = std::hypot(
+        translation.x - evidence.waypoint.x, translation.y - evidence.waypoint.y);
+      if (!std::isfinite(distance) || distance > xy_goal_tolerance_) {
+        return false;
+      }
+      if (!confirmed_) {
+        evidence.kind = Evidence::ARRIVAL_CONFIRMED;
+        evidence.header = tf.header;
+        evidence.position.x = translation.x;
+        evidence.position.y = translation.y;
+        evidence.position.z = translation.z;
+        evidence_->publish(evidence);
+        confirmed_ = true;
+      }
+      return true;
+    } catch (const tf2::TransformException &) {
+      return PositionGoalChecker::isGoalReached(pose, goal, velocity);
+    }
+  }
+
+private:
+  std::optional<Reference> find_reference()
+  {
+    const std::lock_guard<std::mutex> lock(references_mutex_);
+    for (auto it = references_.rbegin(); it != references_.rend(); ++it) {
+      if (it->header.stamp == plan_stamp_) {
+        return *it;
+      }
+    }
+    return std::nullopt;
+  }
+
+  std::mutex references_mutex_;
+  std::deque<Reference> references_;
+  builtin_interfaces::msg::Time plan_stamp_;
+  std::weak_ptr<nav2_costmap_2d::Costmap2DROS> costmap_;
+  rclcpp::Clock::SharedPtr clock_;
+  rclcpp::Publisher<Evidence>::SharedPtr evidence_;
+  rclcpp::Subscription<Reference>::SharedPtr references_sub_;
+  bool announced_{false};
+  bool confirmed_{false};
+};
+
 class ObservedRpp
   : public nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController
 {
@@ -68,6 +195,9 @@ public:
     const geometry_msgs::msg::PoseStamped & pose, const geometry_msgs::msg::Twist & speed,
     nav2_core::GoalChecker * goal_checker) override
   {
+    if (auto * waypoint_checker = dynamic_cast<WaypointGoalChecker *>(goal_checker)) {
+      waypoint_checker->use_plan(plan_event_.path_header.stamp);
+    }
     try {
       auto command = Base::computeVelocityCommands(pose, speed, goal_checker);
       const auto now_ns = clock_->now().nanoseconds();
@@ -104,3 +234,5 @@ private:
 }  // namespace salus_navigation_bt
 
 PLUGINLIB_EXPORT_CLASS(salus_navigation_bt::ObservedRpp, nav2_core::Controller)
+
+PLUGINLIB_EXPORT_CLASS(salus_navigation_bt::WaypointGoalChecker, nav2_core::GoalChecker)

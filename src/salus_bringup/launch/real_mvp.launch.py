@@ -69,11 +69,14 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("battery_baud", default_value="115200"),
         DeclareLaunchArgument("battery_address", default_value="2"),
         DeclareLaunchArgument("use_keepout", default_value="true"),
-        DeclareLaunchArgument("patrol_turn_profile", default_value="standard",
-                              choices=["standard", "r3"]),
+        DeclareLaunchArgument(
+            "patrol_turn_profile",
+            default_value=EnvironmentVariable("SALUS_PATROL_TURN_PROFILE", default_value="r3"),
+            choices=["standard", "r3"],
+        ),
         DeclareLaunchArgument(
             "route_preference",
-            default_value=EnvironmentVariable("SALUS_ROUTE_PREFERENCE", default_value="false"),
+            default_value=EnvironmentVariable("SALUS_ROUTE_PREFERENCE", default_value="true"),
             choices=["false", "true"],
         ),
         DeclareLaunchArgument("experimental_collision_hold", default_value="true"),

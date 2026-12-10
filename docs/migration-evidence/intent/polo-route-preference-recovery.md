@@ -480,3 +480,47 @@ supervisada. El empalme usa la vista previa del perfil `r3`.
 La agrupación experimental de puntos separados pertenece a una rama
 de pruebas. La evidencia de Gazebo respalda la integración del código,
 con la verificación física de continuidad y del giro de Polo pendiente.
+
+### Confirmación de llegada antes de reintentar
+
+La prueba focalizada de Polo en Gazebo reprodujo el desacuerdo en el
+waypoint 14. Nav2 confirmó el final del plan y la primera muestra global
+indicó 2,506 m hasta el waypoint original. Una muestra posterior permitió
+confirmar la llegada 0,105 s simulados después del resultado, antes de
+entrar en la espera de recuperación. La comprobación usa la misma meta
+y requiere datos frescos y ausencia de un bloqueo de seguridad.
+
+El radio normal sigue en 2,5 m. En esa confirmación puede llegar a 3 m
+para puntos de paso de una vuelta de patrulla sin acciones ni rumbo
+explícito. Cada uso del margen se publica como evento. Los recorridos
+finitos, HOME y los puntos con acciones o rumbo explícito conservan el
+radio habitual. Las 137 pruebas focalizadas de la rama de integración
+cubren dominio, recuperación, correlación y los límites del margen.
+
+En la vuelta completa experimental se vieron pausas de 0,13 a 0,55 s
+simulados en despachos secuenciales. Dos desacuerdos de llegada se
+resolvieron sin la espera habitual, y el empalme del waypoint 28 se
+confirmó. Al corte de esta revisión la vuelta seguía activa con 33 de
+51 puntos. Queda verificar el cierre de la vuelta y contrastar si
+Nav2 y el ejecutor pueden evaluar la misma meta con poses del mismo
+instante. El traspaso anticipado sigue en el adaptador experimental
+de Gazebo. Este cambio integra sólo la confirmación de llegada en el
+ejecutor habitual.
+
+### Medición de llegada compartida en el runtime real
+
+Se integró el comprobador al controlador ObservedRpp del arranque real
+con un mensaje tipado `WaypointArrival`. El cambio conserva las
+observaciones de colisión del controlador. El ejecutor confirma con
+evidencia del plan adoptado tras el despacho y con la pose vigente que
+usó el comprobador. El flujo anterior sigue disponible cuando falta
+esa evidencia. El runtime debe recompilar los consumidores de
+`salus_interfaces` junto con el nuevo plugin.
+
+Compilaron `salus_interfaces` y `salus_navigation_bt`. Pasaron 145
+pruebas focalizadas, incluidos los rechazos por evidencia ajena,
+vencida, fuera del radio o bajo parada por colisión. En Gazebo con los
+componentes de producción, el ejecutor acreditó los waypoints 5 y 7
+con la pose del controlador a 2,351 m y 2,444 m respectivamente y
+continuó sin espera de recuperación. Esta corrida terminó al
+confirmar el waypoint 7. Queda pendiente la prueba física.

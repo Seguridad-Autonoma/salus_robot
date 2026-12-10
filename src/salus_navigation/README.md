@@ -352,3 +352,21 @@ incluye todo el tramo ordenado. La búsqueda tiene un presupuesto de 8 s
 de reloj monotónico. Se pausa si no hay candidato admisible, cambia la
 pose inicial o se agota el tiempo. El candidato elegido se envía por
 el flujo habitual de Nav2 y vuelve a pasar sus protecciones.
+
+### Confirmación de llegada con pose compartida
+
+El arranque real usa `WaypointGoalChecker`. Cuando Path Health admite
+una trayectoria candidata en `map`, publica su waypoint terminal original
+en `/path_health/terminal_waypoint` (`geometry_msgs/PoseStamped`, fiable,
+transient local, cola de ocho). Su cabecera identifica la trayectoria por
+la marca del plan. El controlador conserva la asociación al adoptar el
+plan y comprueba la llegada con una pose TF en `map` de hasta 0,5 s.
+
+El comprobador publica la adopción y la pose que confirmó la llegada en
+`/controller_server/waypoint_arrival` (`salus_interfaces/WaypointArrival`,
+fiable, volátil). El ejecutor usa la medida una vez, tras el éxito de la
+meta de Nav2, si corresponde a un plan adoptado desde el despacho, coincide
+con el waypoint solicitado y sigue dentro de los 2,5 m. La falta de
+asociación o de una pose vigente conserva el criterio habitual, la
+confirmación con odometría y el reintento validado. La protección de
+trayectorias y el despacho secuencial siguen formando parte del flujo.

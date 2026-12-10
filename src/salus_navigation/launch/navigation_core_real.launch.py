@@ -13,7 +13,6 @@ from nav2_common.launch import RewrittenYaml
 
 def generate_launch_description() -> LaunchDescription:
     use_keepout = LaunchConfiguration("use_keepout")
-    collision_hold = LaunchConfiguration("experimental_collision_hold")
     config_dir = Path(get_package_share_directory("salus_navigation")) / "config"
     config = RewrittenYaml(
         source_file=str(config_dir / "nav2_core_real.yaml"),
@@ -47,15 +46,18 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("experimental_collision_hold", default_value="true"),
         DeclareLaunchArgument("experimental_collision_restart", default_value="false"),
     ]
+
     def launch_nav2_nodes(context):
-        enabled = collision_hold.perform(context).lower() == "true"
         tight_turns = LaunchConfiguration("patrol_turn_profile").perform(context) == "r3"
         return [
             Node(
                 package=package, executable=executable, name=name, output="screen",
                 parameters=params + (
-                    [{"FollowPath.plugin": "salus_navigation_bt::ObservedRpp"}]
-                    if enabled and name == "controller_server" else []
+                    [{
+                        "FollowPath.plugin": "salus_navigation_bt::ObservedRpp",
+                        "general_goal_checker.plugin": "salus_navigation_bt::WaypointGoalChecker",
+                    }]
+                    if name == "controller_server" else []
                 ) + (
                     [{"GridBased.minimum_turning_radius": 3.0}]
                     if tight_turns and name == "planner_server" else []
@@ -82,7 +84,8 @@ def generate_launch_description() -> LaunchDescription:
             name="path_health",
             output="screen",
             parameters=[{"use_sim_time": False, "costmap_timeout_s": 5.0,
-                         "maneuver_wait_s": ParameterValue(LaunchConfiguration("maneuver_wait_s"), value_type=float),
+                         "maneuver_wait_s": ParameterValue(
+                             LaunchConfiguration("maneuver_wait_s"), value_type=float),
                          "experimental_restart_evidence": ParameterValue(
                              LaunchConfiguration("experimental_collision_restart"), value_type=bool
                          )}],

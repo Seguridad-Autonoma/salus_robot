@@ -42,9 +42,9 @@ def generate_launch_description() -> LaunchDescription:
     ])
     return LaunchDescription([
         DeclareLaunchArgument("use_keepout", default_value="true"),
-        DeclareLaunchArgument("patrol_turn_profile", default_value="standard",
+        DeclareLaunchArgument("patrol_turn_profile", default_value="r3",
                               choices=["standard", "r3"]),
-        DeclareLaunchArgument("route_preference", default_value="false",
+        DeclareLaunchArgument("route_preference", default_value="true",
                               choices=["false", "true"]),
         DeclareLaunchArgument("experimental_collision_hold", default_value="true"),
         DeclareLaunchArgument("experimental_collision_restart", default_value="false"),
