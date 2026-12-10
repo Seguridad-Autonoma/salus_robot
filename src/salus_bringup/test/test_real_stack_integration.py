@@ -519,6 +519,7 @@ def _run_integration(log_root: Path, runtime_dir: Path, turn_profile: str) -> No
             ("global_costmap/global_costmap", "route_preference_layer.enabled"),
             ("controller_server", "FollowPath.desired_linear_vel"),
             ("controller_server", "FollowPath.plugin"),
+            ("controller_server", "general_goal_checker.plugin"),
         ):
             client = harness.create_client(GetParameters, f"/{node_name}/get_parameters")
             _wait_for_service(harness, client, 5.0, param)
@@ -532,6 +533,8 @@ def _run_integration(log_root: Path, runtime_dir: Path, turn_profile: str) -> No
                 assert value.double_value == (3.0 if turn_profile == "r3" else 4.0)
             elif param == "FollowPath.plugin":
                 assert value.string_value == "salus_navigation_bt::ObservedRpp"
+            elif param == "general_goal_checker.plugin":
+                assert value.string_value == "salus_navigation_bt::WaypointGoalChecker"
             else:
                 assert value.double_value == 1.6
 

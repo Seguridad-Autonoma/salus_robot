@@ -40,6 +40,7 @@ def generate_launch_description() -> LaunchDescription:
             description="Explicit Nav2 parameter file for repeatable evaluation profiles.",
         ),
     ]
+
     def launch_nav2_nodes(context):
         tight_turns = LaunchConfiguration("patrol_turn_profile").perform(context) == "r3"
         observe_controller = experimental_collision_hold.perform(context).lower() == "true"
@@ -50,7 +51,10 @@ def generate_launch_description() -> LaunchDescription:
                     [{"GridBased.minimum_turning_radius": 3.0}]
                     if name == "planner_server" and tight_turns else []
                 ) + (
-                    [{"FollowPath.plugin": "salus_navigation_bt::ObservedRpp"}]
+                    [{
+                        "FollowPath.plugin": "salus_navigation_bt::ObservedRpp",
+                        "general_goal_checker.plugin": "salus_navigation_bt::WaypointGoalChecker",
+                    }]
                     if observe_controller and name == "controller_server" else []
                 ),
                 remappings=remappings + (
@@ -67,7 +71,8 @@ def generate_launch_description() -> LaunchDescription:
     actions.append(OpaqueFunction(function=launch_nav2_nodes))
     actions.append(Node(
         package="salus_navigation", executable="nav_observer", name="nav_observer",
-        output="screen", parameters=[{"use_sim_time": ParameterValue(use_sim_time, value_type=bool)}],
+        output="screen",
+        parameters=[{"use_sim_time": ParameterValue(use_sim_time, value_type=bool)}],
     ))
     actions.append(Node(
         package="salus_navigation", executable="path_health", name="path_health",
@@ -77,7 +82,8 @@ def generate_launch_description() -> LaunchDescription:
             # reloads.  Five seconds still fails safe, but avoids treating a
             # healthy startup or atomic mask reload as a permanent obstacle.
             "costmap_timeout_s": 5.0,
-            "maneuver_wait_s": ParameterValue(LaunchConfiguration("maneuver_wait_s"), value_type=float),
+            "maneuver_wait_s": ParameterValue(
+                LaunchConfiguration("maneuver_wait_s"), value_type=float),
             "max_distance_m": 18.0,
             "experimental_restart_evidence": ParameterValue(
                 experimental_collision_hold, value_type=bool),
@@ -89,9 +95,13 @@ def generate_launch_description() -> LaunchDescription:
         parameters=[{"use_sim_time": ParameterValue(use_sim_time, value_type=bool)}],
     ))
     actions.append(Node(
-        package="nav2_lifecycle_manager", executable="lifecycle_manager", name="lifecycle_manager_navigation",
-        output="screen", parameters=[{"use_sim_time": ParameterValue(use_sim_time, value_type=bool), "autostart": False,
-                                        "node_names": [name for _, _, name in nodes]}],
+        package="nav2_lifecycle_manager", executable="lifecycle_manager",
+        name="lifecycle_manager_navigation", output="screen",
+        parameters=[{
+            "use_sim_time": ParameterValue(use_sim_time, value_type=bool),
+            "autostart": False,
+            "node_names": [name for _, _, name in nodes],
+        }],
     ))
     actions.append(Node(
         package="salus_navigation", executable="nav2_startup_coordinator",

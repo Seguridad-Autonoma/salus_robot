@@ -19,6 +19,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/MeasurementMetadata.msg"
   "msg/NavEvent.msg"
   "msg/ControllerPathEvent.msg"
+  "msg/WaypointArrival.msg"
   "msg/NavSnapshotLayers.msg"
   "msg/NavTelemetry.msg"
   "msg/PathHealth.msg"

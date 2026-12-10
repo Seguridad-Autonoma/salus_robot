@@ -506,3 +506,21 @@ Nav2 y el ejecutor pueden evaluar la misma meta con poses del mismo
 instante. El traspaso anticipado sigue en el adaptador experimental
 de Gazebo. Este cambio integra sólo la confirmación de llegada en el
 ejecutor habitual.
+
+### Medición de llegada compartida en el runtime real
+
+Se integró el comprobador al controlador ObservedRpp del arranque real
+con un mensaje tipado `WaypointArrival`. El cambio conserva las
+observaciones de colisión del controlador. El ejecutor confirma con
+evidencia del plan adoptado tras el despacho y con la pose vigente que
+usó el comprobador. El flujo anterior sigue disponible cuando falta
+esa evidencia. El runtime debe recompilar los consumidores de
+`salus_interfaces` junto con el nuevo plugin.
+
+Compilaron `salus_interfaces` y `salus_navigation_bt`. Pasaron 145
+pruebas focalizadas, incluidos los rechazos por evidencia ajena,
+vencida, fuera del radio o bajo parada por colisión. En Gazebo con los
+componentes de producción, el ejecutor acreditó los waypoints 5 y 7
+con la pose del controlador a 2,351 m y 2,444 m respectivamente y
+continuó sin espera de recuperación. Esta corrida terminó al
+confirmar el waypoint 7. Queda pendiente la prueba física.

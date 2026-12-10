@@ -43,3 +43,58 @@ def test_duplicate_terminal_result_is_not_consumed_twice() -> None:
         request_event_floor=15,
         last_result_event_id=17,
     )
+
+
+def test_shared_waypoint_arrival_rejects_stale_or_unrelated_evidence():
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from salus_interfaces.msg import WaypointArrival
+    from salus_navigation.route_executor_node import RouteExecutorNode
+
+    route = SimpleNamespace(
+        _arrival_dispatch_ns=1_000_000_000,
+        _arrival_plan_ns=None,
+        _arrival_measurement=None,
+        _lock=nullcontext(),
+        _collision_stop=False,
+        get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(nanoseconds=2_100_000_000)),
+        _chunk=SimpleNamespace(waypoints=[SimpleNamespace(map_x=10., map_y=0., input_index=0)]),
+        _mission=SimpleNamespace(mission_id="test", chunk_id=1),
+        _event=lambda *args, **kwargs: None,
+    )
+
+    def record(kind, plan, stamp=2, goal=10., robot=8.):
+        message = WaypointArrival(kind=kind)
+        message.header.frame_id = "map"
+        message.header.stamp.sec = stamp
+        message.plan_stamp.sec, message.plan_stamp.nanosec = divmod(plan, 1_000_000_000)
+        message.waypoint.x = goal
+        message.position.x = robot
+        RouteExecutorNode._on_arrival_evidence(route, message)
+
+    adopted = WaypointArrival.PLAN_ADOPTED
+    confirmed = WaypointArrival.ARRIVAL_CONFIRMED
+    record(adopted, 900_000_000)
+    assert route._arrival_plan_ns is None
+    plan = 1_100_000_000
+    record(adopted, plan)
+    record(confirmed, 1_200_000_000)
+    assert RouteExecutorNode._shared_arrival_pose(route) is None
+    for parameters in ({"stamp": 1}, {"goal": 11.}, {"robot": 7.49}, {"robot": float("nan")}):
+        record(confirmed, plan, **parameters)
+        assert RouteExecutorNode._shared_arrival_pose(route) is None
+
+    record(confirmed, plan)
+    record(adopted, 1_200_000_000)
+    assert RouteExecutorNode._shared_arrival_pose(route) is None
+    record(adopted, plan)
+    assert route._arrival_plan_ns == 1_200_000_000
+
+    record(confirmed, route._arrival_plan_ns)
+    route._collision_stop = True
+    assert RouteExecutorNode._shared_arrival_pose(route) is None
+    route._collision_stop = False
+    record(confirmed, route._arrival_plan_ns)
+    assert RouteExecutorNode._shared_arrival_pose(route) == (8., 0.)
+    assert RouteExecutorNode._shared_arrival_pose(route) is None
