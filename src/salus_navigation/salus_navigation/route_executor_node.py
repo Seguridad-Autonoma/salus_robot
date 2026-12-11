@@ -37,7 +37,7 @@ from rclpy.qos import (
 )
 from robot_localization.srv import FromLL
 from salus_interfaces.msg import NavEvent, NavTelemetry, PathHealth
-from salus_interfaces.msg import WaypointArrival
+from salus_interfaces.msg import PlannerTrace, WaypointArrival
 from salus_interfaces.srv import (
     BrakeNav, CancelNavGoal, CancelRouteMission, GetRouteMissionState,
     SetNavigationProfile, SetNavGoalLL, SetRouteMissionLL,
@@ -256,6 +256,7 @@ class RouteExecutorNode(Node):
             self.create_client(FromLL, "/fromLL"),
             self.create_client(FromLL, "/navsat_transform/fromLL"),
         ]
+        self._planner_trace = self.create_publisher(PlannerTrace, "/planner_server/trace", 10)
         self._arrival_dispatch_ns = None
         self._arrival_plan_ns = None
         self._arrival_measurement = None
@@ -1612,6 +1613,12 @@ class RouteExecutorNode(Node):
                 goal.start = self._entry_pose(preview["start"], preview["heading"])
                 goal.goals = [self._entry_pose(xy, yaw) for xy, yaw in zip(
                     preview["goals"], [heading, *request.yaws_deg[1:]])]
+                stamp = self.get_clock().now().to_msg()
+                trace = PlannerTrace(
+                    stamp=stamp, request_stamp=stamp, phase=PlannerTrace.REQUESTED,
+                    goals=goal.goals, use_start=True, start=goal.start)
+                preview["trace"] = trace
+                self._planner_trace.publish(trace)
                 preview["future"] = self._entry_planner.send_goal_async(goal)
                 return
             if not future.done():
@@ -1623,16 +1630,19 @@ class RouteExecutorNode(Node):
                         preview["handle"] = response
                         preview["future"] = response.get_result_async()
                     else:
+                        self._finish_entry_trace(preview)
                         self._log_entry_rejection(preview, "PLANNER_REJECTED_REQUEST")
                         preview["future"] = None
                     return
                 preview["handle"] = preview["future"] = None
                 if response.status != GoalStatus.STATUS_SUCCEEDED:
+                    self._finish_entry_trace(preview)
                     self._log_entry_rejection(
                         preview, "PLANNER_ACTION_FAILED", action_status=response.status,
                     )
                     return
                 path = response.result.path
+                self._finish_entry_trace(preview, path.header)
                 points = tuple((pose.pose.position.x, pose.pose.position.y) for pose in path.poses)
                 if len(points) < 2 or path.header.frame_id != "map":
                     self._log_entry_rejection(
@@ -1654,6 +1664,7 @@ class RouteExecutorNode(Node):
                     )
                     return
             except Exception as exc:
+                self._finish_entry_trace(preview)
                 self._entry_preview = None
                 self._pause(f"ROUTE_ENTRY_PREVIEW_FAILED: {exc}")
                 return
@@ -1700,10 +1711,21 @@ class RouteExecutorNode(Node):
             reason_code=reason, candidate_yaw_deg=preview["candidate"], **details,
         )
 
+    def _finish_entry_trace(self, preview, path_header=None):
+        trace = preview.pop("trace", None)
+        if trace is not None:
+            trace.stamp = self.get_clock().now().to_msg()
+            trace.phase = PlannerTrace.FINISHED
+            trace.succeeded = path_header is not None
+            if path_header is not None:
+                trace.path_header = path_header
+            self._planner_trace.publish(trace)
+
     def _cancel_entry_preview(self):
         preview, self._entry_preview = self._entry_preview, None
         if preview is None:
             return
+        self._finish_entry_trace(preview)
         if preview["handle"] is not None:
             preview["handle"].cancel_goal_async()
         elif preview["future"] is not None:

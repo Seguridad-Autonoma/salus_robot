@@ -4,11 +4,13 @@
 #include <string>
 
 #include "behaviortree_cpp_v3/bt_factory.h"
+#include "behaviortree_cpp_v3/decorator_node.h"
 #include "nav2_behavior_tree/bt_service_node.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "salus_navigation_bt/guarded_control.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "salus_interfaces/msg/path_health.hpp"
+#include "salus_interfaces/msg/planner_trace.hpp"
 #include "salus_interfaces/srv/evaluate_path_health.hpp"
 
 namespace salus_navigation_bt
@@ -100,6 +102,80 @@ private:
   uint8_t expected_state_{salus_interfaces::msg::PathHealth::KEEP_PATH};
 };
 
+class TracePlanning : public BT::DecoratorNode
+{
+  using Trace = salus_interfaces::msg::PlannerTrace;
+
+public:
+  TracePlanning(const std::string & name, const BT::NodeConfiguration & config)
+  : BT::DecoratorNode(name, config),
+    node_(config.blackboard->get<rclcpp::Node::SharedPtr>("node")),
+    publisher_(node_->create_publisher<Trace>("/planner_server/trace", 10))
+  {}
+
+  static BT::PortsList providedPorts()
+  {
+    return {
+      BT::InputPort<geometry_msgs::msg::PoseStamped>("goal"),
+      BT::InputPort<std::vector<geometry_msgs::msg::PoseStamped>>("goals"),
+      BT::InputPort<nav_msgs::msg::Path>("path")};
+  }
+
+  BT::NodeStatus tick() override
+  {
+    if (!running_) {
+      trace_ = Trace();
+      if (!getInput("goals", trace_.goals)) {
+        geometry_msgs::msg::PoseStamped goal;
+        if (getInput("goal", goal)) {
+          trace_.goals.push_back(goal);
+        }
+      }
+      trace_.request_stamp = node_->now();
+      publish(Trace::REQUESTED, false);
+      running_ = true;
+    }
+    const auto status = child_node_->executeTick();
+    if (status != BT::NodeStatus::RUNNING) {
+      finish(status == BT::NodeStatus::SUCCESS);
+      resetChild();
+    }
+    return status;
+  }
+
+  void halt() override
+  {
+    if (running_) {
+      finish(false);
+    }
+    BT::DecoratorNode::halt();
+  }
+
+private:
+  void finish(bool succeeded)
+  {
+    nav_msgs::msg::Path path;
+    if (succeeded && getInput("path", path)) {
+      trace_.path_header = path.header;
+    }
+    publish(Trace::FINISHED, succeeded);
+    running_ = false;
+  }
+
+  void publish(uint8_t phase, bool succeeded)
+  {
+    trace_.stamp = node_->now();
+    trace_.phase = phase;
+    trace_.succeeded = succeeded;
+    publisher_->publish(trace_);
+  }
+
+  rclcpp::Node::SharedPtr node_;
+  rclcpp::Publisher<Trace>::SharedPtr publisher_;
+  Trace trace_;
+  bool running_{false};
+};
+
 class CopyPath : public BT::SyncActionNode
 {
 public:
@@ -130,5 +206,6 @@ BT_REGISTER_NODES(factory)
   factory.registerNodeType<salus_navigation_bt::PathHealthCondition>("IsPathHealthValid");
   factory.registerNodeType<salus_navigation_bt::GuardedRecovery>("GuardedRecovery");
   factory.registerNodeType<salus_navigation_bt::GuardedPipeline>("GuardedPipeline");
+  factory.registerNodeType<salus_navigation_bt::TracePlanning>("TracePlanning");
   factory.registerNodeType<salus_navigation_bt::CopyPath>("CopyPath");
 }

@@ -17,7 +17,9 @@
                 <AlwaysFailure/>
               </ReactiveSequence>
               <Sequence name="ComputeHealthyPathThroughPoses">
-                <ComputePathThroughPoses goals="{goals}" path="{candidate_path}" planner_id="GridBased"/>
+                <TracePlanning goals="{goals}" path="{candidate_path}">
+                  <ComputePathThroughPoses goals="{goals}" path="{candidate_path}" planner_id="GridBased"/>
+                </TracePlanning>
                 <IsPathHealthValid goals="{goals}" path="{candidate_path}" context="1" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
                 <CopyPath input_path="{candidate_path}" output_path="{path}"/>
               </Sequence>

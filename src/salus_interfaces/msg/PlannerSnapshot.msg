@@ -1,0 +1,3 @@
+salus_interfaces/PlannerTrace trace
+builtin_interfaces/Time received_at
+nav2_msgs/Costmap costmap

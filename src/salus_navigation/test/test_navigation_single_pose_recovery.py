@@ -51,11 +51,13 @@ def test_invalid_recovery_candidate_cannot_replace_active_path() -> None:
 
     assert compute is not None
     assert [child.tag for child in compute] == [
-        "ComputePathToPose",
+        "TracePlanning",
         "IsPathHealthValid",
         "CopyPath",
     ]
-    assert compute[0].attrib["path"] == "{candidate_path}"
+    assert compute[0].attrib == {"goal": "{goal}", "path": "{candidate_path}"}
+    assert compute[0][0].tag == "ComputePathToPose"
+    assert compute[0][0].attrib["path"] == "{candidate_path}"
     assert compute[1].attrib["path"] == "{candidate_path}"
     assert compute[1].attrib["context"] == "1"
     assert compute[1].attrib["expected_state"] == "0"
