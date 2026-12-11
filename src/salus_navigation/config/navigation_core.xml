@@ -16,7 +16,9 @@
                 <AlwaysFailure/>
               </ReactiveSequence>
               <Sequence name="ComputeHealthyPath">
-                <ComputePathToPose goal="{goal}" path="{candidate_path}" planner_id="GridBased"/>
+                <TracePlanning goal="{goal}" path="{candidate_path}">
+                  <ComputePathToPose goal="{goal}" path="{candidate_path}" planner_id="GridBased"/>
+                </TracePlanning>
                 <IsPathHealthValid goal="{goal}" path="{candidate_path}" context="1" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
                 <CopyPath input_path="{candidate_path}" output_path="{path}"/>
               </Sequence>
@@ -34,7 +36,9 @@
         <Sequence name="WaitAndReplan">
           <Wait wait_duration="2"/>
           <Sequence name="ComputeHealthyRecoveryPath">
-            <ComputePathToPose goal="{goal}" path="{candidate_path}" planner_id="GridBased"/>
+            <TracePlanning goal="{goal}" path="{candidate_path}">
+              <ComputePathToPose goal="{goal}" path="{candidate_path}" planner_id="GridBased"/>
+            </TracePlanning>
             <IsPathHealthValid goal="{goal}" path="{candidate_path}" context="1" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
             <CopyPath input_path="{candidate_path}" output_path="{path}"/>
           </Sequence>

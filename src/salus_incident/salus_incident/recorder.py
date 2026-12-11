@@ -8,6 +8,7 @@ from pathlib import Path
 from queue import Empty, Full, Queue
 from threading import Event, Lock, Thread
 from collections import Counter
+from copy import deepcopy
 import time
 
 import rclpy
@@ -15,12 +16,13 @@ from rcl_interfaces.srv import GetParameters
 from rclpy.node import Node
 from rclpy.parameter import parameter_value_to_python
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-from rclpy.serialization import deserialize_message
+from rclpy.serialization import deserialize_message, serialize_message
 from rosidl_runtime_py.utilities import get_message
 import rosbag2_py
 
 from diagnostic_msgs.msg import KeyValue
-from salus_interfaces.msg import CmdVelFinal, NavEvent
+from nav2_msgs.srv import GetCostmap
+from salus_interfaces.msg import CmdVelFinal, NavEvent, PlannerSnapshot, PlannerTrace
 
 from .archive import Archive
 from .policy import NS, SteeringJump, navigation_reason
@@ -35,7 +37,7 @@ TOPICS = frozenset("""
 /local_costmap/costmap_updates /global_costmap/costmap /global_costmap/costmap_updates
 /collision_monitor_state /nav_command_server/events /nav_command_server/telemetry
 /cmd_vel /cmd_vel_safe /cmd_vel_final /controller/drive_telemetry /rosout
-/controller_server/path_events
+/controller_server/path_events /controller_server/waypoint_arrival /planner_server/trace
 /navigate_to_pose/_action/status /navigate_through_poses/_action/status
 /follow_path/_action/status /diagnostics
 """.split())
@@ -44,6 +46,7 @@ BASELINES = frozenset({
     "/local_costmap/costmap", "/global_costmap/costmap",
 })
 DURABLE_TOPICS = frozenset({"/tf_static", "/route_executor/mission_path", "/route_executor/active_chunk_path"})
+RELIABLE_TRACE_TOPICS = frozenset({"/planner_server/trace", "/controller_server/path_events"})
 FULL_COSTMAPS = frozenset({"/local_costmap/costmap", "/global_costmap/costmap"})
 REQUIRED_TOPICS = frozenset({"/plan", "/tf", "/odometry/global", "/scan", "/cmd_vel_final"})
 
@@ -128,6 +131,10 @@ class Recorder(Node):
             for name in CONFIG_PARAMETERS
         }
         self.parameter_requests = {}
+        self.planner_maps = self.create_client(GetCostmap, "/global_costmap/get_costmap")
+        self.planner_requests = {}
+        self.planner_goals = {}
+
         self.create_timer(30., self.read_config)
         self.queue = Queue(maxsize=2048)
         self.trigger_queue = Queue(maxsize=32)
@@ -166,9 +173,10 @@ class Recorder(Node):
             type_name = types[0]
             message_type = get_message(type_name)
             durable = topic in DURABLE_TOPICS
+            reliable = durable or topic in RELIABLE_TRACE_TOPICS
             qos = QoSProfile(
                 depth=100 if durable else 10,
-                reliability=ReliabilityPolicy.RELIABLE if durable else ReliabilityPolicy.BEST_EFFORT,
+                reliability=ReliabilityPolicy.RELIABLE if reliable else ReliabilityPolicy.BEST_EFFORT,
                 durability=DurabilityPolicy.TRANSIENT_LOCAL if durable else DurabilityPolicy.VOLATILE,
             )
             self.subscriptions_by_topic[topic] = self.create_subscription(
@@ -192,6 +200,38 @@ class Recorder(Node):
                 self.parameter_requests[node] = client.call_async(
                     GetParameters.Request(names=list(CONFIG_PARAMETERS[node])),
                 )
+
+    def capture_planning_map(self, trace):
+        topic = "/salus/incident/planner_snapshot"
+        now = time.monotonic()
+        for request, started in tuple(self.planner_requests.items()):
+            if now - started > 2.0:
+                self.planner_maps.remove_pending_request(request)
+                self.planner_requests.pop(request, None)
+                with self.byte_lock:
+                    self.drops[topic] += 1
+        if not self.planner_maps.service_is_ready() or len(self.planner_requests) >= 3:
+            with self.byte_lock:
+                self.drops[topic] += 1
+            return
+        future = self.planner_maps.call_async(GetCostmap.Request())
+        self.planner_requests[future] = now
+
+        def save(response):
+            if self.planner_requests.pop(response, None) is None or self.stopping.is_set():
+                return
+            if response.exception() is not None or response.result() is None:
+                with self.byte_lock:
+                    self.drops[topic] += 1
+                return
+            received = self.get_clock().now()
+            snapshot = PlannerSnapshot(
+                trace=trace, received_at=received.to_msg(), costmap=response.result().map)
+            raw = serialize_message(snapshot)
+            self.enqueue(received.nanoseconds, topic, "salus_interfaces/msg/PlannerSnapshot",
+                         raw, topic, None)
+
+        future.add_done_callback(save)
 
     def receive(self, topic, kind, cls, raw):
         stamp = self.now_ns()
@@ -217,8 +257,25 @@ class Recorder(Node):
             message = deserialize_message(raw, cls)
             if message.state == message.STOP_AND_WAIT and message.reason.endswith(":PLANNER_U_TURN"):
                 reason = "PLANNER_U_TURN"
+        elif topic == "/planner_server/trace":
+            trace = deserialize_message(raw, PlannerTrace)
+            if trace.phase == PlannerTrace.FINISHED and trace.succeeded:
+                header = trace.path_header.stamp
+                key = (header.sec, header.nanosec)
+                self.planner_goals[key] = trace
+                if len(self.planner_goals) > 32:
+                    self.planner_goals.pop(next(iter(self.planner_goals)))
+            self.capture_planning_map(trace)
         elif topic == "/controller_server/path_events":
             message = deserialize_message(raw, cls)
+            if message.kind == message.PLAN_RECEIVED:
+                stamp_key = message.path_header.stamp
+                trace = deepcopy(self.planner_goals.get((stamp_key.sec, stamp_key.nanosec),
+                                                        PlannerTrace(path_header=message.path_header)))
+                trace.phase = PlannerTrace.ADOPTED
+                trace.stamp = message.stamp
+                trace.succeeded = True
+                self.capture_planning_map(trace)
             if message.kind == message.COLLISION_PREDICTED:
                 reason = "PREDICTED_COLLISION"
         elif topic == "/rosout":
@@ -229,6 +286,9 @@ class Recorder(Node):
                 reason = "PREDICTED_COLLISION"
             elif message.level < 30:
                 return
+        self.enqueue(stamp, topic, kind, raw, baseline_key, reason)
+
+    def enqueue(self, stamp, topic, kind, raw, baseline_key, reason):
         item = (stamp, topic, kind, raw, baseline_key, reason, self.mission, self.mission_context)
         with self.byte_lock:
             try:

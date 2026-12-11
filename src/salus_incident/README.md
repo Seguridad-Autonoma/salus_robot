@@ -71,3 +71,27 @@ python3 tools/incident_load_probe.py --compare baseline.json con-grabador.json
 
 Antes de habilitar el grabador durante una patrulla real, repetir la medición
 de carga y confirmar que se conservan los tópicos y el intervalo esperados.
+
+### Capturas asociadas a planificación
+
+`/planner_server/trace` registra las metas ordenadas que recibe cada
+solicitud de los árboles de navegación y de la vista previa de entrada.
+También registra el resultado del planificador, incluso si falla o se
+cancela. Una marca de solicitud une esas dos etapas. Para la adopción,
+el grabador cruza la cabecera del plan con `PLAN_RECEIVED` del controlador.
+
+Al observar cualquiera de las tres etapas, el grabador solicita el mapa
+global de costos original por `/global_costmap/get_costmap` y escribe un
+`salus_interfaces/msg/PlannerSnapshot` en
+`/salus/incident/planner_snapshot` dentro de la bolsa. El mapa conserva los
+bytes de costo de Nav2, incluida la distinción entre celdas desconocidas,
+inscritas y letales. La captura contiene la hora del evento, la cabecera
+del mapa y la hora de recepción. Es una consulta asíncrona posterior al
+evento. Esas marcas permiten medir la diferencia con el ciclo del
+planificador. La marca del plan permite recuperar las metas en la bolsa
+si la adopción se recibió antes del resultado de planificación.
+
+El grabador limita a tres las consultas pendientes y aplica su mismo
+presupuesto de cola y disco. Una consulta sin servicio, vencida o fuera
+del presupuesto se registra como descarte. El árbol de navegación no
+espera la captura ni depende de que el grabador esté activo.

@@ -7,6 +7,7 @@ find_package(builtin_interfaces REQUIRED)
 find_package(diagnostic_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
+find_package(nav2_msgs REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 find_package(std_msgs REQUIRED)
 
@@ -19,6 +20,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/MeasurementMetadata.msg"
   "msg/NavEvent.msg"
   "msg/ControllerPathEvent.msg"
+  "msg/PlannerTrace.msg"
+  "msg/PlannerSnapshot.msg"
   "msg/WaypointArrival.msg"
   "msg/NavSnapshotLayers.msg"
   "msg/NavTelemetry.msg"
@@ -58,7 +61,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/SetSimBatteryPreset.srv"
   "srv/SetSimBatteryState.srv"
   "srv/SteeringMaintenance.srv"
-  DEPENDENCIES ackermann_msgs builtin_interfaces diagnostic_msgs geometry_msgs nav_msgs std_msgs
+  DEPENDENCIES ackermann_msgs builtin_interfaces diagnostic_msgs geometry_msgs nav2_msgs nav_msgs std_msgs
 )
 
 if(BUILD_TESTING)
