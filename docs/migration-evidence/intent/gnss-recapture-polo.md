@@ -35,3 +35,11 @@ interrupción, requiere tres posiciones consecutivas válidas y limita
 la corrección a 0,20 m por muestra durante la recuperación. Un residual
 de más de 3 m queda rechazado. El rumbo exige un fix reciente, admite
 residuales de hasta 15° y limita cambios de referencia a 5° por muestra.
+
+El 11 de diciembre, tras reiniciar con RTK fijo, el EKF quedó a 9,3 km
+del GNSS. El filtro marcaba la posición como establecida al publicar
+la primera muestra, antes de comprobar que el EKF la hubiera aplicado.
+Ahora sigue enviando muestras válidas durante la adquisición inicial.
+Activa el límite de 3 m después de observar una pose reciente del EKF
+a no más de 0,5 m del GNSS. La protección permanece activa tras la
+primera alineación, incluso si luego se pierde la señal.

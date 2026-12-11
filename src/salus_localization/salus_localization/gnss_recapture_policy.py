@@ -61,7 +61,10 @@ class GnssRecapturePolicy:
         self.good_positions = min(3, self.good_positions + 1)
         if self.good_positions < 3:
             return None
-        self.position_established = True
+        # Publishing a measurement does not mean the EKF has fused it yet.
+        if (not self.position_established and predicted is not None
+                and math.hypot(x - predicted[0], y - predicted[1]) <= 0.5):
+            self.position_established = True
         return x, y
 
     def invalidate_position(self):
