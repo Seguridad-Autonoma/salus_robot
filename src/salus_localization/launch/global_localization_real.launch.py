@@ -104,6 +104,12 @@ def _build_nodes(context):
             ],
         ),
         Node(
+            package="salus_localization",
+            executable="gnss_recapture_guard",
+            name="gnss_recapture_guard",
+            output="screen",
+        ),
+        Node(
             package="robot_localization",
             executable="ekf_node",
             name="salus_global_ekf",

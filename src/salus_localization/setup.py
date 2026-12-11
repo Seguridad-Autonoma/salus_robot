@@ -33,6 +33,7 @@ setup(
             "orientation_source_selector = salus_localization.orientation_source_selector:main",
             "sim_external_heading_from_odom = salus_localization.sim_external_heading_from_odom:main",
             "global_stationary_gates = salus_localization.global_stationary_gates:main",
+            "gnss_recapture_guard = salus_localization.gnss_recapture_guard:main",
             "map_gps_absolute_measurement = salus_localization.map_gps_absolute_measurement:main",
         ],
     },
