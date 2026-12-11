@@ -68,6 +68,7 @@ EXPECTED_NODES = {
     "ackermann_odometry",
     "salus_local_ekf",
     "global_stationary_gates",
+    "gnss_recapture_guard",
     "gps_course_heading",
     "orientation_source_selector",
     "navsat_transform",

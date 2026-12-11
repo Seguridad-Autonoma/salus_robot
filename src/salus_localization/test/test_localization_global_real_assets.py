@@ -47,15 +47,16 @@ def _config() -> dict:
     return yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
 
 
-def test_real_launch_starts_exactly_the_five_frozen_processes() -> None:
+def test_real_launch_starts_the_expected_processes() -> None:
     assert _executable_literals() == [
         "global_stationary_gates",
         "gps_course_heading",
         "orientation_source_selector",
         "navsat_transform_node",
+        "gnss_recapture_guard",
         "ekf_node",
     ]
-    assert LAUNCH.read_text(encoding="utf-8").count("Node(") == 5
+    assert LAUNCH.read_text(encoding="utf-8").count("Node(") == 6
 
 
 def test_real_launch_has_no_forbidden_runtime_owner_or_backend() -> None:
@@ -173,7 +174,7 @@ def test_global_ekf_is_the_only_configured_map_to_odom_authority() -> None:
         True, True, False, False, False, True,
         False, False, False,
     ]
-    assert parameters["odom1"] == "/odometry/gps"
+    assert parameters["odom1"] == "/localization/gnss_guarded"
     assert parameters["odom1_config"] == [
         True, True, False, False, False, False,
         False, False, False, False, False, False,
@@ -184,7 +185,7 @@ def test_global_ekf_is_the_only_configured_map_to_odom_authority() -> None:
     assert parameters["imu0"] == "/imu/data_global"
     assert parameters["imu0_config"][11] is False
     assert sum(parameters["imu0_config"]) == 0
-    assert parameters["imu1"] == "/localization/orientation"
+    assert parameters["imu1"] == "/localization/heading_guarded"
     assert parameters["imu1_config"][5] is True
     assert sum(parameters["imu1_config"]) == 1
     assert parameters["imu1_differential"] is False
