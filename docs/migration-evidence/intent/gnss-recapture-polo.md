@@ -43,3 +43,11 @@ Ahora sigue enviando muestras válidas durante la adquisición inicial.
 Activa el límite de 3 m después de observar una pose reciente del EKF
 a no más de 0,5 m del GNSS. La protección permanece activa tras la
 primera alineación, incluso si luego se pierde la señal.
+
+En una salida posterior del 11 de diciembre, las poses coincidían en reposo.
+Al iniciar la marcha, la estimación se desplazó en dirección opuesta al GNSS
+y el residual pasó de centímetros a 3,53 m en unos cinco segundos. La
+protección bloqueó las correcciones posteriores y el residual llegó a 44 m.
+El perfil real vuelve a consumir `/odometry/gps` y
+`/localization/orientation` directamente. La implementación y las pruebas de
+la política quedan disponibles para reproducir ambos incidentes.
