@@ -718,7 +718,7 @@ class RouteExecutorNode(Node):
                         DiagnosticStatus.WARN, "ROUTE_CHECKPOINT_OCCUPIED",
                         "lethal occupancy intersects the pending checkpoint footprint",
                         mission_id=key[0], loop_iteration=key[1], input_index=key[2],
-                        reason_code=reason,
+                        reason_code="WAYPOINT_OCCUPIED",
                     )
 
     def _on_path_health(self, message: PathHealth) -> None:
