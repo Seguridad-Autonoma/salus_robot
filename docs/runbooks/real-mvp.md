@@ -152,6 +152,21 @@ controlador use ObservedRpp y que el árbitro lea el parámetro habilitado.
 La orden ROS, la confirmación del controlador de bajo nivel y el
 frenado físico son tres observaciones distintas.
 
+## Salto supervisado de un checkpoint ocupado
+
+`SALUS_WAYPOINT_OCCUPANCY_BYPASS` acepta `true` o `false` y por defecto
+es `false`. Este valor se lee al iniciar el ejecutor de rutas. Para habilitarlo,
+configurar `true` en el entorno del servicio antes de un reinicio autorizado
+de `salus-robot-real`, con el Rover detenido, la misión cerrada y el E-stop
+accesible. La Jetson puede permanecer encendida.
+
+Verificar que `/route_executor` lea `experimental_waypoint_occupancy_evidence=true`
+y que exista `/nav_command_server/hold_for_waypoint_bypass`. El salto requiere
+ocupación confirmada y un plan alternativo admitido mientras el Rover sigue
+retenido. El historial identifica una omisión completada con
+`ROUTE_CHECKPOINT_SKIPPED` y motivo `WAYPOINT_OCCUPIED`. Para revertir,
+configurar `false` y reiniciar el servicio con las mismas condiciones.
+
 ## Perfil de giro R3 para una prueba supervisada
 
 `SALUS_PATROL_TURN_PROFILE` acepta `standard` y `r3` (predeterminado).
