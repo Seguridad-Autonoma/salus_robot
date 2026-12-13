@@ -134,7 +134,8 @@ class PathHealthPolicy:
     def evaluate(self, path: Path, *, robot_x: float, robot_y: float,
                  costmap: CostmapView | None, now_s: float,
                  tf_available=True, track_active_state=True,
-                 keepout_revision: int | None = None) -> HealthResult:
+                 keepout_revision: int | None = None,
+                 inspect_full_candidate: bool = False) -> HealthResult:
         if not tf_available:
             if track_active_state:
                 self._reset_far_observation()
@@ -166,7 +167,8 @@ class PathHealthPolicy:
             # A candidate is evaluated independently.  Its validity must not
             # reset the progress, hysteresis or cooldown of the active path.
             return self._evaluate_geometry(path, progress, error, costmap, now_s, age,
-                                           track_active_state=False)
+                                           track_active_state=False,
+                                           inspect_full_candidate=inspect_full_candidate)
         if signature != self._signature:
             self._signature, self._best_progress, self._progress_at_s, self._cross_count = signature, progress, now_s, 0
             self._reset_far_observation()
@@ -215,14 +217,15 @@ class PathHealthPolicy:
 
     def _evaluate_geometry(self, path: Path, progress: float, error: float,
                            costmap: CostmapView, now_s: float, age: float,
-                           track_active_state: bool) -> HealthResult:
+                           track_active_state: bool,
+                           inspect_full_candidate: bool = False) -> HealthResult:
         # Only inspect the part the vehicle still has to traverse.  Checking
         # the path behind the rear axle would cause needless replans when a
         # new obstacle appears after the robot has already passed it.
         maximum = checked = sustained = 0
         far_observed = False
         far_xy = None
-        remaining = self.max_distance_m
+        remaining = math.inf if inspect_full_candidate else self.max_distance_m
         walked = 0.0
         for left, right in zip(path.poses, path.poses[1:]):
             ax, ay = left.pose.position.x, left.pose.position.y; bx, by = right.pose.position.x, right.pose.position.y
@@ -541,6 +544,8 @@ class PathHealthNode(Node):
             self._pub.publish(message)
             response.health = message
             return response
+        probe = request.context == EvaluatePathHealth.Request.PROBE
+        candidate = probe or request.context == EvaluatePathHealth.Request.CANDIDATE
         maneuver = None
         evaluated_pose = None
         key = None
@@ -557,7 +562,7 @@ class PathHealthNode(Node):
             # There is no active route on the first tick.  This is the one
             # deliberate reason to enter the planner branch without TF.
             result = self._policy._result(PathHealth.REPLAN, "path_missing", 0.0, 0, 0, 0.0)
-        elif (request.context == EvaluatePathHealth.Request.CANDIDATE
+        elif (candidate
               and request.goals
               and request.goals[-1].header.frame_id == path_frame
               and math.hypot(
@@ -599,8 +604,9 @@ class PathHealthNode(Node):
                     request.path, robot_x=point.x, robot_y=point.y,
                     costmap=self._costmap, now_s=now_s,
                     track_active_state=request.context == EvaluatePathHealth.Request.ACTIVE,
-                    keepout_revision=self._keepout_revision)
-                if request.context == EvaluatePathHealth.Request.CANDIDATE and result.state != PathHealth.KEEP_PATH:
+                    keepout_revision=self._keepout_revision,
+                    inspect_full_candidate=probe)
+                if candidate and result.state != PathHealth.KEEP_PATH:
                     result = self._policy._result(
                         PathHealth.STOP_AND_WAIT,
                         f"candidate_invalid:{result.reason}",
@@ -616,7 +622,13 @@ class PathHealthNode(Node):
                     PathHealth.STOP_AND_WAIT,
                     f"tf_unavailable:{type(exc).__name__}",
                     float("inf"), 0, 0, 0.0)
-        candidate = request.context == EvaluatePathHealth.Request.CANDIDATE
+        if probe:
+            response.health.state = result.state
+            response.health.reason = result.reason
+            if maneuver is not None and maneuver.reason:
+                response.health.state = PathHealth.STOP_AND_WAIT
+                response.health.reason = f"probe_maneuver:{maneuver.reason}"
+            return response
         admissible = result.state == PathHealth.KEEP_PATH
         decision = self._maneuver_wait.observe(
             now_s=time.monotonic(), reason="" if maneuver is None else maneuver.reason,

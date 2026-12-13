@@ -3,6 +3,8 @@ uint8 ACTIVE=0
 uint8 CANDIDATE=1
 # Explicit new navigation request; never sent by automatic replans.
 uint8 RESET=2
+# Evaluate a speculative candidate without publishing or changing guard state.
+uint8 PROBE=3
 
 nav_msgs/Path path
 uint8 context

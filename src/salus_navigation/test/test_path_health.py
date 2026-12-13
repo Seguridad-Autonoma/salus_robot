@@ -302,3 +302,15 @@ def test_candidate_does_not_mutate_active_path_progress_or_hysteresis():
     assert result.state == PathHealth.KEEP_PATH
     active_result = policy.evaluate(active, robot_x=1, robot_y=1, costmap=costmap(stamp=12.6), now_s=12.6)
     assert active_result.reason == "progress_stalled"
+
+
+def test_full_candidate_probe_catches_obstacle_beyond_normal_horizon():
+    policy = PathHealthPolicy()
+    path = make_path([(1, 1), (22, 1)])
+    grid = costmap([(72, y, 254) for y in range(2, 8)])
+    kwargs = dict(robot_x=1.0, robot_y=1.0, costmap=grid, now_s=10.0,
+                  track_active_state=False)
+
+    assert policy.evaluate(path, **kwargs).state == PathHealth.KEEP_PATH
+    result = policy.evaluate(path, inspect_full_candidate=True, **kwargs)
+    assert result.reason == "path_collision"

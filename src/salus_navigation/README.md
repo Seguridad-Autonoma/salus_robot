@@ -375,3 +375,12 @@ con el waypoint solicitado y sigue dentro de los 2,5 m. La falta de
 asociación o de una pose vigente conserva el criterio habitual, la
 confirmación con odometría y el reintento validado. La protección de
 trayectorias y el despacho secuencial siguen formando parte del flujo.
+
+### Prueba de conexión larga en el perfil real
+
+`SALUS_DIRECT_PATH_PROBE` es un booleano desactivado por defecto. Al activarlo,
+Nav2 intenta primero una variante de Smac con conexión analítica de hasta 45 m
+y el mismo radio de giro del perfil activo. El verificador evalúa la candidata
+sin publicar cambios de estado ni cambiar la espera de maniobras. Si falla
+el cálculo o la evaluación se usa GridBased. La ruta seleccionada pasa
+después por la evaluación normal antes de entregarse al controlador.
