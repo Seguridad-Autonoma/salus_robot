@@ -121,6 +121,9 @@ def chunk_goal_request(
     request.lat, request.lon, request.yaw_deg = (
         request.lats[0], request.lons[0], request.yaws_deg[0]
     )
+    request.optional_prefix = (
+        not chunk.waypoints[0].key and any(point.key for point in chunk.waypoints)
+    )
     request.loop = False
     after_chunk = next_start(prepared, chunk)
     request.suppress_success_brake = (
@@ -1111,6 +1114,12 @@ class RouteExecutorNode(Node):
                 path_reason=reason,
                 path_wait_remaining_s=0.0 if health is None else health.wait_remaining_s,
                 nav_failure_code=self._nav_failure_code,
+                optional_prefix=bool(
+                    self._chunk and self._chunk.waypoints
+                    and not self._chunk.waypoints[0].key
+                    and any(p.key for p in self._chunk.waypoints)
+                    and self._pose_sample_is_fresh()
+                ),
                 collision_stop=self._collision_stop,
                 tf_fresh=tf_fresh,
                 costmap_fresh=costmap_fresh,
@@ -1255,11 +1264,12 @@ class RouteExecutorNode(Node):
             if (decision.reason in ("candidate_invalid:clearance_degraded", "NO_VALID_PATH")
                     and not self._collision_stop
                     and len(pending.waypoints) > 1
-                    and not pending.waypoints[0].key and pending.waypoints[1].key
+                    and not pending.waypoints[0].key and any(p.key for p in pending.waypoints)
                     and self._pose_sample_is_fresh()):
                 # A generated subgoal guides planning but carries no checkpoint
                 # credit. Keep the next real checkpoint and the rest of the goals.
-                pending = replace(pending, waypoints=pending.waypoints[1:])
+                first_key = next(i for i, p in enumerate(pending.waypoints) if p.key)
+                pending = replace(pending, waypoints=pending.waypoints[first_key:])
                 replan_only = True
             clearance_cut = len(original.waypoints) - len(pending.waypoints) > credited_cut
             if not replan_only:

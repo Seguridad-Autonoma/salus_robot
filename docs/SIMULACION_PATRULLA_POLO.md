@@ -117,3 +117,20 @@ El parámetro booleano `route_preference_layer.simulation_continuity` está desa
 La capa toma la tangente de la ruta cercana al vehículo. Busca al menos tres celdas letales a entre 3 y 15 m por delante y hasta 2,5 m del eje de ruta. Conserva el lado del vehículo respecto al frente detectado y favorece un desplazamiento de 3,2 m respecto a ese frente. Aumenta el costo cerca del obstáculo durante el paso. El verificador sigue evaluando cada plan. La memoria se libera al avanzar 10 m más allá del frente, perderlo durante 7 s, reiniciar la capa o cambiar sustancialmente de dirección.
 
 Es una heurística experimental para obstáculos aislados. Puede agrupar objetos próximos, incluir zonas prohibidas entre las celdas letales o elegir un lado con poco espacio. La cifra de 3,2 m describe una preferencia, no una distancia mínima garantizada.
+
+### Intermedios opcionales al inicio de un tramo
+
+En la simulación Polo con SALUS_DIRECT_PATH_PROBE=true, SetNavGoalLL.optional_prefix
+identifica un tramo que empieza con puntos generados y contiene un waypoint real.
+Recompilar salus_interfaces y sus consumidores juntos al cambiar el contrato.
+El árbol navigation_optional_prefix.xml prueba DirectCandidate y GridBased una
+vez. Ante NO_VALID_PATH o rechazo por margen, con pose y datos vigentes y sin
+parada por colisión, el ejecutor retira los puntos generados iniciales y conserva
+desde el primer waypoint real en adelante. No concede crédito por el salteo.
+El primer envío sin intermedios deja disponibles los tres reintentos.
+
+Prueba puntual en Gazebo del 13/12/2026 con los tres obstáculos y los dos
+objetivos pendientes del regreso al waypoint 40. Desde la primera solicitud
+hasta el envío sin intermedio transcurrieron 11,58 s. La velocidad simulada
+superó 0,1 m/s a los 11,76 s (antes 107,21 s). Nav2 confirmó éxito a los
+27,03 s. El costmap se reconstruyó con LiDAR. Es una medición de un tramo.

@@ -188,6 +188,7 @@ class NavCommandServer(Node):
             "safety_scan_topic": "/scan_clean", "gps_topic": "/gps/fix",
             "path_health_topic": "/path_health",
             "obstacle_detection_required": True,
+            "optional_prefix_bt": "",
             "experimental_collision_hold": False,
             "experimental_collision_restart": True,
             "manual_cmd_timeout_s": 0.4, "collision_monitor_timeout_s": 1.0,
@@ -715,6 +716,7 @@ class NavCommandServer(Node):
             map_waypoints,
             suppress_success_brake=bool(request.suppress_success_brake),
             dispatch_deadline_steady_ns=deadline,
+            optional_prefix=request.optional_prefix,
         )
         response.ok = not response.error
         if response.error:
@@ -767,7 +769,7 @@ class NavCommandServer(Node):
         )
 
     def _request_map_goals(
-        self, waypoints, *, suppress_success_brake: bool, dispatch_deadline_steady_ns: int = 0,
+        self, waypoints, *, suppress_success_brake: bool, optional_prefix=False, dispatch_deadline_steady_ns: int = 0,
     ) -> str:
         if not waypoints:
             return "at least one map waypoint is required"
@@ -836,7 +838,7 @@ class NavCommandServer(Node):
             return "path admission reset failed"
         poses = [self._map_pose(x_m, y_m, yaw_deg) for x_m, y_m, yaw_deg in waypoints]
         return self._send_map_goals(
-            poses, epoch, client, action_name,
+            poses, epoch, client, action_name, optional_prefix=optional_prefix,
             dispatch_deadline_steady_ns=dispatch_deadline_steady_ns,
         )
 
@@ -883,8 +885,10 @@ class NavCommandServer(Node):
         return pose
 
     def _send_map_goals(self, poses, epoch: int, client, action_name: str,
-                        *, dispatch_deadline_steady_ns: int = 0) -> str:
+                        *, dispatch_deadline_steady_ns: int = 0, optional_prefix=False) -> str:
         goal = self._action_goal(poses)
+        if optional_prefix and len(poses) > 1:
+            goal.behavior_tree = self.get_parameter("optional_prefix_bt").value
         with self._lock:
             if epoch != self._goal_epoch:
                 return "navigation goal superseded before dispatch"
