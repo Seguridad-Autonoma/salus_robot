@@ -107,3 +107,11 @@ cd /home/leosole/Desktop/SALUS/salus_robot
 ```
 
 El lanzador y la vista están en `tools/polo/`. El perfil de navegación se genera con `tools/polo_navigation_sim.sh` a partir del YAML real, con reloj de simulación. Para trasladar el ensayo a otra computadora conservá también la rama Git y la copia privada de la ruta por separado.
+
+## Ensayo de continuidad en Gazebo
+
+El parámetro booleano `route_preference_layer.simulation_continuity` está desactivado por defecto y requiere reloj simulado. Para ensayarlo con el lanzador de Polo, pasá `-e SALUS_SIM_CONTINUITY=true` al contenedor. El script `tools/polo_navigation_sim.sh` genera el YAML de la prueba. La creación de obstáculos en Gazebo es un paso separado.
+
+La capa toma la tangente de la ruta cercana al vehículo. Busca al menos tres celdas letales a entre 3 y 15 m por delante y hasta 2,5 m del eje de ruta. Conserva el lado del vehículo respecto al frente detectado y favorece un desplazamiento de 3,2 m respecto a ese frente. Aumenta el costo cerca del obstáculo durante el paso. El verificador sigue evaluando cada plan. La memoria se libera al avanzar 10 m más allá del frente, perderlo durante 7 s, reiniciar la capa o cambiar sustancialmente de dirección.
+
+Es una heurística experimental para obstáculos aislados. Puede agrupar objetos próximos, incluir zonas prohibidas entre las celdas letales o elegir un lado con poco espacio. La cifra de 3,2 m describe una preferencia, no una distancia mínima garantizada.

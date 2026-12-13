@@ -9,6 +9,7 @@ python3 - "$(ros2 pkg prefix --share salus_navigation)/config/nav2_core_real.yam
 from pathlib import Path
 import sys
 import yaml
+import os
 
 def use_sim_time(node):
     if isinstance(node, dict):
@@ -21,6 +22,7 @@ config = yaml.safe_load(Path(sys.argv[1]).read_text())
 use_sim_time(config)
 params = config["global_costmap"]["global_costmap"]["ros__parameters"]
 params["route_preference_layer"]["enabled"] = True
+params["route_preference_layer"]["simulation_continuity"] = os.environ.get("SALUS_SIM_CONTINUITY") == "true"
 Path(sys.argv[2]).write_text(yaml.safe_dump(config))
 PY
 args=()
