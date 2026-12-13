@@ -1,0 +1,118 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/FocusCamera
+    - Class: rviz_default_plugins/Measure
+  Class: ""
+  Global Options:
+    Fixed Frame: map
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Plane Cell Count: 900
+      Reference Frame: map
+      Alpha: 0.22
+      Enabled: true
+    - Class: rviz_default_plugins/Path
+      Name: Polo · 51 puntos
+      Enabled: true
+      Color: 255; 186; 50
+      Line Style: Billboards
+      Line Width: 0.48
+      Offset:
+        X: 0
+        Y: 0
+        Z: 0.1
+      Topic:
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+        Value: /polo_view/mission
+    - Class: rviz_default_plugins/Path
+      Name: Nav2 · plan global
+      Enabled: true
+      Color: 35; 187; 255
+      Line Style: Billboards
+      Line Width: 0.28
+      Offset:
+        X: 0
+        Y: 0
+        Z: 0.18
+      Topic:
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+        Value: /polo_view/plan
+    - Class: rviz_default_plugins/Path
+      Name: Nav2 · seguimiento
+      Enabled: true
+      Color: 80; 255; 144
+      Line Style: Billboards
+      Line Width: 0.13
+      Offset:
+        X: 0
+        Y: 0
+        Z: 0.25
+      Topic:
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+        Value: /polo_view/controller
+    - Class: rviz_default_plugins/LaserScan
+      Name: LiDAR
+      Enabled: true
+      Topic:
+        Reliability Policy: Best Effort
+        Value: /scan
+    - Class: rviz_default_plugins/Map
+      Name: Costmap local
+      Enabled: true
+      Alpha: 0.45
+      Color Scheme: costmap
+      Topic:
+        Durability Policy: Volatile
+        Value: /local_costmap/costmap
+      Update Topic:
+        Value: /local_costmap/costmap_updates
+    - Class: rviz_default_plugins/Odometry
+      Name: Odometría global
+      Keep: 1
+      Enabled: true
+      Topic:
+        Value: /odometry/global
+    - Class: rviz_default_plugins/Polygon
+      Enabled: true
+      Name: Contorno del Rover
+      Color: 255; 255; 255
+      Topic:
+        Value: /local_costmap/published_footprint
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Name: Vista desde arriba
+      Target Frame: base_footprint
+      Scale: 12
+      X: 0
+      Y: 0
+    Saved:
+      - Class: rviz_default_plugins/TopDownOrtho
+        Name: Seguir al Rover
+        Target Frame: base_footprint
+        Scale: 12
+        X: 0
+        Y: 0
+        Angle: 0
+      - Class: rviz_default_plugins/TopDownOrtho
+        Name: Mapa libre
+        Target Frame: map
+        Scale: 3
+        X: 0
+        Y: 0
+        Angle: 0
+Window Geometry:
+  Width: 1195
+  Height: 748
+  X: 70
+  Y: 60
