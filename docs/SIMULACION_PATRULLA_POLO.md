@@ -26,8 +26,8 @@ docker ps -a --filter name=salus-polo-sim
 Usá el escritorio gráfico local con Docker, la imagen `salus-robot:humble-dev` y acceso a X11. El código está en la rama local `agent/polo-direct-planning`. Para repetir la prueba con tres obstáculos, continuidad y vista cenital, ejecutá el bloque completo. Para una referencia en terreno libre quitá únicamente `--obstacles`. Elegí un solo modo por corrida.
 
 ```bash
-cd /home/leosole/.codex/worktrees/polo-direct-planning/salus_robot
-./tools/polo/start.sh /home/leosole/Desktop/SALUS/salus_robot/artifacts/georeferenced-patrulla-sencilla-polo-default --obstacles
+cd $HOME/.codex/worktrees/polo-direct-planning/salus_robot
+./tools/polo/start.sh $HOME/Desktop/SALUS/salus_robot/artifacts/georeferenced-patrulla-sencilla-polo-default --obstacles
 ```
 
 El comando imprime la carpeta privada de la corrida y el identificador de Docker. Primero compila, después abre RViz y espera a que Nav2 esté activo. El simulador arranca en el primer waypoint. La ruta se envía una vez por `SetRouteMissionLL` en modo circular con orientación tangente. El archivo de Polo tiene vacías las listas de la misión con HOME. Por eso el estado de patrulla puede decir `IDLE` mientras la ruta dice `ACTIVE`.
@@ -120,13 +120,13 @@ Para empezar de cero repetí el bloque de inicio. Conservá los registros que qu
 Si desapareció el directorio de trabajo, recuperalo desde la rama local con este comando, ejecutado solo si el directorio ya no existe y la rama está disponible.
 
 ```bash
-git -C /home/leosole/Desktop/SALUS/salus_robot worktree add /home/leosole/.codex/worktrees/polo-direct-planning/salus_robot agent/polo-direct-planning
+git -C $HOME/Desktop/SALUS/salus_robot worktree add $HOME/.codex/worktrees/polo-direct-planning/salus_robot agent/polo-direct-planning
 ```
 
 Si faltan los archivos del escenario, regenerá el perfil desde la copia privada original. Ejecutá esto desde el repositorio principal, con el archivo privado presente.
 
 ```bash
-cd /home/leosole/Desktop/SALUS/salus_robot
+cd $HOME/Desktop/SALUS/salus_robot
 /usr/bin/python3 tools/prepare_georeferenced_patrol_sim.py \
   --routes-file artifacts/PatrullaSencillaPolo.private.json \
   --route-name PatrullaSencillaPolo \

@@ -22,7 +22,7 @@
 - `SetRouteMissionLL.auto_yaw_policy` es aditivo: vacío conserva la política
   anterior de yaw automático; `route_tangent` usa la bisectriz en checkpoints
   interiores. Los yaws finitos proporcionados por el operador prevalecen.
-- `EvaluatePathHealth` usa explícitamente el contexto `ACTIVE` o `CANDIDATE`;
+- `EvaluatePathHealth` usa los contextos `ACTIVE`, `CANDIDATE`, `RESET` y `PROBE` y
   evita inferir la intención a partir del orden de llamadas del BT.
 - `GetNavSnapshot` conserva la petición vacía y la respuesta PNG del contrato
   legacy. `NavSnapshotLayers` indica qué información se dibujó realmente; no
@@ -54,3 +54,8 @@
 - Prueba: `colcon test --packages-select salus_interfaces`.
 - Migración: el resto de los contratos continúa pendiente y se incorporará por
   corte funcional.
+
+
+`SetNavGoalLL.optional_prefix` y `CheckRouteGuides` permiten revisar las guías
+iniciales sin alterar el crédito de misión. Actualizar consumidores junto con
+los contratos según [ADR 0019](../../docs/decisions/0019-polo-navigation-contract.md).

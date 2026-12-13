@@ -110,9 +110,11 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("datum_lon", default_value="-64.2410570"),
         DeclareLaunchArgument("datum_yaw_deg", default_value="0.0"),
         DeclareLaunchArgument("use_keepout", default_value="true"),
-        DeclareLaunchArgument("experimental_collision_hold", default_value="false", choices=["true", "false"]),
+        DeclareLaunchArgument(
+            "experimental_collision_hold", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("require_fresh_route_start_pose", default_value="false"),
-        DeclareLaunchArgument("require_route_preference_ack", default_value="false", choices=["true", "false"]),
+        DeclareLaunchArgument(
+            "require_route_preference_ack", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("launch_web", default_value="true"),
         DeclareLaunchArgument("launch_camera", default_value="true"),
         DeclareLaunchArgument("web_ws_port", default_value="8766"),
@@ -157,8 +159,10 @@ def generate_launch_description() -> LaunchDescription:
                 "nav2_params_file": LaunchConfiguration("nav2_params_file"),
                 "zones_runtime_dir": PathJoinSubstitution([runtime_dir, "zones"]),
                 "experimental_collision_hold": LaunchConfiguration("experimental_collision_hold"),
-                "require_fresh_route_start_pose": LaunchConfiguration("require_fresh_route_start_pose"),
-                "require_route_preference_ack": LaunchConfiguration("require_route_preference_ack"),
+                "require_fresh_route_start_pose": LaunchConfiguration(
+                    "require_fresh_route_start_pose"),
+                "require_route_preference_ack": LaunchConfiguration(
+                    "require_route_preference_ack"),
                 "launch_routes": "true",
                 "launch_patrol": "true",
                 "patrol_runtime_dir": PathJoinSubstitution([runtime_dir, "patrol"]),

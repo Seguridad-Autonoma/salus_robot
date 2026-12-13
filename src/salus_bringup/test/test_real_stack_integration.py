@@ -334,7 +334,7 @@ class RealStackIntegrationHarness(Node):
             self.cloud_pub.publish(self._cloud(stamp))
         if self.command_enabled:
             command = Twist()
-            command.linear.x = 1.0
+            command.linear.x = 1.2
             self.cmd_pub.publish(command)
 
 
@@ -514,6 +514,12 @@ def _run_integration(log_root: Path, runtime_dir: Path, turn_profile: str) -> No
 
         for node_name, param in (
             ("planner_server", "GridBased.minimum_turning_radius"),
+            ("planner_server", "DirectCandidate.minimum_turning_radius"),
+            ("global_costmap/global_costmap", "route_preference_layer.detour_continuity"),
+            ("route_executor", "experimental_waypoint_occupancy_evidence"),
+            ("nav_command_server", "optional_prefix_bt"),
+            ("nav_command_server", "experimental_collision_restart"),
+            ("path_health", "experimental_restart_evidence"),
             ("route_executor", "preview_patrol_entry"),
             ("route_executor", "require_route_preference_ack"),
             ("global_costmap/global_costmap", "route_preference_layer.enabled"),
@@ -529,6 +535,13 @@ def _run_integration(log_root: Path, runtime_dir: Path, turn_profile: str) -> No
             if param in ("preview_patrol_entry", "route_preference_layer.enabled",
                          "require_route_preference_ack"):
                 assert value.bool_value == (turn_profile == "r3")
+            elif param == "optional_prefix_bt":
+                assert value.string_value.endswith("/navigation_optional_prefix.xml")
+                assert Path(value.string_value).is_file()
+            elif param in ("experimental_waypoint_occupancy_evidence",
+                           "experimental_collision_restart", "experimental_restart_evidence",
+                           "route_preference_layer.detour_continuity"):
+                assert value.bool_value
             elif node_name == "planner_server":
                 assert value.double_value == (3.0 if turn_profile == "r3" else 4.0)
             elif param == "FollowPath.plugin":

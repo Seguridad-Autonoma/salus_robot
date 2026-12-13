@@ -1,5 +1,6 @@
 // Copyright 2026 SALUS maintainers
 
+#include <cinttypes>
 #include <memory>
 #include <string>
 
@@ -17,13 +18,14 @@
 namespace salus_navigation_bt
 {
 // Keep diagnostics separate from the conditions that admit a path.
-void logDecision(const BT::NodeConfiguration & config, const char * event,
+void logDecision(
+  const BT::NodeConfiguration & config, const char * event,
   const std::string & planner, const std::string & reason)
 {
   const auto node = config.blackboard->get<rclcpp::Node::SharedPtr>("node");
   RCLCPP_INFO(
-    node->get_logger(), "SALUS_PLAN request=%ld planner=%s event=%s reason=%s",
-    static_cast<long>(config.blackboard->get<int64_t>("salus_plan_request")),
+    node->get_logger(), "SALUS_PLAN request=%" PRId64 " planner=%s event=%s reason=%s",
+    config.blackboard->get<int64_t>("salus_plan_request"),
     planner.c_str(), event, reason.c_str());
 }
 

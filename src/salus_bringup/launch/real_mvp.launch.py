@@ -81,11 +81,16 @@ def generate_launch_description() -> LaunchDescription:
         ),
         DeclareLaunchArgument(
             "experimental_waypoint_occupancy_evidence",
-            default_value=EnvironmentVariable("SALUS_WAYPOINT_OCCUPANCY_BYPASS", default_value="false"),
+            default_value=EnvironmentVariable(
+                "SALUS_WAYPOINT_OCCUPANCY_BYPASS", default_value="true"),
             choices=["false", "true"],
         ),
         DeclareLaunchArgument("experimental_collision_hold", default_value="true"),
-        DeclareLaunchArgument("experimental_collision_restart", default_value="false"),
+        DeclareLaunchArgument(
+            "experimental_collision_restart",
+            default_value=EnvironmentVariable("SALUS_COLLISION_RESTART", default_value="true"),
+            choices=["false", "true"],
+        ),
         DeclareLaunchArgument(
             "steering_firmware_revision",
             default_value=EnvironmentVariable(

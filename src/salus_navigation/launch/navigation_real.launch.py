@@ -3,7 +3,7 @@
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from ament_index_python.packages import get_package_share_directory
@@ -47,12 +47,21 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("route_preference", default_value="true",
                               choices=["false", "true"]),
         DeclareLaunchArgument(
+            "direct_path_probe",
+            default_value=EnvironmentVariable("SALUS_DIRECT_PATH_PROBE", default_value="true"),
+            choices=["false", "true"],
+        ),
+        DeclareLaunchArgument(
             "experimental_waypoint_occupancy_evidence",
-            default_value="false",
+            default_value=EnvironmentVariable("SALUS_WAYPOINT_OCCUPANCY_BYPASS", default_value="true"),
             choices=["false", "true"],
         ),
         DeclareLaunchArgument("experimental_collision_hold", default_value="true"),
-        DeclareLaunchArgument("experimental_collision_restart", default_value="false"),
+        DeclareLaunchArgument(
+            "experimental_collision_restart",
+            default_value=EnvironmentVariable("SALUS_COLLISION_RESTART", default_value="true"),
+            choices=["false", "true"],
+        ),
         DeclareLaunchArgument("zones_runtime_dir", default_value="runtime/zones"),
         DeclareLaunchArgument("patrol_runtime_dir", default_value="runtime/patrol"),
         DeclareLaunchArgument(
@@ -82,6 +91,7 @@ def generate_launch_description() -> LaunchDescription:
             launch_arguments={
                 "use_keepout": use_keepout,
                 "experimental_collision_hold": collision_hold,
+                "direct_path_probe": LaunchConfiguration("direct_path_probe"),
                 "experimental_collision_restart": LaunchConfiguration("experimental_collision_restart"),
                 "route_preference": LaunchConfiguration("route_preference"),
                 "patrol_turn_profile": LaunchConfiguration("patrol_turn_profile"),
@@ -123,6 +133,10 @@ def generate_launch_description() -> LaunchDescription:
             output="screen",
             parameters=[{
                 "use_sim_time": False,
+                "optional_prefix_bt": ParameterValue(PythonExpression([
+                    repr(package_share + "/config/navigation_optional_prefix.xml"),
+                    " if '", LaunchConfiguration("direct_path_probe"), "' == 'true' else ''",
+                ]), value_type=str),
                 "cmd_vel_safe_topic": "/cmd_vel_safe",
                 "cmd_vel_final_topic": "/cmd_vel_final",
                 "safety_scan_topic": "/scan_clean",

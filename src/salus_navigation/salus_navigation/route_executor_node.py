@@ -272,9 +272,8 @@ class RouteExecutorNode(Node):
         self.create_subscription(NavTelemetry, "/nav_command_server/telemetry", self._on_telemetry, 10)
         self.create_subscription(PathHealth, "/path_health", self._on_path_health, 10)
         self.create_subscription(PathHealth, "/path_health/inputs", self._on_path_inputs, 1)
-        if self.get_parameter("use_sim_time").value:
-            self.create_service(CheckRouteGuides, "/route_executor/check_guides",
-                                self._check_remaining_guides)
+        self.create_service(CheckRouteGuides, "/route_executor/check_guides",
+                            self._check_remaining_guides)
         if self._waypoint_occupancy_enabled:
             self._bypass_hold = self.create_client(
                 Trigger, "/nav_command_server/hold_for_waypoint_bypass")

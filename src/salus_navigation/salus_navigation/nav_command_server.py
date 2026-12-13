@@ -238,8 +238,7 @@ class NavCommandServer(Node):
             obstacle_detection_required=bool(p("obstacle_detection_required")),
         )
         self._experimental_collision_hold = bool(p("experimental_collision_hold"))
-        self._polo_motion = bool(p("optional_prefix_bt") and p("use_sim_time")
-                                 and self._experimental_collision_hold)
+        self._polo_motion = bool(p("optional_prefix_bt") and self._experimental_collision_hold)
         self._motion_state = ""
         self._experimental_collision_restart = bool(p("experimental_collision_restart"))
         self._collision_event = None

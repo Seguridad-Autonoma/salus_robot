@@ -21,6 +21,8 @@ def generate_launch_description() -> LaunchDescription:
         param_rewrites={
             "global_costmap.global_costmap.ros__parameters.route_preference_layer.enabled":
                 LaunchConfiguration("route_preference"),
+            "global_costmap.global_costmap.ros__parameters.route_preference_layer.detour_continuity":
+                LaunchConfiguration("detour_continuity"),
         },
         convert_types=True,
     )
@@ -41,7 +43,12 @@ def generate_launch_description() -> LaunchDescription:
     actions = [
         DeclareLaunchArgument(
             "direct_path_probe",
-            default_value=EnvironmentVariable("SALUS_DIRECT_PATH_PROBE", default_value="false"),
+            default_value=EnvironmentVariable("SALUS_DIRECT_PATH_PROBE", default_value="true"),
+            choices=["false", "true"],
+        ),
+        DeclareLaunchArgument(
+            "detour_continuity",
+            default_value=EnvironmentVariable("SALUS_DETOUR_CONTINUITY", default_value="true"),
             choices=["false", "true"],
         ),
         DeclareLaunchArgument("maneuver_wait_s", default_value="15.0"),
@@ -51,7 +58,11 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("route_preference", default_value="false",
                               choices=["false", "true"]),
         DeclareLaunchArgument("experimental_collision_hold", default_value="true"),
-        DeclareLaunchArgument("experimental_collision_restart", default_value="false"),
+        DeclareLaunchArgument(
+            "experimental_collision_restart",
+            default_value=EnvironmentVariable("SALUS_COLLISION_RESTART", default_value="true"),
+            choices=["false", "true"],
+        ),
     ]
 
     def launch_nav2_nodes(context):

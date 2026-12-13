@@ -615,6 +615,8 @@ components:
     target: salus_navigation
     state: ported
     evidence:
+      - docs/migration-evidence/intent/polo-navigation-defaults.md
+      - docs/decisions/0019-polo-navigation-contract.md
       - src/salus_navigation/salus_navigation/nav_command_server.py
       - src/salus_navigation/launch/safety_arbitration_sim.launch.py
       - tools/smoke_safety_sim.py

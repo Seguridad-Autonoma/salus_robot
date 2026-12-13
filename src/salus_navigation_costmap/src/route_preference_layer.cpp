@@ -23,7 +23,10 @@ public:
     node->get_parameter(name_ + ".simulation_continuity", continuity_);
     bool simulated = false;
     node->get_parameter("use_sim_time", simulated);
-    continuity_ = continuity_ && simulated;
+    declareParameter("detour_continuity", rclcpp::ParameterValue(false));
+    bool field_continuity = false;
+    node->get_parameter(name_ + ".detour_continuity", field_continuity);
+    continuity_ = simulated ? continuity_ : field_continuity;
     subscription_ = node->create_subscription<nav_msgs::msg::Path>(
       "/route_executor/preference_path", 1,
       [this](nav_msgs::msg::Path::ConstSharedPtr message) {
