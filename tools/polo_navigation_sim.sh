@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Run inside an isolated simulation container with the ROS workspace sourced.
+set -euo pipefail
+args_file="${1:?Expected launch_args_private.txt from prepare_georeferenced_patrol_sim.py}"
+runtime="${2:?Expected writable simulation directory}"
+mkdir -p "$runtime"
+profile="$runtime/nav2_polo.yaml"
+python3 - "$(ros2 pkg prefix --share salus_navigation)/config/nav2_core_real.yaml" "$profile" <<'PY'
+from pathlib import Path
+import sys
+import yaml
+import os
+
+def use_sim_time(node):
+    if isinstance(node, dict):
+        if "use_sim_time" in node:
+            node["use_sim_time"] = True
+        for value in node.values():
+            use_sim_time(value)
+
+config = yaml.safe_load(Path(sys.argv[1]).read_text())
+use_sim_time(config)
+params = config["global_costmap"]["global_costmap"]["ros__parameters"]
+params["route_preference_layer"]["enabled"] = True
+params["route_preference_layer"]["simulation_continuity"] = os.environ.get("SALUS_SIM_CONTINUITY") == "true"
+Path(sys.argv[2]).write_text(yaml.safe_dump(config))
+PY
+args=()
+while IFS= read -r arg || [[ -n "$arg" ]]; do
+  case "$arg" in
+    runtime_dir:=*|'') continue ;;
+    *) args+=("$arg") ;;
+  esac
+done < "$args_file"
+export SALUS_DIRECT_PATH_PROBE=true
+exec ros2 launch salus_bringup sim_operational.launch.py "${args[@]}" \
+  headless:=true rviz:=false runtime_dir:="$runtime" nav2_params_file:="$profile" \
+  require_fresh_route_start_pose:=true patrol_turn_profile:=r3 \
+  orientation_source:=external_heading experimental_collision_hold:=true \
+  require_route_preference_ack:=true

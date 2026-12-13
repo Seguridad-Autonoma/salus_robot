@@ -375,3 +375,20 @@ con el waypoint solicitado y sigue dentro de los 2,5 m. La falta de
 asociación o de una pose vigente conserva el criterio habitual, la
 confirmación con odometría y el reintento validado. La protección de
 trayectorias y el despacho secuencial siguen formando parte del flujo.
+
+### Prueba de conexión larga en el perfil real
+
+`SALUS_DIRECT_PATH_PROBE` es un booleano activo por defecto en el perfil real. Al activarlo,
+Nav2 intenta primero una variante de Smac con conexión analítica de hasta 45 m
+y el mismo radio de giro del perfil activo. El verificador evalúa la candidata
+sin publicar cambios de estado ni cambiar la espera de maniobras. Si falla
+el cálculo o la evaluación se usa GridBased. La ruta seleccionada pasa
+después por la evaluación normal antes de entregarse al controlador.
+
+
+La capa de continuidad usa `route_preference_layer.detour_continuity` en el
+perfil real y `simulation_continuity` en Gazebo. Ambos parámetros son booleanos
+sin unidad y parten en false en el YAML base. El lanzamiento real activa el
+primero. `optional_prefix_bt` es la ruta del XML para guías prescindibles
+(cadena vacía fuera del perfil). Ver [parámetros y reversión](../../docs/runbooks/real-mvp.md)
+y [escenario de prueba](../../docs/SIMULACION_PATRULLA_POLO.md).

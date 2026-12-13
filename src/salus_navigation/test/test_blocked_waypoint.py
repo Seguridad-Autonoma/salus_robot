@@ -1,6 +1,12 @@
 from dataclasses import replace
+from threading import Lock
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+from diagnostic_msgs.msg import DiagnosticStatus
 
 from salus_navigation.blocked_waypoint import WaypointOccupancy
+from salus_navigation.route_executor_node import RouteExecutorNode
 from salus_navigation.route_model import RouteWaypoint
 from test_restart_clearance import grid
 
@@ -69,3 +75,56 @@ def test_bypass_wrap_preserves_checkpoint_iteration():
     assert bypass_checkpoint(
         replace(route, loop=False), chunk, (0, 1, 3), robot_xy=(1., 0.), horizon_m=20.,
     ) is None
+
+
+def test_costmap_callback_reports_confirmed_occupancy_once(monkeypatch):
+    point = RouteWaypoint(0., 0., 0., 36, map_x=0., map_y=0.)
+    key = ("mission", 1, 36)
+    node = SimpleNamespace(
+        _lock=Lock(),
+        _pending_waypoint_for_occupancy=lambda: (key, point),
+        _steady_now=Mock(side_effect=[10., 11., 11.1]),
+        get_clock=Mock(),
+        _reported_occupied_waypoint=None,
+        _waypoint_occupancy=WaypointOccupancy(),
+        _event=Mock(),
+    )
+    node.get_clock.return_value.now.side_effect = [
+        SimpleNamespace(nanoseconds=stamp) for stamp in (10_000_000_000, 11_000_000_000, 11_100_000_000)
+    ]
+    monkeypatch.setattr(
+        "salus_navigation.route_executor_node.costmap_view_from_message",
+        lambda message: message.view,
+    )
+    for stamp in (10., 11., 11.1):
+        message = SimpleNamespace(
+            header=SimpleNamespace(frame_id="map"),
+            view=grid((1.35, .1, 254), stamp=stamp),
+        )
+        RouteExecutorNode._on_waypoint_costmap(node, message)
+        if stamp == 10.:
+            node._event.assert_not_called()
+
+    assert node._waypoint_occupancy.confirmed(key, now=11.1)
+    node._event.assert_called_once_with(
+        DiagnosticStatus.WARN, "ROUTE_CHECKPOINT_OCCUPIED",
+        "lethal occupancy intersects the pending checkpoint footprint",
+        mission_id="mission", loop_iteration=1, input_index=36,
+        reason_code="WAYPOINT_OCCUPIED",
+    )
+
+
+def test_guide_precheck_uses_oriented_footprint_and_preserves_checkpoints():
+    from salus_navigation.blocked_waypoint import blocked_guide_count
+
+    key = RouteWaypoint(0., 0., 90., 40, map_x=0., map_y=0.)
+    guide = replace(key, key=False)
+    obstacle = grid((.1, 1.3, 254))
+    assert blocked_guide_count((guide, key), obstacle, now_s=10.2) == 1
+    assert blocked_guide_count((guide, guide, key), obstacle, now_s=10.2) == 2
+    for points in [(guide,), (key, guide, key), (replace(guide, yaw_deg=0.), key)]:
+        assert blocked_guide_count(points, obstacle, now_s=10.2) == 0
+    for stale_or_uncertain in [grid((0., 0., 253)), grid((0., 0., 194)),
+                               grid((.1, 1.3, 254), (0., 0., 255)),
+                               replace(obstacle, stamp_s=9.), replace(obstacle, stamp_s=11.)]:
+        assert blocked_guide_count((guide, key), stale_or_uncertain, now_s=10.2) == 0

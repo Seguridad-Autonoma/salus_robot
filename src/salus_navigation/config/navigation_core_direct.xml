@@ -1,0 +1,69 @@
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <GuardedRecovery number_of_retries="3" name="NavigateRecovery">
+      <GuardedPipeline>
+        <RateController hz="2.0">
+          <RecoveryNode number_of_retries="1" name="StablePathPlanning">
+            <Fallback name="KeepOrReplanPath">
+              <ReactiveSequence name="KeepHealthyPath">
+                <Inverter><GlobalUpdatedGoal/></Inverter>
+                <IsPathHealthValid goal="{goal}" path="{path}" context="0" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
+              </ReactiveSequence>
+              <ReactiveSequence name="StopAndWaitForPathData">
+                <IsPathHealthValid goal="{goal}" path="{path}" context="0" expected_state="2" data_only="true" service_name="/path_health/evaluate" server_timeout="500"/>
+                <Wait wait_duration="1"/>
+                <!-- Waiting must never release the previous blackboard path to FollowPath. -->
+                <AlwaysFailure/>
+              </ReactiveSequence>
+              <Sequence name="ComputeHealthyPath">
+                <TracePlanning goal="{goal}" path="{candidate_path}">
+                  <Fallback name="PreferVerifiedDirectCandidate">
+                    <Sequence name="ComputeAndProbeDirectCandidate">
+                      <TracePlannerAttempt planner_id="DirectCandidate">
+                        <ComputePathToPose goal="{goal}" path="{candidate_path}" planner_id="DirectCandidate"/>
+                      </TracePlannerAttempt>
+                      <IsPathHealthValid goal="{goal}" path="{candidate_path}" context="3" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
+                    </Sequence>
+                    <TracePlannerAttempt planner_id="GridBased">
+                      <ComputePathToPose goal="{goal}" path="{candidate_path}" planner_id="GridBased"/>
+                    </TracePlannerAttempt>
+                  </Fallback>
+                </TracePlanning>
+                <IsPathHealthValid goal="{goal}" path="{candidate_path}" context="1" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
+                <CopyPath input_path="{candidate_path}" output_path="{path}"/>
+              </Sequence>
+            </Fallback>
+            <Wait wait_duration="1"/>
+          </RecoveryNode>
+        </RateController>
+        <RecoveryNode number_of_retries="1" name="FollowPathRecovery">
+          <FollowPath path="{path}" controller_id="FollowPath" server_timeout="500"/>
+          <Wait wait_duration="1"/>
+        </RecoveryNode>
+      </GuardedPipeline>
+      <ReactiveFallback name="RecoveryFallback">
+        <GoalUpdated/>
+        <Sequence name="WaitAndReplan">
+          <Wait wait_duration="2"/>
+          <Sequence name="ComputeHealthyRecoveryPath">
+            <TracePlanning goal="{goal}" path="{candidate_path}">
+              <Fallback name="PreferVerifiedDirectCandidate">
+                <Sequence name="ComputeAndProbeDirectCandidate">
+                  <TracePlannerAttempt planner_id="DirectCandidate">
+                    <ComputePathToPose goal="{goal}" path="{candidate_path}" planner_id="DirectCandidate"/>
+                  </TracePlannerAttempt>
+                  <IsPathHealthValid goal="{goal}" path="{candidate_path}" context="3" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
+                </Sequence>
+                <TracePlannerAttempt planner_id="GridBased">
+                  <ComputePathToPose goal="{goal}" path="{candidate_path}" planner_id="GridBased"/>
+                </TracePlannerAttempt>
+              </Fallback>
+            </TracePlanning>
+            <IsPathHealthValid goal="{goal}" path="{candidate_path}" context="1" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
+            <CopyPath input_path="{candidate_path}" output_path="{path}"/>
+          </Sequence>
+        </Sequence>
+      </ReactiveFallback>
+    </GuardedRecovery>
+  </BehaviorTree>
+</root>

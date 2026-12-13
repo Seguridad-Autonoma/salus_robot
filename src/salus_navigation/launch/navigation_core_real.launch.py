@@ -2,10 +2,12 @@
 
 from pathlib import Path
 
+import yaml
+
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from nav2_common.launch import RewrittenYaml
@@ -19,6 +21,8 @@ def generate_launch_description() -> LaunchDescription:
         param_rewrites={
             "global_costmap.global_costmap.ros__parameters.route_preference_layer.enabled":
                 LaunchConfiguration("route_preference"),
+            "global_costmap.global_costmap.ros__parameters.route_preference_layer.detour_continuity":
+                LaunchConfiguration("detour_continuity"),
         },
         convert_types=True,
     )
@@ -37,6 +41,16 @@ def generate_launch_description() -> LaunchDescription:
     }]
     remappings = [("/tf", "tf"), ("/tf_static", "tf_static")]
     actions = [
+        DeclareLaunchArgument(
+            "direct_path_probe",
+            default_value=EnvironmentVariable("SALUS_DIRECT_PATH_PROBE", default_value="true"),
+            choices=["false", "true"],
+        ),
+        DeclareLaunchArgument(
+            "detour_continuity",
+            default_value=EnvironmentVariable("SALUS_DETOUR_CONTINUITY", default_value="true"),
+            choices=["false", "true"],
+        ),
         DeclareLaunchArgument("maneuver_wait_s", default_value="15.0"),
         DeclareLaunchArgument("use_keepout", default_value="true"),
         DeclareLaunchArgument("patrol_turn_profile", default_value="standard",
@@ -44,11 +58,30 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("route_preference", default_value="false",
                               choices=["false", "true"]),
         DeclareLaunchArgument("experimental_collision_hold", default_value="true"),
-        DeclareLaunchArgument("experimental_collision_restart", default_value="false"),
+        DeclareLaunchArgument(
+            "experimental_collision_restart",
+            default_value=EnvironmentVariable("SALUS_COLLISION_RESTART", default_value="true"),
+            choices=["false", "true"],
+        ),
     ]
 
     def launch_nav2_nodes(context):
         tight_turns = LaunchConfiguration("patrol_turn_profile").perform(context) == "r3"
+        direct_enabled = LaunchConfiguration("direct_path_probe").perform(context) == "true"
+        planner_overrides = {"GridBased.minimum_turning_radius": 3.0} if tight_turns else {}
+        navigator_overrides = {}
+        if direct_enabled:
+            settings = yaml.safe_load((config_dir / "nav2_core_real.yaml").read_text())
+            direct = settings["planner_server"]["ros__parameters"]["GridBased"].copy()
+            if tight_turns:
+                direct["minimum_turning_radius"] = 3.0
+            direct["analytic_expansion_max_length"] = 45.0
+            planner_overrides.update({f"DirectCandidate.{key}": value for key, value in direct.items()})
+            planner_overrides["planner_plugins"] = ["GridBased", "DirectCandidate"]
+            navigator_overrides = {
+                "default_nav_to_pose_bt_xml": str(config_dir / "navigation_core_direct.xml"),
+                "default_nav_through_poses_bt_xml": str(config_dir / "navigation_through_poses_direct.xml"),
+            }
         return [
             Node(
                 package=package, executable=executable, name=name, output="screen",
@@ -59,8 +92,9 @@ def generate_launch_description() -> LaunchDescription:
                     }]
                     if name == "controller_server" else []
                 ) + (
-                    [{"GridBased.minimum_turning_radius": 3.0}]
-                    if tight_turns and name == "planner_server" else []
+                    [planner_overrides] if name == "planner_server" and planner_overrides else []
+                ) + (
+                    [navigator_overrides] if name == "bt_navigator" and navigator_overrides else []
                 ),
                 remappings=remappings + (
                     [("goal_pose", "/nav2/internal_goal_pose")] if name == "bt_navigator" else []

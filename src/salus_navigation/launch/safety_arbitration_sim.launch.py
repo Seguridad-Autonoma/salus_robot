@@ -1,5 +1,6 @@
 """Activate local collision safety and arbitrate commands for simulation."""
 
+import os
 from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
@@ -38,6 +39,10 @@ def generate_launch_description() -> LaunchDescription:
             parameters=[{
                 "use_sim_time": ParameterValue(use_sim_time, value_type=bool),
                 "forward_cmd_vel_safe_without_goal": True,
+                "optional_prefix_bt": (
+                    str(config.parent / "navigation_optional_prefix.xml")
+                    if os.environ.get("SALUS_DIRECT_PATH_PROBE") == "true" else ""
+                ),
                 "experimental_collision_hold": ParameterValue(
                     LaunchConfiguration("experimental_collision_hold"), value_type=bool),
             }],

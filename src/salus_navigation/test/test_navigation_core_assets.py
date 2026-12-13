@@ -280,5 +280,17 @@ def test_route_dispatch_uses_prepared_position_without_calling_from_ll():
     assert response.ok and response.goal_event_id == 18
     assert calls == [
         ([(313.22, -129.72, 40.0)],
-         {"suppress_success_brake": True, "dispatch_deadline_steady_ns": 0}),
+         {"suppress_success_brake": True, "dispatch_deadline_steady_ns": 0, "optional_prefix": False}),
     ]
+
+
+def test_optional_prefix_preserves_direct_tree_guards_and_controller_recovery():
+    config = Path(__file__).resolve().parents[1] / "config"
+    normal = ElementTree.parse(config / "navigation_through_poses_direct.xml").getroot()
+    optional = ElementTree.parse(config / "navigation_optional_prefix.xml").getroot()
+    for name in ("NavigateThroughPosesRecovery", "StablePathThroughPosesPlanning"):
+        normal.find(f".//*[@name='{name}']").set("number_of_retries", "0")
+    sequence = optional.find(".//*[@name='ComputeHealthyPathThroughPoses']")
+    assert sequence[0].tag == "CheckRouteGuides" and sequence[1].tag == "TracePlanning"
+    sequence.remove(sequence[0])
+    assert ElementTree.tostring(optional) == ElementTree.tostring(normal)

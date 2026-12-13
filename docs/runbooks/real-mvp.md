@@ -139,18 +139,50 @@ de waypoints o el estado de patrulla.
 El perfil real habilita por defecto `salus_navigation_bt::ObservedRpp`
 y el enclavamiento del árbitro. Para desactivar esta función de forma
 explícita, iniciar `real_mvp.launch.py experimental_collision_hold:=false`.
-La reanudación automática y la omisión de waypoints ocupados permanecen
-desactivadas en el perfil real. Tras una predicción
-de colisión durante una meta activa, el árbitro mantiene cero
-velocidad y 100% de freno en modo autónomo. El operador puede asumir
-control manual. La reactivación autónoma después de un enclavamiento
-requiere reiniciar el runtime en una ventana controlada.
+Ante colisión prevista se mantiene el freno al 100 %. El perfil permite
+reanudar únicamente con plan nuevo admitido, evidencia vigente, arco de
+arranque libre en ambos mapas y autorización de al menos 1,2 m/s. Si el
+monitor limita a menos, esperar o solicitar intervención. Ninguna opción
+de planificación permite aumentar la orden del monitor.
+
+El servicio proporciona estas opciones booleanas (`true` predeterminado,
+`false` para desactivar). Revisar también los argumentos de los wrappers
+de campo, que pueden sobrescribir el entorno.
+
+| Variable | Efecto |
+|---|---|
+| `SALUS_DIRECT_PATH_PROBE` | Habilita DirectCandidate, el árbol de guías opcionales y la reducción preventiva durante el desvío con retención activa. |
+| `SALUS_ROUTE_PREFERENCE` | Habilita la capa global y la confirmación de referencia. |
+| `SALUS_DETOUR_CONTINUITY` | Con la capa activa, habilita la referencia lateral en meseta. |
+| `SALUS_COLLISION_RESTART` | Habilita la evaluación del rearranque tras una colisión prevista. |
+| `SALUS_WAYPOINT_OCCUPANCY_BYPASS` | Habilita la evidencia de ocupación y las comprobaciones de huella de las guías. |
+
+Comprobar en ejecución `DirectCandidate.minimum_turning_radius` (3 m en R3),
+`route_preference_layer.detour_continuity`, `optional_prefix_bt` del árbitro,
+`experimental_restart_evidence` del verificador y el servicio
+`/route_executor/check_guides`. Ver [ADR 0019](../decisions/0019-polo-navigation-contract.md)
+antes de actualizar o volver al workspace anterior. La simulación y el CI
+no validan el frenado físico.
 
 La primera verificación se hace con el rover inmovilizado, patrulla
 detenida y E-stop accesible. Verificar que Nav2 esté activo, que el
 controlador use ObservedRpp y que el árbitro lea el parámetro habilitado.
 La orden ROS, la confirmación del controlador de bajo nivel y el
 frenado físico son tres observaciones distintas.
+
+## Salto supervisado de un checkpoint ocupado
+
+`SALUS_WAYPOINT_OCCUPANCY_BYPASS` acepta `true` o `false` y por defecto
+es `true`. El cambio se aplica en un reinicio autorizado con Rover detenido,
+misión cerrada y E-stop accesible. Esta política de checkpoints ocupados
+es independiente del descarte de intermedios generados, que nunca se acreditan.
+
+Verificar que `/route_executor` lea `experimental_waypoint_occupancy_evidence=true`
+y que exista `/nav_command_server/hold_for_waypoint_bypass`. El salto requiere
+ocupación confirmada y un plan alternativo admitido mientras el Rover sigue
+retenido. El historial identifica una omisión completada con
+`ROUTE_CHECKPOINT_SKIPPED` y motivo `WAYPOINT_OCCUPIED`. Para revertir,
+configurar `false` y reiniciar el servicio con las mismas condiciones.
 
 ## Perfil de giro R3 para una prueba supervisada
 

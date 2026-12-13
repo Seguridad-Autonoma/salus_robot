@@ -1,0 +1,58 @@
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <GuardedRecovery number_of_retries="3" name="NavigateThroughPosesRecovery">
+      <GuardedPipeline name="NavigateThroughPosesWithStablePath">
+        <RateController hz="2.0">
+          <RecoveryNode number_of_retries="1" name="StablePathThroughPosesPlanning">
+            <ReactiveSequence name="TrackPassedGoalsWhileFollowing">
+              <RemovePassedGoals input_goals="{goals}" output_goals="{goals}" radius="2.5" global_frame="map" robot_base_frame="base_footprint"/>
+            <Fallback name="KeepOrReplanPathThroughPoses">
+              <ReactiveSequence name="KeepHealthyPathThroughPoses">
+                <Inverter><GlobalUpdatedGoal/></Inverter>
+                <IsPathHealthValid goals="{goals}" path="{path}" context="0" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
+              </ReactiveSequence>
+              <ReactiveSequence name="StopAndWaitForPathData">
+                <IsPathHealthValid goals="{goals}" path="{path}" context="0" expected_state="2" data_only="true" service_name="/path_health/evaluate" server_timeout="500"/>
+                <Wait wait_duration="1"/>
+                <AlwaysFailure/>
+              </ReactiveSequence>
+              <Sequence name="ComputeHealthyPathThroughPoses">
+                <TracePlanning goals="{goals}" path="{candidate_path}">
+                  <Fallback name="PreferVerifiedDirectCandidate">
+                    <Sequence name="ComputeAndProbeDirectCandidate">
+                      <TracePlannerAttempt planner_id="DirectCandidate">
+                        <ComputePathThroughPoses goals="{goals}" path="{candidate_path}" planner_id="DirectCandidate"/>
+                      </TracePlannerAttempt>
+                      <IsPathHealthValid goals="{goals}" path="{candidate_path}" context="3" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
+                    </Sequence>
+                    <TracePlannerAttempt planner_id="GridBased">
+                      <ComputePathThroughPoses goals="{goals}" path="{candidate_path}" planner_id="GridBased"/>
+                    </TracePlannerAttempt>
+                  </Fallback>
+                </TracePlanning>
+                <IsPathHealthValid goals="{goals}" path="{candidate_path}" context="1" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
+                <CopyPath input_path="{candidate_path}" output_path="{path}"/>
+              </Sequence>
+            </Fallback>
+            </ReactiveSequence>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap" server_timeout="5000"/>
+          </RecoveryNode>
+        </RateController>
+        <RecoveryNode number_of_retries="1" name="FollowPathThroughPoses">
+          <FollowPath path="{path}" controller_id="FollowPath" server_timeout="500"/>
+          <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap" server_timeout="5000"/>
+        </RecoveryNode>
+      </GuardedPipeline>
+      <ReactiveFallback name="RecoveryFallback">
+        <GoalUpdated/>
+        <RoundRobin name="RecoveryActions">
+          <Sequence name="ClearCostmaps">
+            <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap" server_timeout="5000"/>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap" server_timeout="5000"/>
+          </Sequence>
+          <Wait wait_duration="2"/>
+        </RoundRobin>
+      </ReactiveFallback>
+    </GuardedRecovery>
+  </BehaviorTree>
+</root>

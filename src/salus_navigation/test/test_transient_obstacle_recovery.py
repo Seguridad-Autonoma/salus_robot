@@ -210,8 +210,8 @@ def test_reply_after_deadline_cannot_win_race_with_timer(rover):
     rover._cancel_goal.call_async.assert_called_once()
 
 
-@pytest.mark.parametrize("accept_third", [True, False])
-def test_clearance_retry_omits_only_generated_point(rover, accept_third):
+@pytest.mark.parametrize("accept_last", [True, False])
+def test_clearance_retry_omits_only_generated_point(rover, accept_last):
     generated = RouteWaypoint(-31.42434, -64.10090, 174.97, 49, key=False,
                               map_x=13311.455902, map_y=6816.880783)
     checkpoint = RouteWaypoint(-31.42432, -64.10110, -167.11, 50,
@@ -222,7 +222,7 @@ def test_clearance_retry_omits_only_generated_point(rover, accept_third):
     rover._pose_sample_is_fresh = Mock(return_value=True)
     start_recovery(rover)
 
-    for attempt in range(1, 4):
+    for attempt in range(1, 5):
         tick(rover, 1.2 * attempt)
         request = rover._set_goal.call_async.call_args.args[0]
         assert list(request.lats) == [checkpoint.lat]
@@ -233,16 +233,63 @@ def test_clearance_retry_omits_only_generated_point(rover, accept_third):
         assert rover._mission.target_index == 1
         assert rover._mission.reached == 0
         accept_request(rover, 2 * attempt)
-        if accept_third and attempt == 3:
+        if accept_last and attempt == 4:
             rover._on_path_health(path_health(rover, "path_healthy", healthy=True))
-            tick(rover, 3.7)
+            tick(rover, 4.9)
         else:
             rover._on_path_health(path_health(rover, "candidate_invalid:clearance_degraded"))
             abort(rover, 2 * attempt + 1)
 
     tick(rover, 10.)
-    assert rover._set_goal.call_async.call_count == 3
+    assert rover._set_goal.call_async.call_count == 4
     assert rover._recovery.snapshot(10.).state.value == (
-        "CLEAR" if accept_third else "NEEDS_OPERATOR")
+        "CLEAR" if accept_last else "NEEDS_OPERATOR")
     assert any(call.kwargs.get("trim_reason") == "synthetic_prefix_clearance"
                for call in rover._event.call_args_list)
+
+
+def test_no_valid_path_replans_to_real_checkpoint_without_clearing_costmaps(rover):
+    checkpoint = rover._chunk.waypoints[0]
+    generated = RouteWaypoint(-31.41, -64.21, 0., 0, key=False, map_x=5., map_y=0.)
+    points = (generated, checkpoint)
+    rover._mission.prepared = PreparedRoute(points, False, 2, 35., 60., 5)
+    rover._chunk = RouteChunk(points, 0, 1, 0, (0,))
+    rover._pose_sample_is_fresh = Mock(return_value=True)
+    rover._on_telemetry(NavTelemetry(
+        nav_result_text="aborted", nav_result_event_id=1, failure_code="NO_VALID_PATH"))
+    tick(rover, 0.)
+    assert rover._recovery.attempt == 0
+    assert rover._recovery_clears is None
+    request = rover._set_goal.call_async.call_args.args[0]
+    assert list(request.lats) == [checkpoint.lat]
+    assert rover._mission.reached == 0
+    assert rover._mission.target_index == 1
+
+
+def test_optional_prefix_requires_real_destination_and_preserves_its_retries():
+    from dataclasses import replace
+    from salus_navigation.route_executor_node import chunk_goal_request
+    from salus_navigation.route_recovery import RecoveryAction, RecoveryObservation
+
+    key = RouteWaypoint(-31., -64., 0., 1, map_x=40., map_y=0.)
+    guide = replace(key, key=False, map_x=20.)
+    for points, optional in [
+        ((guide, guide, key), True), ((key, guide), False), ((guide,), False),
+    ]:
+        route = PreparedRoute(points, False, 2, 35., 60., 5)
+        chunk = RouteChunk(points, 0, len(points)-1, 0)
+        assert chunk_goal_request(chunk, route).optional_prefix == optional
+    failure = RecoveryObservation(now_s=0., nav_failure_code="NO_VALID_PATH",
+                                  optional_prefix=True)
+    for guard in [dict(collision_stop=True), dict(tf_fresh=False),
+                  dict(costmap_fresh=False), dict(optional_prefix=False)]:
+        policy = BlockedRecoveryPolicy()
+        assert policy.observe(replace(failure, **guard)).action != RecoveryAction.BEGIN_RETRY
+    policy = BlockedRecoveryPolicy()
+    assert policy.observe(failure).action == RecoveryAction.BEGIN_RETRY
+    assert policy.attempt == 0
+    for attempt in range(1, 4):
+        policy.finish_retry(now_s=10.*(attempt-1), accepted=False)
+        result = policy.observe(replace(failure, optional_prefix=False, now_s=10.*attempt))
+        assert result.action == RecoveryAction.BEGIN_RETRY
+        assert result.attempt == attempt

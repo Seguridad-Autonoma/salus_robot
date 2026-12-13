@@ -8,6 +8,8 @@ float64[] yaws_deg
 float64[] map_xs
 float64[] map_ys
 bool loop
+# Leading generated guides followed by a required checkpoint.
+bool optional_prefix
 bool suppress_success_brake
 # Host monotonic deadline for Nav2 dispatch, in ns. Zero is unrestricted.
 uint64 dispatch_deadline_steady_ns

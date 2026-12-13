@@ -160,6 +160,7 @@ global_costmap:
       plugins: [obstacle_layer, inflation_layer, vector_keepout_layer, route_preference_layer]
       route_preference_layer:
         plugin: salus_navigation_costmap::RoutePreferenceLayer
+        detour_continuity: false
         enabled: false
       obstacle_layer:
         plugin: nav2_costmap_2d::ObstacleLayer

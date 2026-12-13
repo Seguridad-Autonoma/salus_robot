@@ -104,6 +104,7 @@ class SyntheticNavigationInputs(Node):
         self.scan_enabled = True
         self.scan_age_s = 0.0
         self.command_enabled = False
+        self.command_speed = 1.0
         self.safe: list[Twist] = []
         self.final: list[CmdVelFinal] = []
         self.final_times: list[float] = []
@@ -225,7 +226,7 @@ class SyntheticNavigationInputs(Node):
                 ))
         if self.command_enabled:
             command = Twist()
-            command.linear.x = 1.0
+            command.linear.x = self.command_speed
             self.cmd_pub.publish(command)
         self.input_cycles += 1
 
@@ -562,6 +563,19 @@ def _run_navigation_real_runtime(log_path: Path, runtime_dir: Path) -> None:
             )
 
         fixture.command_enabled = True
+        fixture.safe.clear()
+        fixture.final.clear()
+        fixture.final_times.clear()
+        _spin_until(
+            fixture,
+            lambda: any(m.linear.x == 1.0 for m in fixture.safe) and any(
+                m.source == CmdVelFinal.SOURCE_SAFETY and m.brake_pct == 100
+                for m in fixture.final),
+            5.0,
+            "stationary rover held below breakaway speed",
+        )
+        assert not any(m.twist.linear.x > 0.0 for m in fixture.final)
+        fixture.command_speed = 1.2
         fixture.final.clear()
         fixture.final_times.clear()
         _spin_until(

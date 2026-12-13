@@ -1,5 +1,7 @@
 # salus_robot
 
+[Simular Patrulla Sencilla Polo con Gazebo y RViz](docs/SIMULACION_PATRULLA_POLO.md)
+
 Monorepo ROS 2 del robot terrestre autónomo SALUS.
 
 > **Estado:** migración incremental. El corte de control/batería funciona en

@@ -48,6 +48,7 @@ def test_real_yaml_differs_only_in_clock_observation_range_and_opt_in_preference
     assert global_params["plugins"].pop() == "route_preference_layer"
     assert global_params.pop("route_preference_layer") == {
         "plugin": "salus_navigation_costmap::RoutePreferenceLayer",
+        "detour_continuity": False,
         "enabled": False,
     }
     assert "route_preference_layer" not in real["local_costmap"]["local_costmap"]["ros__parameters"]["plugins"]

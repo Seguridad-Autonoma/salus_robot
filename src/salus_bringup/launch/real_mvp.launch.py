@@ -79,8 +79,18 @@ def generate_launch_description() -> LaunchDescription:
             default_value=EnvironmentVariable("SALUS_ROUTE_PREFERENCE", default_value="true"),
             choices=["false", "true"],
         ),
+        DeclareLaunchArgument(
+            "experimental_waypoint_occupancy_evidence",
+            default_value=EnvironmentVariable(
+                "SALUS_WAYPOINT_OCCUPANCY_BYPASS", default_value="true"),
+            choices=["false", "true"],
+        ),
         DeclareLaunchArgument("experimental_collision_hold", default_value="true"),
-        DeclareLaunchArgument("experimental_collision_restart", default_value="false"),
+        DeclareLaunchArgument(
+            "experimental_collision_restart",
+            default_value=EnvironmentVariable("SALUS_COLLISION_RESTART", default_value="true"),
+            choices=["false", "true"],
+        ),
         DeclareLaunchArgument(
             "steering_firmware_revision",
             default_value=EnvironmentVariable(
@@ -184,6 +194,8 @@ def generate_launch_description() -> LaunchDescription:
             "navigation_real.launch.py",
             {
                 "experimental_collision_hold": LaunchConfiguration("experimental_collision_hold"),
+                "experimental_waypoint_occupancy_evidence": LaunchConfiguration(
+                    "experimental_waypoint_occupancy_evidence"),
                 "experimental_collision_restart": LaunchConfiguration(
                     "experimental_collision_restart"
                 ),

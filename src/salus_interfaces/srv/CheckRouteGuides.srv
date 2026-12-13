@@ -1,0 +1,4 @@
+# Remaining Nav2 goals in map order. Only generated leading guides may be omitted.
+geometry_msgs/PoseStamped[] goals
+---
+uint32 skip_count

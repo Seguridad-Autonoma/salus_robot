@@ -1,5 +1,6 @@
 // Copyright 2026 SALUS maintainers
 
+#include <cinttypes>
 #include <memory>
 #include <string>
 
@@ -12,9 +13,89 @@
 #include "salus_interfaces/msg/path_health.hpp"
 #include "salus_interfaces/msg/planner_trace.hpp"
 #include "salus_interfaces/srv/evaluate_path_health.hpp"
+#include "salus_interfaces/srv/check_route_guides.hpp"
 
 namespace salus_navigation_bt
 {
+// Keep diagnostics separate from the conditions that admit a path.
+void logDecision(
+  const BT::NodeConfiguration & config, const char * event,
+  const std::string & planner, const std::string & reason)
+{
+  const auto node = config.blackboard->get<rclcpp::Node::SharedPtr>("node");
+  RCLCPP_INFO(
+    node->get_logger(), "SALUS_PLAN request=%" PRId64 " planner=%s event=%s reason=%s",
+    config.blackboard->get<int64_t>("salus_plan_request"),
+    planner.c_str(), event, reason.c_str());
+}
+
+class TracePlannerAttempt : public BT::DecoratorNode
+{
+public:
+  TracePlannerAttempt(const std::string & name, const BT::NodeConfiguration & config)
+  : BT::DecoratorNode(name, config) {}
+
+  static BT::PortsList providedPorts()
+  {
+    return {BT::InputPort<std::string>("planner_id")};
+  }
+
+  BT::NodeStatus tick() override
+  {
+    const auto planner = getInput<std::string>("planner_id").value();
+    if (child_node_->status() == BT::NodeStatus::IDLE) {
+      config().blackboard->set("salus_selected_planner", planner);
+      logDecision(config(), "started", planner, "requested");
+    }
+    const auto status = child_node_->executeTick();
+    if (status == BT::NodeStatus::FAILURE) {
+      logDecision(config(), "failed", planner, "compute_path_failed");
+    }
+    if (status != BT::NodeStatus::RUNNING) {
+      resetChild();
+    }
+    return status;
+  }
+};
+
+// Query the mission owner on each new planning request, after passed goals
+// have been removed. Never infer checkpoint roles from distance or yaw.
+class CheckRouteGuides
+  : public nav2_behavior_tree::BtServiceNode<salus_interfaces::srv::CheckRouteGuides>
+{
+public:
+  using Goals = std::vector<geometry_msgs::msg::PoseStamped>;
+  CheckRouteGuides(const std::string & name, const BT::NodeConfiguration & config)
+  : BtServiceNode(name, config, "/route_executor/check_guides") {}
+
+  static BT::PortsList providedPorts()
+  {
+    return providedBasicPorts({BT::BidirectionalPort<Goals>("goals")});
+  }
+
+  void on_tick() override
+  {
+    request_->goals.clear();
+    should_send_request_ = static_cast<bool>(getInput("goals", request_->goals));
+  }
+
+  BT::NodeStatus on_completion(
+    std::shared_ptr<salus_interfaces::srv::CheckRouteGuides::Response> response) override
+  {
+    Goals current;
+    if (!getInput("goals", current) || current != request_->goals ||
+      response->skip_count >= current.size())
+    {
+      return BT::NodeStatus::FAILURE;
+    }
+    if (response->skip_count > 0) {
+      current.erase(current.begin(), current.begin() + response->skip_count);
+      setOutput("goals", current);
+    }
+    return BT::NodeStatus::SUCCESS;
+  }
+};
+
 class PathHealthCondition
   : public nav2_behavior_tree::BtServiceNode<salus_interfaces::srv::EvaluatePathHealth>
 {
@@ -38,6 +119,9 @@ public:
   BT::NodeStatus tick() override
   {
     const auto status = BtServiceNode::tick();
+    if (status == BT::NodeStatus::FAILURE && !response_received_) {
+      traceVerdict(false, "missing_path_or_service_response");
+    }
     if (status == BT::NodeStatus::FAILURE && !response_received_) {
       config().blackboard->set("salus_stop_path", true);
     }
@@ -72,6 +156,7 @@ public:
   {
     response_received_ = true;
     const auto reason = response->health.reason;
+    traceVerdict(response->health.state == expected_state_, reason);
     if (reason.rfind("maneuver:", 0) == 0) {
       config().blackboard->set("salus_maneuver_wait", true);
       config().blackboard->set(
@@ -98,6 +183,20 @@ public:
   }
 
 private:
+  void traceVerdict(bool ok, const std::string & reason)
+  {
+    unsigned int context = 0;
+    getInput("context", context);
+    std::string planner;
+    if (!context || !config().blackboard->get("salus_selected_planner", planner)) {
+      return;
+    }
+    const bool probe = context == salus_interfaces::srv::EvaluatePathHealth::Request::PROBE;
+    const char * event = probe ? (ok ? "probe_ok" : "probe_rejected") :
+      (ok ? "accepted" : "rejected");
+    logDecision(config(), event, planner, reason);
+  }
+
   bool response_received_{false};
   uint8_t expected_state_{salus_interfaces::msg::PathHealth::KEEP_PATH};
 };
@@ -131,7 +230,9 @@ public:
           trace_.goals.push_back(goal);
         }
       }
-      trace_.request_stamp = node_->now();
+      const auto now = node_->now();
+      trace_.request_stamp = now;
+      config().blackboard->set("salus_plan_request", now.nanoseconds());
       publish(Trace::REQUESTED, false);
       running_ = true;
     }
@@ -207,5 +308,7 @@ BT_REGISTER_NODES(factory)
   factory.registerNodeType<salus_navigation_bt::GuardedRecovery>("GuardedRecovery");
   factory.registerNodeType<salus_navigation_bt::GuardedPipeline>("GuardedPipeline");
   factory.registerNodeType<salus_navigation_bt::TracePlanning>("TracePlanning");
+  factory.registerNodeType<salus_navigation_bt::CheckRouteGuides>("CheckRouteGuides");
+  factory.registerNodeType<salus_navigation_bt::TracePlannerAttempt>("TracePlannerAttempt");
   factory.registerNodeType<salus_navigation_bt::CopyPath>("CopyPath");
 }

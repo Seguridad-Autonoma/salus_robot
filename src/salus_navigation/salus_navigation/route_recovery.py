@@ -74,6 +74,7 @@ class RecoveryObservation:
     costmap_fresh: bool = True
     data_reason: str = ""
     progress_m: float | None = None
+    optional_prefix: bool = False
 
 
 @dataclass(frozen=True)
@@ -185,6 +186,13 @@ class BlockedRecoveryPolicy:
         if not reason:
             self.state, self.reason, self._pending_since = RecoveryState.CLEAR, "", None
             return self._decision(now)
+        # A terminal planning failure on a disposable guide is not a
+        # failed attempt at the real checkpoint. Keep its full retry budget.
+        if (observation.optional_prefix and not observation.collision_stop
+                and reason in ("NO_VALID_PATH", "candidate_invalid:clearance_degraded")
+                and self.state == RecoveryState.CLEAR and self.attempt == 0):
+            self.state, self.reason = RecoveryState.RECOVERING, reason
+            return self._decision(now, RecoveryAction.BEGIN_RETRY)
         if self.state != RecoveryState.PENDING or self.reason != reason:
             self.state, self.reason = RecoveryState.PENDING, reason
             self._pending_since = now
@@ -202,7 +210,7 @@ class BlockedRecoveryPolicy:
     def defer_retry_for_data(self, *, now_s: float, reason: str) -> RecoveryDecision:
         if self.state != RecoveryState.RECOVERING:
             raise RuntimeError("cannot defer a retry that is not active")
-        self.attempt -= 1
+        self.attempt = max(0, self.attempt - 1)
         self._resume_state, self._resume_reason = RecoveryState.WAITING_RETRY, self.reason
         self.state, self.reason = RecoveryState.WAITING_DATA, reason
         self._retry_at = now_s

@@ -1,0 +1,232 @@
+# Patrulla Sencilla Polo en Gazebo y RViz
+
+Guía local del 13/12/2026. Desde una terminal del escritorio de SALUS, iniciá la ruta guardada de 51 puntos con un Rover virtual. La simulación corre aislada con Docker, red deshabilitada, ROS 2 Humble en dominio 118 y reloj simulado. La Jetson puede estar apagada.
+
+## Qué corregimos y cómo detectar una regresión
+
+| Problema observado | Corrección | Qué revisar en una corrida nueva |
+|---|---|---|
+| La primera simulación enviaba solo los 51 puntos originales. El tramo 32 → 33, de unos 125 m, excedía el horizonte de 120 m. | `tools/polo/mission.py` arma la solicitud con el mismo constructor que Cockpit. El ejecutor interpola cada 35 m. | En `r3.log`, `spacing=35.0 span=120.0 max=5`. En `paths.log`, `mission map 76`. Comprobar que después de los auxiliares se acredita el 33. |
+| Nav2 veía 0° al inicio y propuso una vuelta en U. | Se toma el rumbo externo del simulador y la orientación tangente de la ruta. | Al arrancar, rumbo de unos −118,6°. Investigar la pose si aparece `PLANNER_U_TURN`. |
+| El radio del YAML base es 4 m. | El perfil R3 aplica 3 m a ambos planificadores durante el lanzamiento. | Consultar los parámetros en ejecución. Se conservan 64 divisiones. |
+| En rectas aparecían oscilaciones. | Smac prueba primero una conexión larga y recurre a GridBased si falla o se rechaza. | En `decisions.log`, identificar el plan aceptado por solicitud. Una conexión larga puede incluir curvas. |
+| Al rodear el segundo obstáculo podía volver a apuntar hacia él. | La preferencia de continuidad favorece mantener el lado de paso. La penalización añadida tiene un tope de 96 y la referencia sigue una meseta junto a la caja. | Mirar la trayectoria de ida y vuelta en RViz. La capa conserva los costes mayores del mapa. |
+| De regreso, un auxiliar bloqueado antes del 40 disparaba ocho rondas de planificación. | Se comprueba la huella antes del despacho. Si el bloqueo aparece después, queda una ronda de planificación del auxiliar y la recuperación hacia el real. | Buscar `GUIDE_PRECHECK`, el objetivo enviado a Nav2 y la llegada al 40. |
+
+**Por qué agregar intermedios y después permitir saltearlos.** Los 25 puntos auxiliares mantienen los objetivos dentro del alcance del planificador. En el tramo largo se generan a 35, 70 y 105 m. Si la ventana termina antes del 33, se conserva el último auxiliar alcanzable y el 33 sigue pendiente para el siguiente envío. El filtro de ocupación solo retira auxiliares iniciales bloqueados cuando ya hay un punto real dentro de la misma ventana. Así se evita volver a pedir un objetivo fuera del horizonte. El total a acreditar sigue siendo 51.
+
+## Iniciar una prueba
+
+Primero revisá si ya hay una sesión. Si figura como activa, pasá directamente a **Ver el progreso**. Si figura como detenida, usá el apartado de cierre antes de arrancar otra.
+
+```bash
+docker ps -a --filter name=salus-polo-sim
+```
+
+Usá el escritorio gráfico local con Docker, la imagen `salus-robot:humble-dev` y acceso a X11. El código está en la rama local `agent/polo-direct-planning`. Para repetir la prueba con tres obstáculos, continuidad y vista cenital, ejecutá el bloque completo. Para una referencia en terreno libre quitá únicamente `--obstacles`. Elegí un solo modo por corrida.
+
+```bash
+cd $HOME/.codex/worktrees/polo-direct-planning/salus_robot
+./tools/polo/start.sh $HOME/Desktop/SALUS/salus_robot/artifacts/georeferenced-patrulla-sencilla-polo-default --obstacles
+```
+
+El comando imprime la carpeta privada de la corrida y el identificador de Docker. Primero compila, después abre RViz y espera a que Nav2 esté activo. El simulador arranca en el primer waypoint. La ruta se envía una vez por `SetRouteMissionLL` en modo circular con orientación tangente. El archivo de Polo tiene vacías las listas de la misión con HOME. Por eso el estado de patrulla puede decir `IDLE` mientras la ruta dice `ACTIVE`.
+
+El lanzador usa la solicitud de Cockpit con espaciado de 35 m, ventana de 120 m y máximo configurado de 5 puntos. Verificá en `r3.log` la línea `spacing=35.0 span=120.0 max=5`. La ruta actual de 51 puntos se expande a 76 poses. Entre los índices originales 32 y 33 se crean tres objetivos auxiliares a 35, 70 y 105 m. Estos no suman puntos de control. Un espaciado de cero desactiva esa expansión y puede provocar `ROUTE_GOAL_HORIZON_UNREACHABLE`.
+
+**La ruta se repite** hasta que detengas el contenedor. Para evaluar una vuelta, revisá el cambio de iteración junto con los puntos acreditados y los bloqueos registrados. La iteración por sí sola no acredita los 51 puntos.
+
+### Verificar el arranque con obstáculos
+
+`tools/polo/obstacles.sh` agrega tres cajas estáticas de 1,6 × 2 × 2 m al mundo de Gazebo. Sus posiciones solo se pasan a Gazebo. El Rover las descubre mediante el LiDAR y el costmap dinámico. El lanzador espera las tres confirmaciones y seis segundos adicionales antes de iniciar el cliente de la ruta. Si falla la creación, consultar `spawn.log` antes de volver a lanzar.
+
+```bash
+docker exec salus-polo-sim grep '^polo_' /trial/spawn.log
+docker exec salus-polo-sim head -n 5 /trial/r3.log
+docker exec salus-polo-sim grep -m1 'mission map' /trial/paths.log
+docker logs salus-polo-sim 2>&1 | grep -E 'GUIDE_PRECHECK|Begin navigating|Goal succeeded' | tail -20
+```
+
+Esperá `data: true` para `polo_a`, `polo_b` y `polo_c`. Eso confirma que existen. Para comprobar la detección, observá el escaneo y el costmap al aproximarse a cada caja. La prueba completa arranca en el origen del escenario. Una repetición parcial con dos poses pendientes antes del 40 sirve para medir ese bloqueo, pero no valida una vuelta.
+
+## Ver el progreso
+
+```bash
+docker exec salus-polo-sim tail -f /trial/r3.log
+```
+
+La línea con `accepted` indica si se aceptó la preparación. Después se muestran hora del contenedor, fase y estado de patrulla, estado de ruta, iteración, índice de checkpoint, cantidad acreditada, total y motivo de bloqueo. El índice arranca en cero. El monitor escribe solo cuando cambia algún valor. Ctrl+C cierra la consulta y deja la simulación andando.
+
+| En RViz | Qué representa |
+|---|---|
+| Naranja | Ruta expandida de Polo, 51 puntos originales |
+| Celeste | Último plan global publicado por Nav2. Puede incluir una candidata descartada |
+| Verde | Tramo del plan que está utilizando el controlador |
+| Blanco | Contorno del Rover |
+
+En **Views** elegí **Seguir al Rover** para centrarlo o **Mapa libre** para explorar. Con **Move Camera**, arrastrá con la rueda apretada para desplazar, girá la rueda para acercar y arrastrá con el botón izquierdo para rotar. La cuadrícula queda fija en el mapa. Si las líneas coinciden, acercá la vista o desactivá una capa en **Displays**.
+
+## Conexión larga y planificación convencional
+
+Para ver los totales de la corrida y los motivos de rechazo, ejecutá el primer comando. Para seguir las decisiones en vivo, usá el segundo.
+
+```bash
+docker exec salus-polo-sim python3 /ros2_ws/tools/polo/decisions.py /trial/decisions.log
+docker exec salus-polo-sim tail -f /trial/decisions.log
+```
+
+Cada `request` agrupa los intentos de una planificación. Puede abarcar varios puntos. `DirectCandidate` intenta la configuración de 45 m. `probe_ok` indica que pasó la evaluación previa. `probe_rejected` incluye el motivo que llevó a probar `GridBased`. Un fallo de cálculo aparece como `failed`. Contá solo `accepted` para saber qué plan superó la validación final. `rejected` identifica un rechazo final. Una cancelación puede dejar un intento abierto.
+
+El contador mide qué configuración de Smac pasó el verificador. Smac puede combinar búsqueda y curvas de conexión dentro del mismo plan. Para saber cuántos metros cubrió cada método interno haría falta instrumentar Smac. Para analizar obstáculos consultá el motivo de rechazo junto con el costmap de ese instante.
+
+## Diagnóstico rápido
+
+- **Parece quieto.** Consultá `docker exec salus-polo-sim tail -12 /trial/paths.log`. Si cambian las coordenadas `xy`, el vehículo avanza. En tramos largos puede tardar en acreditar otro punto.
+- **Falta una línea.** En ese mismo registro buscá `mission map 76`, `plan map` y `controller base_footprint`. El plan global se actualiza al planificar. El puente de visualización conserva la última publicación de cada ruta para RViz.
+- **Se cerró RViz.** Con la simulación activa, volvé a abrir solo la ventana con el comando siguiente.
+
+```bash
+docker exec -d salus-polo-sim bash -c 'source /opt/ros/humble/setup.bash; rviz2 -d /ros2_ws/tools/polo/top.rviz --ros-args -r __node:=polo_viewer -p use_sim_time:=true'
+```
+
+- **PLANNER_U_TURN al salir.** Compará el rumbo inicial de Nav2 con el del escenario. Para esta ruta, antes de moverse, se espera aproximadamente −118,6°. En la primera prueba Nav2 veía 0°. Revisá `orientation_source:=external_heading` si vuelve a ocurrir.
+- **No inicia.** Mirá `docker logs --tail 60 salus-polo-sim` y los archivos `build.txt`, `viewer.log` y `r3.log` en la carpeta que imprimió el arranque. Si Docker ya terminó, los archivos siguen en el host hasta que se limpie /tmp.
+
+## Comprobar la configuración
+
+```bash
+docker exec salus-polo-sim bash -c 'source /opt/ros/humble/setup.bash; source /trial/install/setup.bash; python3 /ros2_ws/tools/polo/verify.py'
+docker exec salus-polo-sim bash -c 'source /opt/ros/humble/setup.bash; timeout 5 ros2 run tf2_ros tf2_echo map base_footprint'
+```
+
+El primer comando muestra los parámetros activos. El segundo imprime la pose durante cinco segundos.
+
+- Ambos planificadores usan radio R3 de 3 m y 64 divisiones. DirectCandidate permite conexiones de hasta 45 m. Si falla el cálculo o la evaluación previa, se intenta GridBased. La candidata elegida pasa por la validación habitual.
+- Controlador ObservedRpp con WaypointGoalChecker y velocidad deseada de 1,6 m/s. Costmap global de 0,25 m, obstáculos hasta 15 m y preferencia de ruta activa.
+- Ejecución `adaptive_dense`, confirmación de preferencia, vista previa de entrada, verificación de pose reciente y evidencia de ocupación activas.
+- El escenario es un terreno libre georreferenciado. El rumbo externo proviene de Gazebo. Este recorrido sirve para evaluar navegación y continuidad de la ruta. Las cajas del modo opcional permiten probar evasión en Gazebo. Quedan fuera de esta prueba el ruido GNSS de campo, las latencias reales y los actuadores físicos.
+
+## Cerrar y volver a empezar
+
+```bash
+docker stop salus-polo-sim
+docker rm salus-polo-sim
+```
+
+Para empezar de cero repetí el bloque de inicio. Conservá los registros que quieras comparar fuera de /tmp. Los datos geográficos son privados.
+
+## Recuperar los archivos
+
+Si desapareció el directorio de trabajo, recuperalo desde la rama local con este comando, ejecutado solo si el directorio ya no existe y la rama está disponible.
+
+```bash
+git -C $HOME/Desktop/SALUS/salus_robot worktree add $HOME/.codex/worktrees/polo-direct-planning/salus_robot agent/polo-direct-planning
+```
+
+Si faltan los archivos del escenario, regenerá el perfil desde la copia privada original. Ejecutá esto desde el repositorio principal, con el archivo privado presente.
+
+```bash
+cd $HOME/Desktop/SALUS/salus_robot
+/usr/bin/python3 tools/prepare_georeferenced_patrol_sim.py \
+  --routes-file artifacts/PatrullaSencillaPolo.private.json \
+  --route-name PatrullaSencillaPolo \
+  --source-world src/salus_simulation/worlds/free.world \
+  --output-dir artifacts/georeferenced-patrulla-sencilla-polo-default
+```
+
+El lanzador y la vista están en `tools/polo/`. El perfil de navegación se genera con `tools/polo_navigation_sim.sh` a partir del YAML real, con reloj de simulación. Para trasladar el ensayo a otra computadora conservá también la rama Git y la copia privada de la ruta por separado.
+
+## Ensayo de continuidad en Gazebo
+
+El parámetro booleano `route_preference_layer.simulation_continuity` está desactivado por defecto y requiere reloj simulado. La opción `--obstacles` activa `SALUS_SIM_CONTINUITY=true` dentro del contenedor. El script `tools/polo_navigation_sim.sh` genera el YAML de la prueba. El lanzador coordina también la creación de las cajas.
+
+La capa toma la tangente de la ruta cercana al vehículo. Busca al menos tres celdas letales a entre 3 y 15 m por delante y hasta 2,5 m del eje de ruta. Si la referencia empieza delante del Rover, se prolonga su primer segmento hasta 15 m hacia atrás para poder orientar el desvío antes de llegar al primer punto. Conserva el lado del vehículo respecto al frente detectado.
+
+La referencia en meseta reemplaza el desplazamiento fijo de 3,2 m. El centro preferido para el Rover queda a 1,50 m del borde lateral estimado de las celdas del frente, o sobre el eje original si ya está más apartado por ese lado. La entrada y la salida varían progresivamente durante 8 m cada una. El tramo paralelo de referencia va desde 3 m antes del frente hasta 5 m después. La capa únicamente añade preferencia sobre el costmap existente. El verificador sigue evaluando cada plan. La memoria se libera al avanzar 10 m más allá del frente, perderlo durante 7 s, reiniciar la capa o cambiar sustancialmente de dirección.
+
+Es una heurística experimental para obstáculos aislados. Puede agrupar objetos próximos, incluir zonas prohibidas entre las celdas letales o elegir un lado con poco espacio. La trayectoria ejecutada puede apartarse de la referencia. Para evaluar un pasillo angosto hay que simular sus dos límites y medir la huella completa durante el giro.
+
+### Intermedios opcionales al inicio de un tramo
+
+En la simulación Polo con SALUS_DIRECT_PATH_PROBE=true, SetNavGoalLL.optional_prefix
+identifica un tramo que empieza con puntos generados y contiene un waypoint real.
+Recompilar salus_interfaces y sus consumidores juntos al cambiar el contrato.
+El árbol navigation_optional_prefix.xml prueba DirectCandidate y GridBased una
+vez. Ante NO_VALID_PATH o rechazo por margen, con pose y datos vigentes y sin
+parada por colisión, el ejecutor retira los puntos generados iniciales y conserva
+desde el primer waypoint real en adelante. No concede crédito por el salteo.
+El primer envío sin intermedios deja disponibles los tres reintentos.
+
+Prueba puntual en Gazebo del 13/12/2026 con los tres obstáculos y los dos
+objetivos pendientes del regreso al waypoint 40. Desde la primera solicitud
+hasta el envío sin intermedio transcurrieron 11,58 s. La velocidad simulada
+superó 0,1 m/s a los 11,76 s (antes 107,21 s). Nav2 confirmó éxito a los
+27,03 s. El costmap se reconstruyó con LiDAR. Es una medición de un tramo.
+
+### Comprobación antes de enviar la ruta a Nav2
+
+Con experimental_waypoint_occupancy_evidence activo, el ejecutor guarda el último
+costmap global recibido en map. Antes del despacho comprueba los intermedios
+iniciales consecutivos mientras quede un objetivo real dentro del tramo.
+Usa la huella orientada con margen de 0,35 m. Exige una celda letal (254)
+dentro de la huella ampliada, sin celdas desconocidas, pose vigente, sin parada
+por colisión y menos de un segundo desde la generación y recepción del mapa.
+Si faltan datos, conserva el plan normal y su recuperación. Nunca acredita
+un checkpoint mediante este filtro.
+
+Para medirlo, buscar GUIDE_PRECHECK y confirmar que el primer Begin navigating
+tiene solo el objetivo real en el caso del retorno al 40. Restar el campo
+started (reloj del host) al primer registro de velocidad superior a 0,1 m/s
+en Gazebo. Este intervalo excluye el arranque del simulador y la conversión
+de la misión. Comparar también el resultado final de Nav2 y del ejecutor.
+
+
+### Resultados de referencia del retorno al 40
+
+| Versión en el mismo punto de Gazebo | Tiempo hasta superar 0,1 m/s |
+|---|---:|
+| Reintentos anidados, desde la primera solicitud | 107,21 s |
+| Una ronda sobre el auxiliar, desde la primera solicitud | 11,76 s |
+| Comprobación de huella, desde el inicio de esa comprobación | 0,42 s y 0,46 s |
+
+En las dos últimas repeticiones Nav2 recibió únicamente el 40, rechazó la primera candidata por margen y aceptó GridBased. La duración depende del mapa y de la carga de la computadora. Son mediciones puntuales del 13/12/2026. Para repetir la medición exacta, registrar previamente la velocidad de `/simulation/ground_truth` con la hora del host. El lanzador normal guarda las decisiones y trayectorias de visualización, pero no la serie de velocidades ni el historial completo de costmaps.
+
+### Cierre de la evaluación
+
+Guardá el commit (`git rev-parse --short HEAD`), el modo elegido, la salida de `verify.py`, los archivos de la corrida y `docker logs salus-polo-sim` antes de eliminar el contenedor. Para comparar vueltas comprobá los 51 puntos acreditados, el tramo 32 → 33, los tres obstáculos en ambos sentidos y cualquier bloqueo o intervención. Si necesitás reconstruir una detención, registrá también el costmap, la pose y los objetivos de ese instante. Conservá esos datos en almacenamiento privado.
+
+### Obstáculo descubierto con el Rover en marcha
+
+En el perfil Polo simulado, el árbol de objetivos auxiliares consulta
+`/route_executor/check_guides` antes de cada nuevo cálculo. El ejecutor compara
+las poses que quedan en Nav2 con el final de su ventana de misión. Si coinciden,
+aplica la misma comprobación de huella del despacho inicial. Buscar
+`GUIDE_REPLAN` para identificar el descarte durante el trayecto. La ruta original
+y los créditos de los waypoints reales se mantienen. Compilar salus_interfaces,
+salus_navigation_bt y salus_navigation juntos.
+
+Con un obstáculo observado sobre el camino, el perfil limita el avance a
+0,65 m/s mientras el vehículo se mueve y conserva la curvatura. El límite
+puede activarse más de una vez si cambia la observación. La salida del
+monitor conserva prioridad. Con velocidad medida de hasta 0,05 m/s se
+considera detenido. Una orden inferior a 1,2 m/s no sirve para arrancar.
+Tras una colisión prevista se mantiene el freno hasta que las comprobaciones
+de rearranque y el monitor permitan la maniobra. Buscar en los registros
+`POLO_MOTION`, `obstacle_slowdown` y `restart_below_minimum`.
+
+Para repetir el incidente, distinguir dos pruebas con el auxiliar anterior
+al 40 y el 40 como objetivo real. Empezar unos 28 m antes de la caja A para
+que el LiDAR la descubra después del primer plan. Medir la velocidad en
+`/simulation/ground_truth` desde la detección hasta dejar atrás la caja.
+En la segunda prueba restaurar la pose detenida y la retención de freno.
+Arrancar Gazebo desde esa pose sin restaurar el freno cambia el ensayo.
+Comparar `/cmd_vel_safe` y `/cmd_vel_final`. En la prueba del 13/12/2026,
+el monitor limitó la marcha a unos 0,55 m/s con la caja presente. El primer
+comando de 1,2 m/s llegó únicamente después de retirarla en un control
+separado. No contabilizar ese control como evasión desde parado.
+
+En dos aproximaciones al obstáculo A de regreso al 40, el rango lateral del
+punto de referencia del Rover en los 6 m centrados en la caja bajó de 0,65 y
+1,32 m a 0,19 y 0,17 m. Las dos pasadas terminaron sin parada durante el
+esquive. Se midió la trayectoria de Gazebo, sin paredes laterales. El rango
+lateral mide la forma de la maniobra y no equivale al espacio libre del chasis.

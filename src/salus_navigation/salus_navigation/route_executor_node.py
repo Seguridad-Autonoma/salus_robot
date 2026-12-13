@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import uuid
 from dataclasses import replace
 from math import atan2, cos, degrees, hypot, isfinite, radians, sin
@@ -19,9 +20,10 @@ from nav2_msgs.action import ComputePathThroughPoses
 from nav2_msgs.msg import Costmap
 from nav2_msgs.srv import ClearEntireCostmap
 
-from .blocked_waypoint import WaypointOccupancy, bypass_checkpoint, eligible_checkpoint
+from .blocked_waypoint import WaypointOccupancy, blocked_guide_count, bypass_checkpoint, eligible_checkpoint
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
+from salus_interfaces.srv import CheckRouteGuides
 from .path_health import costmap_view_from_message
 from nav_msgs.msg import Odometry, Path
 from rclpy.action import ActionClient
@@ -121,6 +123,9 @@ def chunk_goal_request(
     request.lat, request.lon, request.yaw_deg = (
         request.lats[0], request.lons[0], request.yaws_deg[0]
     )
+    request.optional_prefix = (
+        not chunk.waypoints[0].key and any(point.key for point in chunk.waypoints)
+    )
     request.loop = False
     after_chunk = next_start(prepared, chunk)
     request.suppress_success_brake = (
@@ -143,6 +148,7 @@ class RouteExecutorNode(Node):
         self.declare_parameter("require_fresh_route_start_pose", False)
         self.declare_parameter("fromll_timeout_s", 2.0)
         self.declare_parameter("blocked_persistence_s", 1.5)
+        self._guide_map = None
         self._waypoint_occupancy = WaypointOccupancy()
         self._waypoint_bypass = None
         self._reported_occupied_waypoint = None
@@ -266,6 +272,8 @@ class RouteExecutorNode(Node):
         self.create_subscription(NavTelemetry, "/nav_command_server/telemetry", self._on_telemetry, 10)
         self.create_subscription(PathHealth, "/path_health", self._on_path_health, 10)
         self.create_subscription(PathHealth, "/path_health/inputs", self._on_path_inputs, 1)
+        self.create_service(CheckRouteGuides, "/route_executor/check_guides",
+                            self._check_remaining_guides)
         if self._waypoint_occupancy_enabled:
             self._bypass_hold = self.create_client(
                 Trigger, "/nav_command_server/hold_for_waypoint_bypass")
@@ -701,11 +709,11 @@ class RouteExecutorNode(Node):
         if message.header.frame_id != "map":
             return
         with self._lock:
+            self._guide_map = (costmap_view_from_message(message), self._steady_now())
             pending = self._pending_waypoint_for_occupancy()
             if pending is not None:
                 key, point = pending
-                now = self._steady_now()
-                grid = costmap_view_from_message(message)
+                grid, now = self._guide_map
                 source_age = self.get_clock().now().nanoseconds / 1e9 - grid.stamp_s
                 if not 0 <= source_age < 1.0:
                     self._waypoint_occupancy = WaypointOccupancy()
@@ -718,7 +726,7 @@ class RouteExecutorNode(Node):
                         DiagnosticStatus.WARN, "ROUTE_CHECKPOINT_OCCUPIED",
                         "lethal occupancy intersects the pending checkpoint footprint",
                         mission_id=key[0], loop_iteration=key[1], input_index=key[2],
-                        reason_code=reason,
+                        reason_code="WAYPOINT_OCCUPIED",
                     )
 
     def _on_path_health(self, message: PathHealth) -> None:
@@ -1111,6 +1119,12 @@ class RouteExecutorNode(Node):
                 path_reason=reason,
                 path_wait_remaining_s=0.0 if health is None else health.wait_remaining_s,
                 nav_failure_code=self._nav_failure_code,
+                optional_prefix=bool(
+                    self._chunk and self._chunk.waypoints
+                    and not self._chunk.waypoints[0].key
+                    and any(p.key for p in self._chunk.waypoints)
+                    and self._pose_sample_is_fresh()
+                ),
                 collision_stop=self._collision_stop,
                 tf_fresh=tf_fresh,
                 costmap_fresh=costmap_fresh,
@@ -1252,14 +1266,16 @@ class RouteExecutorNode(Node):
             }
             pending = pending_checkpoint_suffix(original, credited)
             credited_cut = len(original.waypoints) - len(pending.waypoints)
-            if (decision.reason == "candidate_invalid:clearance_degraded"
+            if (decision.reason in ("candidate_invalid:clearance_degraded", "NO_VALID_PATH")
                     and not self._collision_stop
                     and len(pending.waypoints) > 1
-                    and not pending.waypoints[0].key and pending.waypoints[1].key
+                    and not pending.waypoints[0].key and any(p.key for p in pending.waypoints)
                     and self._pose_sample_is_fresh()):
                 # A generated subgoal guides planning but carries no checkpoint
                 # credit. Keep the next real checkpoint and the rest of the goals.
-                pending = replace(pending, waypoints=pending.waypoints[1:])
+                first_key = next(i for i, p in enumerate(pending.waypoints) if p.key)
+                pending = replace(pending, waypoints=pending.waypoints[first_key:])
+                replan_only = True
             clearance_cut = len(original.waypoints) - len(pending.waypoints) > credited_cut
             if not replan_only:
                 if not all(client.service_is_ready() for client in self._clear_costmaps):
@@ -1291,7 +1307,8 @@ class RouteExecutorNode(Node):
                     retry_checkpoint_occurrences=json.dumps(
                         [[iteration, index] for _, index, iteration
                          in pending.checkpoint_occurrences]),
-                    trim_reason=("synthetic_prefix_clearance" if clearance_cut else
+                    trim_reason=("synthetic_prefix_no_path" if clearance_cut and decision.reason == "NO_VALID_PATH" else
+                                 "synthetic_prefix_clearance" if clearance_cut else
                                  "consecutive_credited_checkpoints" if credited_cut else
                                  "no_consecutive_credit"))
 
@@ -1411,9 +1428,64 @@ class RouteExecutorNode(Node):
             )
             return
         self._chunk = self._credit_occupied_chunk_entry(bounded)
+        self._trim_blocked_guides()
         self._target_offset = 0
         self._publish_paths()
         self._send_chunk()
+
+    def _check_remaining_guides(self, request, response):
+        # Nav2 prunes passed poses while driving. Match its complete remaining
+        # suffix, including the terminal, before using mission checkpoint roles.
+        with self._lock:
+            goals = request.goals
+            if (self._chunk is None or self._guide_map is None or self._collision_stop
+                    or len(goals) < 2 or not self._pose_sample_is_fresh()):
+                return response
+            points = self._chunk.waypoints[-len(goals):]
+            if len(points) != len(goals) or any(
+                    g.header.frame_id != "map" or not hypot(
+                        g.pose.position.x - p.map_x, g.pose.position.y - p.map_y) < .02
+                    for g, p in zip(goals, points)):
+                return response
+            grid, received = self._guide_map
+            if not 0 <= self._steady_now() - received < 1.:
+                return response
+            now = self.get_clock().now().nanoseconds / 1e9
+            response.skip_count = blocked_guide_count(points, grid, now_s=now)
+            if response.skip_count:
+                self.get_logger().info(
+                    f"GUIDE_REPLAN skipped={response.skip_count} "
+                    f"next={points[response.skip_count].input_index} age={now-grid.stamp_s:.3f}")
+            return response
+
+    def _trim_blocked_guides(self):
+        snapshot = getattr(self, "_guide_map", None)
+        chunk = self._chunk
+        if (snapshot is None or chunk.waypoints[0].key or self._collision_stop
+                or not self._pose_sample_is_fresh()):
+            return
+        grid, received = snapshot
+        if not 0 <= self._steady_now() - received < 1.:
+            return
+        started = time.time()
+        now = self.get_clock().now().nanoseconds / 1e9
+        cut = blocked_guide_count(chunk.waypoints, grid, now_s=now)
+        if not cut:
+            return
+        route = self._mission.prepared
+        start = chunk.start + cut
+        if route.loop:
+            start %= len(route.waypoints)
+        iteration = chunk.iteration + int(route.loop and start < chunk.start)
+        self._chunk = replace(chunk, waypoints=chunk.waypoints[cut:], start=start,
+                              iteration=iteration)
+        self._mission.target_index = start
+        self._mission.loop_iteration = iteration
+        self.get_logger().info(
+            f"GUIDE_PRECHECK started={started:.6f} skipped={cut} "
+            f"map_age={now-grid.stamp_s:.3f} next={self._chunk.waypoints[0].input_index}")
+        self._event(DiagnosticStatus.OK, "ROUTE_GUIDE_OCCUPIED",
+                    "lethal cell intersects generated guide before dispatch", count=cut)
 
     def _credit_occupied_chunk_entry(self, chunk):
         """Credit a soft entry already reached before handing poses to Smac."""
