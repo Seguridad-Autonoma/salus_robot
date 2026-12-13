@@ -85,3 +85,22 @@ def bypass_checkpoint(route, chunk, occurrence, *, robot_xy, horizon_m):
         next_iteration = iteration + absolute // total
         return RouteChunk((successor,), index, index, next_iteration, (next_iteration,))
     return None
+
+
+def blocked_guide_count(points, grid, *, now_s):
+    """Trim only a contiguous blocked prefix with a real goal in this window."""
+    if (not any(p.key for p in points) or grid is None
+            or not 0 < grid.stamp_s or not 0 <= now_s - grid.stamp_s < 1.
+            or not math.isfinite(grid.resolution) or grid.resolution <= 0
+            or not all(map(math.isfinite, (grid.origin_x, grid.origin_y)))
+            or len(grid.data) != grid.width * grid.height):
+        return 0
+    for index, point in enumerate(points):
+        if point.key or point.action_json or any(
+                v is None or not math.isfinite(v)
+                for v in (point.map_x, point.map_y, point.yaw_deg)):
+            return index
+        cells = footprint_cells(grid, point.map_x, point.map_y, math.radians(point.yaw_deg), .35)
+        if not cells or 255 in cells or 254 not in cells:
+            return index
+    return 0

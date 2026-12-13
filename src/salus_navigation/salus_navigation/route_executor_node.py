@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import uuid
 from dataclasses import replace
 from math import atan2, cos, degrees, hypot, isfinite, radians, sin
@@ -19,7 +20,7 @@ from nav2_msgs.action import ComputePathThroughPoses
 from nav2_msgs.msg import Costmap
 from nav2_msgs.srv import ClearEntireCostmap
 
-from .blocked_waypoint import WaypointOccupancy, bypass_checkpoint, eligible_checkpoint
+from .blocked_waypoint import WaypointOccupancy, blocked_guide_count, bypass_checkpoint, eligible_checkpoint
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
 from .path_health import costmap_view_from_message
@@ -146,6 +147,7 @@ class RouteExecutorNode(Node):
         self.declare_parameter("require_fresh_route_start_pose", False)
         self.declare_parameter("fromll_timeout_s", 2.0)
         self.declare_parameter("blocked_persistence_s", 1.5)
+        self._guide_map = None
         self._waypoint_occupancy = WaypointOccupancy()
         self._waypoint_bypass = None
         self._reported_occupied_waypoint = None
@@ -704,11 +706,11 @@ class RouteExecutorNode(Node):
         if message.header.frame_id != "map":
             return
         with self._lock:
+            self._guide_map = (costmap_view_from_message(message), self._steady_now())
             pending = self._pending_waypoint_for_occupancy()
             if pending is not None:
                 key, point = pending
-                now = self._steady_now()
-                grid = costmap_view_from_message(message)
+                grid, now = self._guide_map
                 source_age = self.get_clock().now().nanoseconds / 1e9 - grid.stamp_s
                 if not 0 <= source_age < 1.0:
                     self._waypoint_occupancy = WaypointOccupancy()
@@ -1423,9 +1425,39 @@ class RouteExecutorNode(Node):
             )
             return
         self._chunk = self._credit_occupied_chunk_entry(bounded)
+        self._trim_blocked_guides()
         self._target_offset = 0
         self._publish_paths()
         self._send_chunk()
+
+    def _trim_blocked_guides(self):
+        snapshot = getattr(self, "_guide_map", None)
+        chunk = self._chunk
+        if (snapshot is None or chunk.waypoints[0].key or self._collision_stop
+                or not self._pose_sample_is_fresh()):
+            return
+        grid, received = snapshot
+        if not 0 <= self._steady_now() - received < 1.:
+            return
+        started = time.time()
+        now = self.get_clock().now().nanoseconds / 1e9
+        cut = blocked_guide_count(chunk.waypoints, grid, now_s=now)
+        if not cut:
+            return
+        route = self._mission.prepared
+        start = chunk.start + cut
+        if route.loop:
+            start %= len(route.waypoints)
+        iteration = chunk.iteration + int(route.loop and start < chunk.start)
+        self._chunk = replace(chunk, waypoints=chunk.waypoints[cut:], start=start,
+                              iteration=iteration)
+        self._mission.target_index = start
+        self._mission.loop_iteration = iteration
+        self.get_logger().info(
+            f"GUIDE_PRECHECK started={started:.6f} skipped={cut} "
+            f"map_age={now-grid.stamp_s:.3f} next={self._chunk.waypoints[0].input_index}")
+        self._event(DiagnosticStatus.OK, "ROUTE_GUIDE_OCCUPIED",
+                    "lethal cell intersects generated guide before dispatch", count=cut)
 
     def _credit_occupied_chunk_entry(self, chunk):
         """Credit a soft entry already reached before handing poses to Smac."""

@@ -134,3 +134,20 @@ objetivos pendientes del regreso al waypoint 40. Desde la primera solicitud
 hasta el envío sin intermedio transcurrieron 11,58 s. La velocidad simulada
 superó 0,1 m/s a los 11,76 s (antes 107,21 s). Nav2 confirmó éxito a los
 27,03 s. El costmap se reconstruyó con LiDAR. Es una medición de un tramo.
+
+### Comprobación antes de enviar la ruta a Nav2
+
+Con experimental_waypoint_occupancy_evidence activo, el ejecutor guarda el último
+costmap global recibido en map. Antes del despacho comprueba los intermedios
+iniciales consecutivos mientras quede un objetivo real dentro del tramo.
+Usa la huella orientada con margen de 0,35 m. Exige una celda letal (254)
+dentro de la huella ampliada, sin celdas desconocidas, pose vigente, sin parada
+por colisión y menos de un segundo desde la generación y recepción del mapa.
+Si faltan datos, conserva el plan normal y su recuperación. Nunca acredita
+un checkpoint mediante este filtro.
+
+Para medirlo, buscar GUIDE_PRECHECK y confirmar que el primer Begin navigating
+tiene solo el objetivo real en el caso del retorno al 40. Restar el campo
+started (reloj del host) al primer registro de velocidad superior a 0,1 m/s
+en Gazebo. Este intervalo excluye el arranque del simulador y la conversión
+de la misión. Comparar también el resultado final de Nav2 y del ejecutor.
