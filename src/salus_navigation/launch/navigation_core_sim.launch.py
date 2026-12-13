@@ -2,10 +2,12 @@
 
 from pathlib import Path
 
+import yaml
+
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -30,6 +32,11 @@ def generate_launch_description() -> LaunchDescription:
         ("nav2_behaviors", "behavior_server", "behavior_server"),
     ]
     actions = [
+        DeclareLaunchArgument(
+            "direct_path_probe",
+            default_value=EnvironmentVariable("SALUS_DIRECT_PATH_PROBE", default_value="false"),
+            choices=["false", "true"],
+        ),
         DeclareLaunchArgument("maneuver_wait_s", default_value="15.0"),
         DeclareLaunchArgument("use_sim_time", default_value="true"),
         DeclareLaunchArgument("experimental_collision_hold", default_value="false"),
@@ -44,12 +51,27 @@ def generate_launch_description() -> LaunchDescription:
     def launch_nav2_nodes(context):
         tight_turns = LaunchConfiguration("patrol_turn_profile").perform(context) == "r3"
         observe_controller = experimental_collision_hold.perform(context).lower() == "true"
+        planner_overrides = {"GridBased.minimum_turning_radius": 3.0} if tight_turns else {}
+        navigator_overrides = {}
+        if LaunchConfiguration("direct_path_probe").perform(context) == "true":
+            settings = yaml.safe_load(Path(config.perform(context)).read_text())
+            direct = settings["planner_server"]["ros__parameters"]["GridBased"].copy()
+            if tight_turns:
+                direct["minimum_turning_radius"] = 3.0
+            direct["analytic_expansion_max_length"] = 45.0
+            planner_overrides.update({f"DirectCandidate.{key}": value for key, value in direct.items()})
+            planner_overrides["planner_plugins"] = ["GridBased", "DirectCandidate"]
+            navigator_overrides = {
+                "default_nav_to_pose_bt_xml": str(config_dir / "navigation_core_direct.xml"),
+                "default_nav_through_poses_bt_xml": str(config_dir / "navigation_through_poses_direct.xml"),
+            }
         return [
             Node(
                 package=package, executable=executable, name=name, output="screen",
                 parameters=params + (
-                    [{"GridBased.minimum_turning_radius": 3.0}]
-                    if name == "planner_server" and tight_turns else []
+                    [planner_overrides] if name == "planner_server" and planner_overrides else []
+                ) + (
+                    [navigator_overrides] if name == "bt_navigator" and navigator_overrides else []
                 ) + (
                     [{
                         "FollowPath.plugin": "salus_navigation_bt::ObservedRpp",
