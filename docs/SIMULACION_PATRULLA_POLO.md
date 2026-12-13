@@ -38,6 +38,19 @@ La primera línea indica si se aceptó la preparación. Después se muestran hor
 
 En **Views** elegí **Seguir al Rover** para centrarlo o **Mapa libre** para explorar. Con **Move Camera**, arrastrá con la rueda apretada para desplazar, girá la rueda para acercar y arrastrá con el botón izquierdo para rotar. La cuadrícula queda fija en el mapa. Si las líneas coinciden, acercá la vista o desactivá una capa en **Displays**.
 
+## Conexión larga y planificación convencional
+
+Para ver los totales de la corrida y los motivos de rechazo, ejecutá el primer comando. Para seguir las decisiones en vivo, usá el segundo.
+
+```bash
+docker exec salus-polo-sim python3 /ros2_ws/tools/polo/decisions.py /trial/decisions.log
+docker exec salus-polo-sim tail -f /trial/decisions.log
+```
+
+Cada `request` agrupa los intentos de una planificación. Puede abarcar varios puntos. `DirectCandidate` intenta la configuración de 45 m. `probe_ok` indica que pasó la evaluación previa. `probe_rejected` incluye el motivo que llevó a probar `GridBased`. Un fallo de cálculo aparece como `failed`. Contá solo `accepted` para saber qué plan superó la validación final. `rejected` identifica un rechazo final. Una cancelación puede dejar un intento abierto.
+
+El contador mide qué configuración de Smac pasó el verificador. Smac puede combinar búsqueda y curvas de conexión dentro del mismo plan. Para saber cuántos metros cubrió cada método interno haría falta instrumentar Smac. Para analizar obstáculos consultá el motivo de rechazo junto con el costmap de ese instante.
+
 ## Diagnóstico rápido
 
 - **Parece quieto.** Consultá `docker exec salus-polo-sim tail -12 /trial/paths.log`. Si cambian las coordenadas `xy`, el vehículo avanza. En tramos largos puede tardar en acreditar otro punto.

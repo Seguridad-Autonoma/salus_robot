@@ -19,10 +19,14 @@
                 <TracePlanning goal="{goal}" path="{candidate_path}">
                   <Fallback name="PreferVerifiedDirectCandidate">
                     <Sequence name="ComputeAndProbeDirectCandidate">
-                      <ComputePathToPose goal="{goal}" path="{candidate_path}" planner_id="DirectCandidate"/>
+                      <TracePlannerAttempt planner_id="DirectCandidate">
+                        <ComputePathToPose goal="{goal}" path="{candidate_path}" planner_id="DirectCandidate"/>
+                      </TracePlannerAttempt>
                       <IsPathHealthValid goal="{goal}" path="{candidate_path}" context="3" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
                     </Sequence>
-                    <ComputePathToPose goal="{goal}" path="{candidate_path}" planner_id="GridBased"/>
+                    <TracePlannerAttempt planner_id="GridBased">
+                      <ComputePathToPose goal="{goal}" path="{candidate_path}" planner_id="GridBased"/>
+                    </TracePlannerAttempt>
                   </Fallback>
                 </TracePlanning>
                 <IsPathHealthValid goal="{goal}" path="{candidate_path}" context="1" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
@@ -45,10 +49,14 @@
             <TracePlanning goal="{goal}" path="{candidate_path}">
               <Fallback name="PreferVerifiedDirectCandidate">
                 <Sequence name="ComputeAndProbeDirectCandidate">
-                  <ComputePathToPose goal="{goal}" path="{candidate_path}" planner_id="DirectCandidate"/>
+                  <TracePlannerAttempt planner_id="DirectCandidate">
+                    <ComputePathToPose goal="{goal}" path="{candidate_path}" planner_id="DirectCandidate"/>
+                  </TracePlannerAttempt>
                   <IsPathHealthValid goal="{goal}" path="{candidate_path}" context="3" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
                 </Sequence>
-                <ComputePathToPose goal="{goal}" path="{candidate_path}" planner_id="GridBased"/>
+                <TracePlannerAttempt planner_id="GridBased">
+                  <ComputePathToPose goal="{goal}" path="{candidate_path}" planner_id="GridBased"/>
+                </TracePlannerAttempt>
               </Fallback>
             </TracePlanning>
             <IsPathHealthValid goal="{goal}" path="{candidate_path}" context="1" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
