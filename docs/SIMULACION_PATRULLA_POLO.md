@@ -10,7 +10,7 @@ Guía local del 13/12/2026. Desde una terminal del escritorio de SALUS, iniciá 
 | Nav2 veía 0° al inicio y propuso una vuelta en U. | Se toma el rumbo externo del simulador y la orientación tangente de la ruta. | Al arrancar, rumbo de unos −118,6°. Investigar la pose si aparece `PLANNER_U_TURN`. |
 | El radio del YAML base es 4 m. | El perfil R3 aplica 3 m a ambos planificadores durante el lanzamiento. | Consultar los parámetros en ejecución. Se conservan 64 divisiones. |
 | En rectas aparecían oscilaciones. | Smac prueba primero una conexión larga y recurre a GridBased si falla o se rechaza. | En `decisions.log`, identificar el plan aceptado por solicitud. Una conexión larga puede incluir curvas. |
-| Al rodear el segundo obstáculo podía volver a apuntar hacia él. | La preferencia de continuidad favorece mantener el lado de paso. Se redujo de 180 a 96 la penalización local añadida por esa regla. | Mirar la trayectoria de ida y vuelta en RViz. La capa conserva los costes mayores del mapa. |
+| Al rodear el segundo obstáculo podía volver a apuntar hacia él. | La preferencia de continuidad favorece mantener el lado de paso. La penalización añadida tiene un tope de 96 y la referencia sigue una meseta junto a la caja. | Mirar la trayectoria de ida y vuelta en RViz. La capa conserva los costes mayores del mapa. |
 | De regreso, un auxiliar bloqueado antes del 40 disparaba ocho rondas de planificación. | Se comprueba la huella antes del despacho. Si el bloqueo aparece después, queda una ronda de planificación del auxiliar y la recuperación hacia el real. | Buscar `GUIDE_PRECHECK`, el objetivo enviado a Nav2 y la llegada al 40. |
 
 **Por qué agregar intermedios y después permitir saltearlos.** Los 25 puntos auxiliares mantienen los objetivos dentro del alcance del planificador. En el tramo largo se generan a 35, 70 y 105 m. Si la ventana termina antes del 33, se conserva el último auxiliar alcanzable y el 33 sigue pendiente para el siguiente envío. El filtro de ocupación solo retira auxiliares iniciales bloqueados cuando ya hay un punto real dentro de la misma ventana. Así se evita volver a pedir un objetivo fuera del horizonte. El total a acreditar sigue siendo 51.
@@ -140,9 +140,11 @@ El lanzador y la vista están en `tools/polo/`. El perfil de navegación se gene
 
 El parámetro booleano `route_preference_layer.simulation_continuity` está desactivado por defecto y requiere reloj simulado. La opción `--obstacles` activa `SALUS_SIM_CONTINUITY=true` dentro del contenedor. El script `tools/polo_navigation_sim.sh` genera el YAML de la prueba. El lanzador coordina también la creación de las cajas.
 
-La capa toma la tangente de la ruta cercana al vehículo. Busca al menos tres celdas letales a entre 3 y 15 m por delante y hasta 2,5 m del eje de ruta. Conserva el lado del vehículo respecto al frente detectado y favorece un desplazamiento de 3,2 m respecto a ese frente. Aumenta el costo cerca del obstáculo durante el paso. El verificador sigue evaluando cada plan. La memoria se libera al avanzar 10 m más allá del frente, perderlo durante 7 s, reiniciar la capa o cambiar sustancialmente de dirección.
+La capa toma la tangente de la ruta cercana al vehículo. Busca al menos tres celdas letales a entre 3 y 15 m por delante y hasta 2,5 m del eje de ruta. Si la referencia empieza delante del Rover, se prolonga su primer segmento hasta 15 m hacia atrás para poder orientar el desvío antes de llegar al primer punto. Conserva el lado del vehículo respecto al frente detectado.
 
-Es una heurística experimental para obstáculos aislados. Puede agrupar objetos próximos, incluir zonas prohibidas entre las celdas letales o elegir un lado con poco espacio. La cifra de 3,2 m describe una preferencia, no una distancia mínima garantizada.
+La referencia en meseta reemplaza el desplazamiento fijo de 3,2 m. El centro preferido para el Rover queda a 1,50 m del borde lateral estimado de las celdas del frente, o sobre el eje original si ya está más apartado por ese lado. La entrada y la salida varían progresivamente durante 8 m cada una. El tramo paralelo de referencia va desde 3 m antes del frente hasta 5 m después. La capa únicamente añade preferencia sobre el costmap existente. El verificador sigue evaluando cada plan. La memoria se libera al avanzar 10 m más allá del frente, perderlo durante 7 s, reiniciar la capa o cambiar sustancialmente de dirección.
+
+Es una heurística experimental para obstáculos aislados. Puede agrupar objetos próximos, incluir zonas prohibidas entre las celdas letales o elegir un lado con poco espacio. La trayectoria ejecutada puede apartarse de la referencia. Para evaluar un pasillo angosto hay que simular sus dos límites y medir la huella completa durante el giro.
 
 ### Intermedios opcionales al inicio de un tramo
 
@@ -222,3 +224,9 @@ Comparar `/cmd_vel_safe` y `/cmd_vel_final`. En la prueba del 13/12/2026,
 el monitor limitó la marcha a unos 0,55 m/s con la caja presente. El primer
 comando de 1,2 m/s llegó únicamente después de retirarla en un control
 separado. No contabilizar ese control como evasión desde parado.
+
+En dos aproximaciones al obstáculo A de regreso al 40, el rango lateral del
+punto de referencia del Rover en los 6 m centrados en la caja bajó de 0,65 y
+1,32 m a 0,19 y 0,17 m. Las dos pasadas terminaron sin parada durante el
+esquive. Se midió la trayectoria de Gazebo, sin paredes laterales. El rango
+lateral mide la forma de la maniobra y no equivale al espacio libre del chasis.

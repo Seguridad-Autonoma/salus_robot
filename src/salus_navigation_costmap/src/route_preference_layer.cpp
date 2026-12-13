@@ -139,21 +139,23 @@ private:
   struct Detour
   {
     double x, y, ux, uy, side, last_seen;
+    double route_offset{0.0}, passing_offset{0.0};
     double along(double px, double py) const {return (px - x) * ux + (py - y) * uy;}
     double lateral(double px, double py) const {return (py - y) * ux - (px - x) * uy;}
 
     unsigned char preference(double px, double py, unsigned char original) const
     {
       const double s = along(px, py);
-      if (s < -13 || s > 14) {return original;}
-      const double t = std::clamp((12.0 - std::abs(s - 1.5)) / 6.0, 0.0, 1.0);
+      if (s <= -11 || s >= 13) {return original;}
+      // Shift the reference itself, so the lowest-cost cells trace two
+      // smooth lane changes joined by a parallel segment along the obstacle.
+      const double t = std::clamp((12.0 - std::abs(s - 1.0)) / 8.0, 0.0, 1.0);
       const double blend = t * t * (3 - 2 * t);
-      const double offset = side * lateral(px, py);
-      const double delta = offset - 3.2;
-      const double preferred = std::min(96.0, 30 * delta * delta);
-      // Penalize cuts toward the detected leading face and its immediate wake.
-      if (s >= -3 && s <= 6 && std::abs(offset) < 2.35) {return 96;}
-      return static_cast<unsigned char>(std::round(original + blend * (preferred - original)));
+      const double target = route_offset + blend * (passing_offset - route_offset);
+      const double delta = side * lateral(px, py) - target;
+      const double preferred = std::min(96.0, 85 * delta * delta);
+      const double fade = std::min(1.0, 4 * t);
+      return static_cast<unsigned char>(std::round(original + fade * (preferred - original)));
     }
   };
 
@@ -177,7 +179,7 @@ private:
       Detour candidate{a.x, a.y, dx / length, dy / length, 0, now};
       const double s = candidate.along(robot_x_, robot_y_);
       const double distance = std::hypot(candidate.lateral(robot_x_, robot_y_),
-        s - std::clamp(s, 0.0, length));
+        s - std::clamp(s, k == 1 ? -15.0 : 0.0, length));
       if (distance < nearest) {nearest = distance; axis = candidate;}
     }
     if (nearest > 6) {detour_.reset(); return;}
@@ -216,6 +218,18 @@ private:
     const double x = sx / count, y = sy / count;
     const double bias = axis.lateral(robot_x_, robot_y_) - axis.lateral(x, y);
     detour_ = Detour{x, y, axis.ux, axis.uy, bias >= 0 ? 1.0 : -1.0, now};
+    detour_->route_offset = -detour_->side * axis.lateral(x, y);
+    double edge = 0;
+    for (const auto & hit : hits) {
+      if (detour_->along(hit.first, hit.second) <= 0.8) {
+        edge = std::max(edge, detour_->side * detour_->lateral(hit.first, hit.second));
+      }
+    }
+    // Soft preference only. Master inflation and collision checks still apply.
+    detour_->passing_offset = std::max(detour_->route_offset,
+      edge + 0.5 * grid.getResolution() + 1.50);
+    RCLCPP_INFO(node_.lock()->get_logger(), "Passing offset %.2f route %.2f",
+      detour_->passing_offset, detour_->route_offset);
     RCLCPP_INFO(node_.lock()->get_logger(), "Continuity detection %.2f %.2f side %.0f cells %d",
       x, y, detour_->side, count);
   }
