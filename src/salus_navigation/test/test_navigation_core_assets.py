@@ -290,4 +290,7 @@ def test_optional_prefix_preserves_direct_tree_guards_and_controller_recovery():
     optional = ElementTree.parse(config / "navigation_optional_prefix.xml").getroot()
     for name in ("NavigateThroughPosesRecovery", "StablePathThroughPosesPlanning"):
         normal.find(f".//*[@name='{name}']").set("number_of_retries", "0")
+    sequence = optional.find(".//*[@name='ComputeHealthyPathThroughPoses']")
+    assert sequence[0].tag == "CheckRouteGuides" and sequence[1].tag == "TracePlanning"
+    sequence.remove(sequence[0])
     assert ElementTree.tostring(optional) == ElementTree.tostring(normal)

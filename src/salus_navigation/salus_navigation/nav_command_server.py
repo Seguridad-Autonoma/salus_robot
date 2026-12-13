@@ -69,6 +69,31 @@ def projected_keepouts_contain(message: ProjectedKeepoutState | None, x_m: float
     return False
 
 
+OBSTACLE_REPLAN_REASONS = frozenset({
+    "far_obstacle_observed", "far_obstacle_persistent", "path_collision", "clearance_degraded",
+})
+
+
+def polo_motion_limit(command, *, speed, reason):
+    """Constrain only automatic commands already admitted by the arbiter."""
+    if command is None or command.source != CmdVelFinal.SOURCE_AUTO or command.brake_pct:
+        return command, ""
+    linear = command.twist.linear.x
+    if not linear:
+        return command, ""
+    if speed is None or not math.isfinite(speed):
+        return CommandArbiter.stop(CmdVelFinal.SOURCE_SAFETY, 100), "stale_odometry"
+    moving = abs(speed) > .05
+    pending = reason in OBSTACLE_REPLAN_REASONS
+    if not moving and (pending or abs(linear) < 1.2):
+        return CommandArbiter.stop(CmdVelFinal.SOURCE_SAFETY, 100), "waiting_for_safe_start"
+    if moving and pending and linear > .65:
+        command.twist.angular.z *= .65 / linear
+        command.twist.linear.x = .65
+        return command, "obstacle_slowdown"
+    return command, ""
+
+
 class CommandArbiter:
     """Pure command policy, isolated from ROS publishers and clocks."""
 
@@ -213,6 +238,9 @@ class NavCommandServer(Node):
             obstacle_detection_required=bool(p("obstacle_detection_required")),
         )
         self._experimental_collision_hold = bool(p("experimental_collision_hold"))
+        self._polo_motion = bool(p("optional_prefix_bt") and p("use_sim_time")
+                                 and self._experimental_collision_hold)
+        self._motion_state = ""
         self._experimental_collision_restart = bool(p("experimental_collision_restart"))
         self._collision_event = None
         self._waypoint_hold_id = ""
@@ -537,12 +565,31 @@ class NavCommandServer(Node):
         with self._lock:
             now_s = self._now_s()
             self._last_safe, self._last_safe_stamp_s = message, now_s
-            if self._experimental_collision_hold and self._try_restart_locked(message, now_s):
+            polo = getattr(self, "_polo_motion", False)
+            pending = polo and self._arbiter.path_health_reason in OBSTACLE_REPLAN_REASONS
+            if (self._experimental_collision_hold and not pending
+                    and self._try_restart_locked(message, now_s)):
                 self._event(DiagnosticStatus.OK, "COLLISION_HOLD_RELEASED",
                             "restart authorized at 1.2 m/s", waypoint_hold_id=self._waypoint_hold_id)
                 self._waypoint_hold_id = ""
                 return
             command, reason = self._arbiter.automatic_output(message, now_s)
+            if polo:
+                odom = self._restart_odometry
+                speed = None
+                if odom is not None and 0 <= (
+                        self.get_clock().now().nanoseconds
+                        - self._stamp_ns(odom.header.stamp)) <= 250_000_000:
+                    speed = odom.twist.twist.linear.x
+                command, state = polo_motion_limit(
+                    command, speed=speed, reason=self._arbiter.path_health_reason)
+                if self._arbiter.predicted_collision_latched and message.linear.x < 1.2:
+                    state = "restart_below_minimum"
+                if state != self._motion_state:
+                    self._motion_state = state
+                    self.get_logger().info(
+                        f"POLO_MOTION state={state or 'normal'} safe={message.linear.x:.3f} "
+                        f"reason={self._arbiter.path_health_reason}")
             self._failure_code, self._failure_component = (("SAFETY_SCAN_STALE", "perception") if reason == "scan_stale" else ("COLLISION_STOP", "collision_monitor") if reason == "collision_stop" else ("", ""))
             if command is not None:
                 self._publish(command)

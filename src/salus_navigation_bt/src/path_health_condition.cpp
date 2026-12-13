@@ -12,6 +12,7 @@
 #include "salus_interfaces/msg/path_health.hpp"
 #include "salus_interfaces/msg/planner_trace.hpp"
 #include "salus_interfaces/srv/evaluate_path_health.hpp"
+#include "salus_interfaces/srv/check_route_guides.hpp"
 
 namespace salus_navigation_bt
 {
@@ -52,6 +53,44 @@ public:
       resetChild();
     }
     return status;
+  }
+};
+
+// Query the mission owner on each new planning request, after passed goals
+// have been removed. Never infer checkpoint roles from distance or yaw.
+class CheckRouteGuides
+  : public nav2_behavior_tree::BtServiceNode<salus_interfaces::srv::CheckRouteGuides>
+{
+public:
+  using Goals = std::vector<geometry_msgs::msg::PoseStamped>;
+  CheckRouteGuides(const std::string & name, const BT::NodeConfiguration & config)
+  : BtServiceNode(name, config, "/route_executor/check_guides") {}
+
+  static BT::PortsList providedPorts()
+  {
+    return providedBasicPorts({BT::BidirectionalPort<Goals>("goals")});
+  }
+
+  void on_tick() override
+  {
+    request_->goals.clear();
+    should_send_request_ = static_cast<bool>(getInput("goals", request_->goals));
+  }
+
+  BT::NodeStatus on_completion(
+    std::shared_ptr<salus_interfaces::srv::CheckRouteGuides::Response> response) override
+  {
+    Goals current;
+    if (!getInput("goals", current) || current != request_->goals ||
+      response->skip_count >= current.size())
+    {
+      return BT::NodeStatus::FAILURE;
+    }
+    if (response->skip_count > 0) {
+      current.erase(current.begin(), current.begin() + response->skip_count);
+      setOutput("goals", current);
+    }
+    return BT::NodeStatus::SUCCESS;
   }
 };
 
@@ -267,6 +306,7 @@ BT_REGISTER_NODES(factory)
   factory.registerNodeType<salus_navigation_bt::GuardedRecovery>("GuardedRecovery");
   factory.registerNodeType<salus_navigation_bt::GuardedPipeline>("GuardedPipeline");
   factory.registerNodeType<salus_navigation_bt::TracePlanning>("TracePlanning");
+  factory.registerNodeType<salus_navigation_bt::CheckRouteGuides>("CheckRouteGuides");
   factory.registerNodeType<salus_navigation_bt::TracePlannerAttempt>("TracePlannerAttempt");
   factory.registerNodeType<salus_navigation_bt::CopyPath>("CopyPath");
 }

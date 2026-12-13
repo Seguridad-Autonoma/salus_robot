@@ -17,6 +17,7 @@
                 <AlwaysFailure/>
               </ReactiveSequence>
               <Sequence name="ComputeHealthyPathThroughPoses">
+                <CheckRouteGuides goals="{goals}" service_name="/route_executor/check_guides" server_timeout="500"/>
                 <TracePlanning goals="{goals}" path="{candidate_path}">
                   <Fallback name="PreferVerifiedDirectCandidate">
                     <Sequence name="ComputeAndProbeDirectCandidate">

@@ -23,6 +23,7 @@ from nav2_msgs.srv import ClearEntireCostmap
 from .blocked_waypoint import WaypointOccupancy, blocked_guide_count, bypass_checkpoint, eligible_checkpoint
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
+from salus_interfaces.srv import CheckRouteGuides
 from .path_health import costmap_view_from_message
 from nav_msgs.msg import Odometry, Path
 from rclpy.action import ActionClient
@@ -271,6 +272,9 @@ class RouteExecutorNode(Node):
         self.create_subscription(NavTelemetry, "/nav_command_server/telemetry", self._on_telemetry, 10)
         self.create_subscription(PathHealth, "/path_health", self._on_path_health, 10)
         self.create_subscription(PathHealth, "/path_health/inputs", self._on_path_inputs, 1)
+        if self.get_parameter("use_sim_time").value:
+            self.create_service(CheckRouteGuides, "/route_executor/check_guides",
+                                self._check_remaining_guides)
         if self._waypoint_occupancy_enabled:
             self._bypass_hold = self.create_client(
                 Trigger, "/nav_command_server/hold_for_waypoint_bypass")
@@ -1429,6 +1433,31 @@ class RouteExecutorNode(Node):
         self._target_offset = 0
         self._publish_paths()
         self._send_chunk()
+
+    def _check_remaining_guides(self, request, response):
+        # Nav2 prunes passed poses while driving. Match its complete remaining
+        # suffix, including the terminal, before using mission checkpoint roles.
+        with self._lock:
+            goals = request.goals
+            if (self._chunk is None or self._guide_map is None or self._collision_stop
+                    or len(goals) < 2 or not self._pose_sample_is_fresh()):
+                return response
+            points = self._chunk.waypoints[-len(goals):]
+            if len(points) != len(goals) or any(
+                    g.header.frame_id != "map" or not hypot(
+                        g.pose.position.x - p.map_x, g.pose.position.y - p.map_y) < .02
+                    for g, p in zip(goals, points)):
+                return response
+            grid, received = self._guide_map
+            if not 0 <= self._steady_now() - received < 1.:
+                return response
+            now = self.get_clock().now().nanoseconds / 1e9
+            response.skip_count = blocked_guide_count(points, grid, now_s=now)
+            if response.skip_count:
+                self.get_logger().info(
+                    f"GUIDE_REPLAN skipped={response.skip_count} "
+                    f"next={points[response.skip_count].input_index} age={now-grid.stamp_s:.3f}")
+            return response
 
     def _trim_blocked_guides(self):
         snapshot = getattr(self, "_guide_map", None)

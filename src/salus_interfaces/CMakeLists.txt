@@ -43,6 +43,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/CameraFeatures.srv"
   "srv/CancelNavGoal.srv"
   "srv/EvaluatePathHealth.srv"
+  "srv/CheckRouteGuides.srv"
   "srv/ValidateCollisionRestart.srv"
   "srv/GetNavState.srv"
   "srv/GetNavSnapshot.srv"

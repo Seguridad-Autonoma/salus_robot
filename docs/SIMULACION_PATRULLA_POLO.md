@@ -192,3 +192,33 @@ En las dos últimas repeticiones Nav2 recibió únicamente el 40, rechazó la pr
 ### Cierre de la evaluación
 
 Guardá el commit (`git rev-parse --short HEAD`), el modo elegido, la salida de `verify.py`, los archivos de la corrida y `docker logs salus-polo-sim` antes de eliminar el contenedor. Para comparar vueltas comprobá los 51 puntos acreditados, el tramo 32 → 33, los tres obstáculos en ambos sentidos y cualquier bloqueo o intervención. Si necesitás reconstruir una detención, registrá también el costmap, la pose y los objetivos de ese instante. Conservá esos datos en almacenamiento privado.
+
+### Obstáculo descubierto con el Rover en marcha
+
+En el perfil Polo simulado, el árbol de objetivos auxiliares consulta
+`/route_executor/check_guides` antes de cada nuevo cálculo. El ejecutor compara
+las poses que quedan en Nav2 con el final de su ventana de misión. Si coinciden,
+aplica la misma comprobación de huella del despacho inicial. Buscar
+`GUIDE_REPLAN` para identificar el descarte durante el trayecto. La ruta original
+y los créditos de los waypoints reales se mantienen. Compilar salus_interfaces,
+salus_navigation_bt y salus_navigation juntos.
+
+Con un obstáculo observado sobre el camino, el perfil limita el avance a
+0,65 m/s mientras el vehículo se mueve y conserva la curvatura. El límite
+puede activarse más de una vez si cambia la observación. La salida del
+monitor conserva prioridad. Con velocidad medida de hasta 0,05 m/s se
+considera detenido. Una orden inferior a 1,2 m/s no sirve para arrancar.
+Tras una colisión prevista se mantiene el freno hasta que las comprobaciones
+de rearranque y el monitor permitan la maniobra. Buscar en los registros
+`POLO_MOTION`, `obstacle_slowdown` y `restart_below_minimum`.
+
+Para repetir el incidente, distinguir dos pruebas con el auxiliar anterior
+al 40 y el 40 como objetivo real. Empezar unos 28 m antes de la caja A para
+que el LiDAR la descubra después del primer plan. Medir la velocidad en
+`/simulation/ground_truth` desde la detección hasta dejar atrás la caja.
+En la segunda prueba restaurar la pose detenida y la retención de freno.
+Arrancar Gazebo desde esa pose sin restaurar el freno cambia el ensayo.
+Comparar `/cmd_vel_safe` y `/cmd_vel_final`. En la prueba del 13/12/2026,
+el monitor limitó la marcha a unos 0,55 m/s con la caja presente. El primer
+comando de 1,2 m/s llegó únicamente después de retirarla en un control
+separado. No contabilizar ese control como evasión desde parado.
