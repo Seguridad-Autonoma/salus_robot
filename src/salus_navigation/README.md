@@ -71,6 +71,11 @@ autoridad de velocidad.
   campos `blocked_*`. El retry conserva el sufijo del chunk activo posterior a
   checkpoints acreditados consecutivamente, incluso al cruzar el cierre de
   un loop; la proximidad no acredita checkpoints originales.
+  Ante `candidate_invalid:clearance_degraded`, un reintento con pose fresca
+  puede omitir el primer subobjetivo generado si el siguiente es un checkpoint
+  original. Conserva ese checkpoint y todas las metas posteriores. Usa el
+  presupuesto habitual de tres intentos, conserva el costmap y exige un plan
+  validado antes de dar por recuperada la navegación.
   Si Nav2 aborta después de que `planner_server` informó que no pudo crear un
   plan para ese goal, `failure_code=NO_VALID_PATH` identifica ese diagnóstico
   y `blocked_reason_text` indica al operador que revise el camino. Un aborto

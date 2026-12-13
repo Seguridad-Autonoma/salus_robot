@@ -208,3 +208,41 @@ def test_reply_after_deadline_cannot_win_race_with_timer(rover):
     assert decision.reason == "NAV_GOAL_REQUEST_TIMEOUT"
     assert rover._goal_result_event_floor < 2
     rover._cancel_goal.call_async.assert_called_once()
+
+
+@pytest.mark.parametrize("accept_third", [True, False])
+def test_clearance_retry_omits_only_generated_point(rover, accept_third):
+    generated = RouteWaypoint(-31.42434, -64.10090, 174.97, 49, key=False,
+                              map_x=13311.455902, map_y=6816.880783)
+    checkpoint = RouteWaypoint(-31.42432, -64.10110, -167.11, 50,
+                               map_x=13292.213285, map_y=6818.574920)
+    points = (generated, checkpoint)
+    rover._mission.prepared = PreparedRoute(points, True, 2, 35., 60., 5)
+    rover._chunk = RouteChunk(points, 0, 1, 0, (0,))
+    rover._pose_sample_is_fresh = Mock(return_value=True)
+    start_recovery(rover)
+
+    for attempt in range(1, 4):
+        tick(rover, 1.2 * attempt)
+        request = rover._set_goal.call_async.call_args.args[0]
+        assert list(request.lats) == [checkpoint.lat]
+        assert list(request.lons) == [checkpoint.lon]
+        assert request.dispatch_deadline_steady_ns > 0
+        assert rover._chunk.checkpoint_occurrences == ((0, 50, 0),)
+        assert rover._mission.prepared.waypoints == points
+        assert rover._mission.target_index == 1
+        assert rover._mission.reached == 0
+        accept_request(rover, 2 * attempt)
+        if accept_third and attempt == 3:
+            rover._on_path_health(path_health(rover, "path_healthy", healthy=True))
+            tick(rover, 3.7)
+        else:
+            rover._on_path_health(path_health(rover, "candidate_invalid:clearance_degraded"))
+            abort(rover, 2 * attempt + 1)
+
+    tick(rover, 10.)
+    assert rover._set_goal.call_async.call_count == 3
+    assert rover._recovery.snapshot(10.).state.value == (
+        "CLEAR" if accept_third else "NEEDS_OPERATOR")
+    assert any(call.kwargs.get("trim_reason") == "synthetic_prefix_clearance"
+               for call in rover._event.call_args_list)
