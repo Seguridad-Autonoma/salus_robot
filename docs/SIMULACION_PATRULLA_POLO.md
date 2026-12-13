@@ -19,6 +19,8 @@ cd /home/leosole/.codex/worktrees/polo-direct-planning/salus_robot
 
 El comando imprime la carpeta privada de la corrida y el identificador de Docker. Primero compila, después abre RViz y espera a que Nav2 esté activo. El simulador arranca en el primer waypoint. La ruta se envía una vez por `SetRouteMissionLL` en modo circular con orientación tangente. El archivo de Polo tiene vacías las listas de la misión con HOME. Por eso el estado de patrulla puede decir `IDLE` mientras la ruta dice `ACTIVE`.
 
+El lanzador usa la solicitud de Cockpit con espaciado de 35 m, ventana de 120 m y máximo configurado de 5 puntos. Verificá en `r3.log` la línea `spacing=35.0 span=120.0 max=5`. La ruta actual de 51 puntos se expande a 76 poses. Entre los índices originales 32 y 33 se crean tres objetivos auxiliares a 35, 70 y 105 m. Estos no suman puntos de control. Un espaciado de cero desactiva esa expansión y puede provocar `ROUTE_GOAL_HORIZON_UNREACHABLE`.
+
 **La ruta se repite** hasta que detengas el contenedor. Para evaluar una vuelta, revisá el cambio de iteración junto con los puntos acreditados y los bloqueos registrados. La iteración por sí sola no acredita los 51 puntos.
 
 ## Ver el progreso
@@ -27,11 +29,11 @@ El comando imprime la carpeta privada de la corrida y el identificador de Docker
 docker exec salus-polo-sim tail -f /trial/r3.log
 ```
 
-La primera línea indica si se aceptó la preparación. Después se muestran hora del contenedor, fase y estado de patrulla, estado de ruta, iteración, índice de checkpoint, cantidad acreditada, total y motivo de bloqueo. El índice arranca en cero. El monitor escribe solo cuando cambia algún valor. Ctrl+C cierra la consulta y deja la simulación andando.
+La línea con `accepted` indica si se aceptó la preparación. Después se muestran hora del contenedor, fase y estado de patrulla, estado de ruta, iteración, índice de checkpoint, cantidad acreditada, total y motivo de bloqueo. El índice arranca en cero. El monitor escribe solo cuando cambia algún valor. Ctrl+C cierra la consulta y deja la simulación andando.
 
 | En RViz | Qué representa |
 |---|---|
-| Naranja | Ruta completa de Polo, 51 puntos |
+| Naranja | Ruta expandida de Polo, 51 puntos originales |
 | Celeste | Último plan global publicado por Nav2. Puede incluir una candidata descartada |
 | Verde | Tramo del plan que está utilizando el controlador |
 | Blanco | Contorno del Rover |
@@ -54,7 +56,7 @@ El contador mide qué configuración de Smac pasó el verificador. Smac puede co
 ## Diagnóstico rápido
 
 - **Parece quieto.** Consultá `docker exec salus-polo-sim tail -12 /trial/paths.log`. Si cambian las coordenadas `xy`, el vehículo avanza. En tramos largos puede tardar en acreditar otro punto.
-- **Falta una línea.** En ese mismo registro buscá `mission map 51`, `plan map` y `controller base_footprint`. El plan global se actualiza al planificar. El puente de visualización conserva la última publicación de cada ruta para RViz.
+- **Falta una línea.** En ese mismo registro buscá `mission map 76`, `plan map` y `controller base_footprint`. El plan global se actualiza al planificar. El puente de visualización conserva la última publicación de cada ruta para RViz.
 - **Se cerró RViz.** Con la simulación activa, volvé a abrir solo la ventana con el comando siguiente.
 
 ```bash

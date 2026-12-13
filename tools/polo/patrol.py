@@ -1,5 +1,6 @@
 import json, time
 import rclpy
+from mission import polo_request
 from lifecycle_msgs.srv import GetState
 from salus_interfaces.srv import (
     GetPatrolMissionState,
@@ -42,14 +43,8 @@ if call(route, GetRouteMissionState.Request()).active:
 with open("/polo/patrol_mission_private.json") as stream:
     doc = json.load(stream)["PatrullaSencillaPolo"]
 points = doc["waypoints"]
-req = SetRouteMissionLL.Request()
-req.lats = [float(p["x"]) for p in points]
-req.lons = [float(p["y"]) for p in points]
-req.yaws_deg = [float("nan") for p in points]
-req.auto_yaw_policy = "route_tangent"
-req.waypoint_action_jsons = [json.dumps(p.get("actions", [])) for p in points]
-req.waypoint_roles = ["normal"] * len(points)
-req.loop = True
+req = polo_request(points)
+print(f"spacing={req.leg_spacing_m} span={req.chunk_span_m} max={req.chunk_max_waypoints}", flush=True)
 result = call(start, req)
 print(
     f"accepted={result.ok} preparation={result.preparation_id} waypoints={result.input_waypoint_count} error={result.error}",
