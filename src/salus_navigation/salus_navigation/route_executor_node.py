@@ -1252,7 +1252,7 @@ class RouteExecutorNode(Node):
             }
             pending = pending_checkpoint_suffix(original, credited)
             credited_cut = len(original.waypoints) - len(pending.waypoints)
-            if (decision.reason == "candidate_invalid:clearance_degraded"
+            if (decision.reason in ("candidate_invalid:clearance_degraded", "NO_VALID_PATH")
                     and not self._collision_stop
                     and len(pending.waypoints) > 1
                     and not pending.waypoints[0].key and pending.waypoints[1].key
@@ -1260,6 +1260,7 @@ class RouteExecutorNode(Node):
                 # A generated subgoal guides planning but carries no checkpoint
                 # credit. Keep the next real checkpoint and the rest of the goals.
                 pending = replace(pending, waypoints=pending.waypoints[1:])
+                replan_only = True
             clearance_cut = len(original.waypoints) - len(pending.waypoints) > credited_cut
             if not replan_only:
                 if not all(client.service_is_ready() for client in self._clear_costmaps):
@@ -1291,7 +1292,8 @@ class RouteExecutorNode(Node):
                     retry_checkpoint_occurrences=json.dumps(
                         [[iteration, index] for _, index, iteration
                          in pending.checkpoint_occurrences]),
-                    trim_reason=("synthetic_prefix_clearance" if clearance_cut else
+                    trim_reason=("synthetic_prefix_no_path" if clearance_cut and decision.reason == "NO_VALID_PATH" else
+                                 "synthetic_prefix_clearance" if clearance_cut else
                                  "consecutive_credited_checkpoints" if credited_cut else
                                  "no_consecutive_credit"))
 

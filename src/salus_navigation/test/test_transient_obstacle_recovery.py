@@ -246,3 +246,21 @@ def test_clearance_retry_omits_only_generated_point(rover, accept_third):
         "CLEAR" if accept_third else "NEEDS_OPERATOR")
     assert any(call.kwargs.get("trim_reason") == "synthetic_prefix_clearance"
                for call in rover._event.call_args_list)
+
+
+def test_no_valid_path_replans_to_real_checkpoint_without_clearing_costmaps(rover):
+    checkpoint = rover._chunk.waypoints[0]
+    generated = RouteWaypoint(-31.41, -64.21, 0., 0, key=False, map_x=5., map_y=0.)
+    points = (generated, checkpoint)
+    rover._mission.prepared = PreparedRoute(points, False, 2, 35., 60., 5)
+    rover._chunk = RouteChunk(points, 0, 1, 0, (0,))
+    rover._pose_sample_is_fresh = Mock(return_value=True)
+    rover._on_telemetry(NavTelemetry(
+        nav_result_text="aborted", nav_result_event_id=1, failure_code="NO_VALID_PATH"))
+    for now in (0., 0.1, 1.2):
+        tick(rover, now)
+    assert rover._recovery_clears is None
+    request = rover._set_goal.call_async.call_args.args[0]
+    assert list(request.lats) == [checkpoint.lat]
+    assert rover._mission.reached == 0
+    assert rover._mission.target_index == 1

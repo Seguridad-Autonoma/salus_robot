@@ -152,7 +152,7 @@ private:
       const double delta = offset - 3.2;
       const double preferred = std::min(96.0, 30 * delta * delta);
       // Penalize cuts toward the detected leading face and its immediate wake.
-      if (s >= -3 && s <= 6 && std::abs(offset) < 2.35) {return 180;}
+      if (s >= -3 && s <= 6 && std::abs(offset) < 2.35) {return 96;}
       return static_cast<unsigned char>(std::round(original + blend * (preferred - original)));
     }
   };
