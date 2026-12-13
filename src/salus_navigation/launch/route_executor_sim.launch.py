@@ -27,6 +27,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "route_progress_pose_max_age_s", default_value="0.5"),
         DeclareLaunchArgument("require_route_preference_ack", default_value="false"),
+        DeclareLaunchArgument("require_fresh_route_start_pose", default_value="false"),
         DeclareLaunchArgument("preview_patrol_entry", default_value="false"),
         Node(
             package="salus_navigation",
@@ -36,6 +37,8 @@ def generate_launch_description():
             parameters=[{
                 "use_sim_time": ParameterValue(use_sim_time, value_type=bool),
                 "route_execution_mode": route_execution_mode,
+                "require_fresh_route_start_pose": ParameterValue(
+                    LaunchConfiguration("require_fresh_route_start_pose"), value_type=bool),
                 "require_route_preference_ack": ParameterValue(
                     LaunchConfiguration("require_route_preference_ack"), value_type=bool),
                 "preview_patrol_entry": ParameterValue(
