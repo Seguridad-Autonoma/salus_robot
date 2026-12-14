@@ -121,13 +121,16 @@ el checkpoint ocupado ni activar el bypass. El análisis detallado de relojes y
 el resultado de esa corrida quedan en
 [`verificación de parámetros Gazebo`](early-occupied-waypoint-bypass-gazebo-params-2026-12-14.md).
 
-En una repetición posterior desde la pose exacta de `0_confirma_0`, la ruta
-reducida ancló sin desplazar la pose, omitió WP22 sin acreditarlo y llegó a
-WP23 y WP24. El ACK siguió habilitado; el yaw despachado para WP23 fue igual al
-original. Esta prueba no cubre la otra pose de incidente, el circuito completo
-ni las diez repeticiones Gazebo de V0–V4. Véanse el registro de ejecución y los
-límites en
-[`reproducción desde pose exacta hasta WP24`](early-occupied-waypoint-bypass-gazebo-exact-pose-2026-12-14.md).
+Las dos poses de incidente tienen ahora corridas Gazebo del tramo local hasta
+WP24. En ambas, el anclaje conservó la pose, WP22 quedó omitido sin
+crédito, el ACK siguió habilitado y el yaw despachado a WP23 coincidió con el
+original. Una de las corridas necesitó extender el fixture para evitar un
+cierre de loop artificial antes de WP24. Esto no cubre una patrulla completa
+ni las diez repeticiones Gazebo por escenario de V0–V4. Los registros separados
+son:
+
+- [`reproducción desde pose exacta hasta WP24`](early-occupied-waypoint-bypass-gazebo-exact-pose-2026-12-14.md)
+- [`reproducción desde la segunda pose hasta WP24`](early-occupied-waypoint-bypass-gazebo-case1-2026-12-14.md)
 
 ## Límites y validación pendiente
 
@@ -138,14 +141,14 @@ límites en
   que evita escoger un segmento ambiguo.
 - La vuelta completa de simulación se hizo una vez. No sustituye las diez
   repeticiones por escenario ni prueba la ausencia de colisiones.
-- La pose `0_confirma_0` ya tiene una reproducción reducida válida hasta WP24;
-  `1_confirma_0` todavía requiere una reproducción equivalente. Una
-  inyección de obstáculo durante el bypass ya produjo un retorno LiDAR,
-  rechazo por `clearance_degraded`, aceptación GridBased y avance a WP23/WP24;
-  una repetición posterior también confirmó directamente celdas letales del
-  costmap (ocho celdas a 1,39 m de la ubicación dinámica). Esta evidencia no
-  sustituye las reproducciones de ambas poses de incidente. Las pequeñas
-  perturbaciones tienen una repetición válida con +0,10 m en X y +1° de yaw;
+- Ambas poses exactas tienen una reproducción reducida válida hasta WP24. Una
+  inyección de obstáculo durante el bypass produjo un retorno LiDAR, rechazo
+  por `clearance_degraded`, aceptación GridBased y avance a WP23/WP24; una
+  repetición posterior también confirmó ocho celdas letales del costmap a
+  1,39 m de la ubicación dinámica. Falta integrar este cambio dinámico con las
+  dos poses exactas y guardar el retorno LiDAR junto al evento de ocupación.
+  Las perturbaciones tienen una repetición válida con +0,10 m en X y +1° de
+  yaw;
   faltan otras direcciones/magnitudes para medir tolerancia.
 - Aún deben repetir V0–V4 dentro de Gazebo con diez repeticiones por caso y
   guardar métricas y trayectorias en artefactos nuevos, sin modificar los datos
