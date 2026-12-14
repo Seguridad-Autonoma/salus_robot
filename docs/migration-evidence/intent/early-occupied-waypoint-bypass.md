@@ -121,9 +121,11 @@ corridas revisadas no ocurrió ese timeout.
   cambio de perfil no alteró las anclas de la ruta.
 - La vuelta completa de simulación se hizo una vez. No sustituye las diez
   repeticiones por escenario ni prueba la ausencia de colisiones.
-- Las dos poses de incidentes aún requieren reproducciones separadas. Tampoco
-  se ha probado un obstáculo nuevo durante el rodeo ni pequeñas perturbaciones
-  de pose/yaw.
+- Las dos poses de incidentes aún requieren reproducciones separadas. Una
+  inyección de obstáculo durante el bypass ya produjo un retorno LiDAR,
+  rechazo por `clearance_degraded`, aceptación GridBased y avance a WP23/WP24;
+  falta repetirla y registrar directamente las celdas ocupadas. Las pequeñas
+  perturbaciones de pose/yaw aún no tienen una repetición válida.
 - Aún deben repetir V0–V4 dentro de Gazebo con diez repeticiones por caso y
   guardar métricas y trayectorias en artefactos nuevos, sin modificar los datos
   originales. La vista offline de huella/margen V1/V2 ya está generada; sus

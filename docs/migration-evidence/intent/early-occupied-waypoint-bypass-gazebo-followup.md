@@ -128,13 +128,40 @@ de este intento inconcluso queda en
 posición dinámica desde un índice incorrecto de `mission_path`; se excluye de
 la evidencia funcional.
 
+### Repetición dinámica auditada
+
+El 14/12 se repitió el circuito desde la rama actual, sin RViz, con los
+obstáculos habituales, una caja en WP22 y un bloque dinámico de 2 × 2 m
+insertado 5 m por delante del sucesor desde la pose recibida en el momento de
+`WAYPOINT_BYPASS_PREVIEW_STARTED`. Ambos parámetros del ejecutor devolvieron
+`True`: `early_occupied_bypass` y
+`experimental_waypoint_occupancy_evidence`.
+
+La secuencia ROS fue: bypass iniciado en 102,558 s; el sucesor WP23 se despachó
+en 103,164 s con yaw −3,130088° (igual al yaw original de WP23); Gazebo confirmó
+la creación del bloque y `/scan` registró un retorno a 3,88 m, frente a 4,00 m
+esperados, 0,078 s después. En 104,229 s la candidata directa se rechazó como
+`candidate_invalid:clearance_degraded` y GridBased se aceptó como
+`path_healthy`. El hold se liberó en 104,445 s y WP22 se omitió sin crédito en
+104,448 s. El siguiente ciclo acreditó WP23 y WP24 normalmente; el ejecutor
+continuó a WP25. No hubo `ROUTE_PREFERENCE_ACK_TIMEOUT` ni pausa por colisión.
+
+El rechazo de clearance y la admisión GridBased muestran que la trayectoria
+pasó por la validación dinámica con el costmap; el retorno LiDAR confirma que
+la caja estaba visible para el sensor. El monitor de esta corrida no dejó una
+muestra aislada del valor de la celda ocupada, así que se conserva esa
+limitación de instrumentación. Los registros completos y el cliente relanzado
+tras estar listo `/bt_navigator/get_state` quedan en
+`/tmp/salus-polo-dynamic-verified.b357b39/`. La primera ejecución del cliente
+arrancó antes del servicio y terminó por timeout; no se usó como resultado.
+
 ## Pendiente
 
 - Reproducir las dos poses registradas por separado y caracterizar la salida
   con los datos de cada incidente.
-- Repetir la inyección dinámica resolviendo el ACK de la capa de preferencia y
-  confirmar la detección del obstáculo en costmap/LiDAR junto con la
-  revalidación/retención del bypass.
+- Repetir la captura dinámica con registro directo de las celdas del costmap en
+  torno al bloque; esta corrida sí registró LiDAR, rechazo por clearance y la
+  admisión GridBased, sin aislar la muestra de celda.
 - Repetir perturbaciones pequeñas de posición y yaw con el ACK resuelto; una
   corrida con +0,10 m en X y +1° de yaw también quedó pausada por el ACK antes
   de despachar el bypass, así que no mide la tolerancia de la maniobra. Sus
