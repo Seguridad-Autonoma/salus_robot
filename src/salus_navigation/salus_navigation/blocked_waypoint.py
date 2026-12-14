@@ -14,6 +14,7 @@ class WaypointOccupancy:
     """Require consecutive lethal observations for the same checkpoint occurrence."""
 
     def __init__(self):
+        self._clear = False
         self._key = None
         self._first_stamp = None
         self._last_stamp = None
@@ -25,6 +26,7 @@ class WaypointOccupancy:
             self._first_stamp = None
             self._last_stamp = None
             self._received_at = None
+        self._clear = False
         if not math.isfinite(grid.stamp_s) or grid.stamp_s <= 0:
             self._first_stamp = None
             return
@@ -42,10 +44,16 @@ class WaypointOccupancy:
             self._first_stamp = None
             return
         cells = footprint_cells(grid, point.map_x, point.map_y, math.radians(point.yaw_deg), .35)
+        self._clear = bool(cells) and max(cells) < 253
         if cells is None or 255 in cells or 254 not in cells:
             self._first_stamp = None
         elif self._first_stamp is None:
             self._first_stamp = grid.stamp_s
+
+    def cleared(self, key, *, now):
+        """Only a recent, known free footprint can undo a pending bypass."""
+        return (self._clear and self._key == key
+                and 0 <= now - self._received_at < 1.0)
 
     def confirmed(self, key, *, now):
         return (self._key == key and self._first_stamp is not None

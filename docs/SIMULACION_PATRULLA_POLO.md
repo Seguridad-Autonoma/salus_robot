@@ -191,6 +191,39 @@ de la misión. Comparar también el resultado final de Nav2 y del ejecutor.
 
 En las dos últimas repeticiones Nav2 recibió únicamente el 40, rechazó la primera candidata por margen y aceptó GridBased. La duración depende del mapa y de la carga de la computadora. Son mediciones puntuales del 13/12/2026. Para repetir la medición exacta, registrar previamente la velocidad de `/simulation/ground_truth` con la hora del host. El lanzador normal guarda las decisiones y trayectorias de visualización, pero no la serie de velocidades ni el historial completo de costmaps.
 
+### Salteo anticipado de checkpoints reales ocupados
+
+El ejecutor puede confirmar un checkpoint real normal ocupado usando el costmap
+global y comenzar el bypass antes del fallo de Nav2. La función requiere
+observaciones letales distintas durante al menos 1 s, un mapa reciente sin
+celdas desconocidas en la huella ampliada, localización vigente y un sucesor
+dentro del horizonte de navegación. Los checkpoints con acciones, rol especial
+o yaw explícito quedan excluidos. El ejecutor cancela la navegación actual,
+solicita la retención de colisión, cambia al sucesor y espera la admisión del
+trayecto antes de liberar el movimiento. El punto ocupado no se acredita; el
+sucesor conserva su yaw resuelto en la ruta.
+
+Para la prueba, verificar `early_occupied_bypass=true` en el ejecutor simulado
+y habilitar `experimental_waypoint_occupancy_evidence` solamente
+en el perfil de simulación usado. Confirmar en los eventos
+`ROUTE_CHECKPOINT_OCCUPIED`, `WAYPOINT_BYPASS_PREVIEW_STARTED`,
+`WAYPOINT_BYPASS_PREVIEW_ACCEPTED` y `ROUTE_CHECKPOINT_SKIPPED` que el mismo
+mission ID, iteración y waypoint aparecen en la transición. Si el bypass falla,
+buscar `WAYPOINT_BYPASS_PREVIEW_REJECTED` y comprobar que la misión queda
+retenida para recuperación. Medir desde la confirmación de ocupación hasta el
+inicio de la transición y hasta la liberación del hold. Registrar también yaw
+original/seleccionado, resultado de path health, costmap y margen de huella.
+
+La comparación estadística offline V0–V4 y una transición acotada 21→23 en
+Gazebo quedaron registradas en
+`docs/migration-evidence/intent/early-occupied-waypoint-bypass.md`. Aún faltan
+una repetición ROS auditada que confirma yaw, ACK y llegada a WP23/WP24, además
+de una vuelta completa con obstáculos estáticos. Su registro separado está en
+`docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-followup.md`.
+Todavía faltan repetir las dos poses de incidente, validar obstáculos dinámicos,
+perturbaciones de pose/yaw y V0–V4 en Gazebo. No activar el parámetro en un
+launch real ni usar este resultado como validación de hardware.
+
 ### Cierre de la evaluación
 
 Guardá el commit (`git rev-parse --short HEAD`), el modo elegido, la salida de `verify.py`, los archivos de la corrida y `docker logs salus-polo-sim` antes de eliminar el contenedor. Para comparar vueltas comprobá los 51 puntos acreditados, el tramo 32 → 33, los tres obstáculos en ambos sentidos y cualquier bloqueo o intervención. Si necesitás reconstruir una detención, registrá también el costmap, la pose y los objetivos de ese instante. Conservá esos datos en almacenamiento privado.

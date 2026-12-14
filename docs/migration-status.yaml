@@ -29,6 +29,20 @@ components:
       - docs/migration-evidence/intent/navigation-incidents.md
       - tools/incident_sim_fixture.py
     note: Optional. Real deployment and Jetson resource acceptance remain pending.
+  early_occupied_waypoint_bypass:
+    source: PatrullaSencillaPolo incident 2026-12-13, occupied checkpoint 22
+    target: salus_navigation route executor bypass and successor heading
+    state: ported
+    evidence:
+      - docs/migration-evidence/intent/early-occupied-waypoint-bypass.md
+      - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-followup.md
+      - src/salus_navigation/test/test_blocked_waypoint.py
+    note: >-
+      Corrected repeated offline V0–V4 comparison, an audited bypass with
+      successor yaw and a full simulated 51-checkpoint circuit with static
+      obstacles are recorded. Replay of both incident poses, dynamic-obstacle
+      validation, perturbations, Gazebo V0–V4 repetitions and footprint-margin
+      visualizations remain pending. No real-robot validation or deployment.
   operational_history:
     source: legacy Cockpit session presentation and canonical SALUS operational signals
     target: salus_web history and Cockpit history module

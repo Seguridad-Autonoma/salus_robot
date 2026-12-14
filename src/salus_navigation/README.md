@@ -133,6 +133,13 @@ autoridad de velocidad.
   las visitas restantes y el destino terminal. Al pasar al siguiente
   chunk se vuelve a usar su predecesor. El punto omitido queda registrado
   como `ROUTE_CHECKPOINT_SKIPPED` con motivo `PLANNER_FORWARD_REJOIN`.
+- Con `early_occupied_bypass` y `experimental_waypoint_occupancy_evidence` activos, una ocupación letal
+  confirmada durante al menos 1 s en un checkpoint normal puede iniciar el
+  bypass antes de que Nav2 agote sus reintentos. El ejecutor cancela el objetivo
+  activo, solicita la retención de colisión y envía el siguiente checkpoint por
+  la validación habitual. No acredita el waypoint ocupado y conserva el yaw ya
+  resuelto del sucesor. La función sigue siendo experimental y está desactivada
+  por defecto; ver la [ficha de intención](../../docs/migration-evidence/intent/early-occupied-waypoint-bypass.md).
 - El despacho y la comprobación de llegada comparten las coordenadas
   de mapa preparadas. Para acreditar el terminal, el ejecutor comprueba
   una pose fresca y su cercanía al objetivo, incluso si Nav2 devuelve éxito.

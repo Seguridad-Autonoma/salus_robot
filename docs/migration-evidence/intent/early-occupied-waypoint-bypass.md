@@ -1,0 +1,142 @@
+# Salteo anticipado de waypoints ocupados — Polo, 13/12/2026
+
+## Hechos observados
+
+- La nota de incidentes del 13/12/2026 identifica dos esperas para el waypoint
+  22 de PatrullaSencillaPolo: 78 s desde su confirmación de ocupación en la
+  primera vuelta y 54 s en la segunda. Nav2 terminó rechazando la planificación
+  antes de que el ejecutor salteara al 23.
+- `route_executor_node.py` ya observa el costmap global, exige observaciones
+  letales consistentes durante al menos 1 s y publica
+  `ROUTE_CHECKPOINT_OCCUPIED`. Sin embargo, antes del cambio, el inicio del
+  bypass estaba limitado a `NO_VALID_PATH`, errores de trayectoria o ciertos
+  errores de maniobra. La observación de ocupación por sí sola no iniciaba la
+  transición.
+- El bypass existente cancela el objetivo Nav2, solicita una retención en
+  `nav_command_server`, envía el sucesor por `SetNavGoalLL` y espera la
+  validación de trayectoria y el evento `COLLISION_HOLD_RELEASED` antes de
+  registrar `ROUTE_CHECKPOINT_SKIPPED`. El punto omitido no recibe crédito.
+- `bypass_checkpoint()` crea un chunk singleton para el siguiente waypoint
+  original. Con la política `route_tangent`, `dispatch_yaws()` ajusta un primer
+  objetivo singleton respecto al rumbo actual de aproximación. Por eso el yaw
+  preparado del waypoint 23 (aprox. −4,37° en la entrada aportada) puede
+  convertirse en el rumbo de aproximación (aprox. −93°). Los datos offline
+  entregados muestran esa diferencia; todavía falta medir el envío corregido
+  dentro de la reproducción de Smac.
+
+## Cambio propuesto en esta rama
+
+Cuando la evidencia de ocupación continúa vigente, el ejecutor inicia el mismo
+flujo de cancelación y retención sin esperar un fallo de Nav2. El cálculo de un
+plan provisional no se ejecuta en paralelo con una acción de navegación: se
+usa una transición controlada para evitar competir por el servidor de
+planificación. El sucesor pasa por el canal de navegación habitual y por sus
+validaciones. El bypass conserva el yaw ya resuelto del sucesor original.
+
+Se mantienen la elegibilidad actual, el margen de huella de 0,35 m, los mapas
+letales sin celdas desconocidas, la frescura de pose/costmap, la política de
+checkpoints, la retención de colisión y la admisión de maniobras.
+
+## Evidencia local disponible
+
+La reproducción original está en el directorio privado `analisis-polo-22/`.
+Sus entradas registran los costmaps y los objetivos de ambas vueltas.
+`tools/offline_smac_replay/` ejecuta
+Smac en un contenedor sin red, sin sensores, controladores ni órdenes de
+movimiento; por sí sola no reproduce la secuencia de Nav2 ni la física.
+
+### Auditoría de la comparación offline
+
+Se repitieron diez ensayos por vuelta de V0–V2 en el contenedor Humble
+aislado. Cada terna usa el mismo costmap interno, la misma pose y la misma
+configuración en la primera captura de solicitud disponible después de
+confirmar la ocupación. V1 usa la orientación del salto observado más tarde
+como hipótesis de comparación. V2 conserva la del tramo original.
+Se contrastó la salida de Smac con PathHealthPolicy (horizonte habitual y
+trayectoria completa) e inspect_maneuver. Las cifras de tiempo corresponden
+a generación de trayectorias en PC, sin el controlador ni la espera de Nav2.
+
+| Caso | Generados | Admitidos por ambas políticas | Mediana | P95 | Máximo |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| V0, 22 y 23 | 0/20 | 0/20 | 4770 ms | 5216 ms | 5336 ms |
+| V1, rumbo del salto | 20/20 | 20/20 | 47,73 ms | 61,17 ms | 64,40 ms |
+| V2, rumbo original | 20/20 | 20/20 | 6,97 ms | 8,66 ms | 8,88 ms |
+| V3, antes del 21, petición con 22 y 23 | 40/40 | 40/40 | 9,96 ms | 11,43 ms | 13,66 ms |
+| V4, mapa posterior, dos orientaciones | 20/20 | 0/20 | 16,39 ms | 24,67 ms | 27,91 ms |
+
+V3 representa dos aproximaciones por vuelta a costos de OccupancyGrid
+(límites inferior y superior), aún sin ocupación confirmada. No demuestra
+detección anticipada. V4 usa una sola captura posterior de la primera vuelta
+y dos orientaciones. Todas las propuestas fallan por clearance_degraded.
+No es una prueba dinámica ni una demostración de recuperación.
+
+La comparación inicial mezclaba el instante de inicio en V0 y el instante
+del salto en V1/V2. En esas capturas posteriores de V1, 10 de 20 planes
+generados también incurren en PLANNER_U_TURN. Quedan los resultados originales
+y la repetición corregida en el análisis privado, subdirectorio supervisor
+(repeat.py, input.json, results.json, audit.py, verified.json, report.txt).
+No se incluyen coordenadas ni mapas privados en Git.
+
+El parámetro early_occupied_bypass es falso por defecto en el nodo. El launch
+del ejecutor simulado lo habilita junto con la evidencia de ocupación cuando
+esta se activa. Una observación vencida, desconocida o sin confirmación
+suficiente no acredita que el punto se despejó. Durante cancelación y retención
+se revisan nuevamente pose, entradas, identidad del checkpoint y mapa antes
+del despacho. Si los datos son inválidos, el ejecutor pausa la transición.
+
+La compilación completa del workspace terminó con 15 paquetes. La suite
+completa registró 1.624 pruebas, cero errores, cero fallas y cinco omitidas;
+`tools/validate_repository.py` y `git diff --check` también pasaron.
+
+## Evidencia Gazebo
+
+La primera prueba acotada (antes de los cambios de revisión) ejercitó una
+transición con caja estática, pero no valida el código revisado. Luego se hizo
+una corrida de 51 waypoints desde el tramo entrante a WP21, con la caja de WP22
+y tres obstáculos estáticos del perfil. El circuito acreditó sus 51 puntos,
+continuó a la vuelta siguiente, volvió a alcanzar WP21 y volvió a iniciar el
+bypass de WP22. Los detalles de esa corrida y de una repetición con suscriptor
+ROS se registran por separado en
+[`early-occupied-waypoint-bypass-gazebo-followup.md`](early-occupied-waypoint-bypass-gazebo-followup.md).
+
+En la repetición auditada, el bypass empezó 93 ms simulados después de
+confirmar la ocupación. El hold se liberó y el waypoint 22 se registró omitido
+1,149 s simulados después de esa confirmación. El evento de aceptación indicó
+`path_healthy`; el yaw del sucesor WP23 fue −3,130088° tanto en la aceptación
+como en `ROUTE_CHUNK_DISPATCHED`. WP23 y WP24 se acreditaron en la misma
+misión. Se consultaron en el nodo simulado ambos parámetros habilitados.
+
+Una corrida previa a los cambios revisados terminó en
+`ROUTE_PREFERENCE_ACK_TIMEOUT`. Sus relojes ROS y pared avanzaron 1,950 y
+1,951 s respectivamente durante el vencimiento de 1,5 s monotónicos. La
+preferencia no se marcó aplicada; no se desactivó el ACK ni se relajó la
+validación. Esa corrida no cuenta como validación de la revisión. En las
+corridas revisadas no ocurrió ese timeout.
+
+## Límites y validación pendiente
+
+- El perfil de inicio original todavía puede producir
+  `anchor selection ambiguous_forward_segments`. Para la corrida completa se
+  conservó el trazado y se ancló el inicio al segmento entrante de WP21; el
+  cambio de perfil no alteró las anclas de la ruta.
+- La vuelta completa de simulación se hizo una vez. No sustituye las diez
+  repeticiones por escenario ni prueba la ausencia de colisiones.
+- Las dos poses de incidentes aún requieren reproducciones separadas. Tampoco
+  se ha probado un obstáculo nuevo durante el rodeo ni pequeñas perturbaciones
+  de pose/yaw.
+- Aún deben repetir V0–V4 dentro de Gazebo con diez repeticiones por caso y
+  guardar métricas,
+  trayectorias y mapas de margen en artefactos nuevos, sin modificar los datos
+  originales.
+- El SVG offline V1/V2 está en el análisis privado; no incluye huellas
+  proyectadas ni mapas de margen mínimo. Falta generar esas vistas.
+- Debe verificarse la invalidación por cambio de misión/objetivo, pérdida de
+  localización y cancelación. Si la ocupación desaparece antes de terminar la
+  transición, se restaura el objetivo original; con hold activo, ese objetivo
+  debe superar la misma validación antes de liberar el movimiento.
+- La verificación Gazebo aún debe comprobar la invalidación anterior bajo
+  actualizaciones dinámicas y confirmar que el hold permanece activo cuando el
+  objetivo original no supera la validación.
+- No se ejecutó ni se ejecutará un launch real, una misión real, acceso de
+  escritura a la Jetson ni despliegue desde esta tarea. La validación pendiente
+  es exclusivamente de reproducción offline y simulación.

@@ -15,6 +15,7 @@ def generate_launch_description():
         "route_progress_pose_max_age_s")
     return LaunchDescription([
         DeclareLaunchArgument("use_sim_time", default_value="true"),
+        DeclareLaunchArgument("early_occupied_bypass", default_value="true"),
         DeclareLaunchArgument("experimental_waypoint_occupancy_evidence", default_value="false"),
         DeclareLaunchArgument(
             "route_execution_mode",
@@ -43,6 +44,8 @@ def generate_launch_description():
                     LaunchConfiguration("require_route_preference_ack"), value_type=bool),
                 "preview_patrol_entry": ParameterValue(
                     LaunchConfiguration("preview_patrol_entry"), value_type=bool),
+                "early_occupied_bypass": ParameterValue(
+                    LaunchConfiguration("early_occupied_bypass"), value_type=bool),
                 "experimental_waypoint_occupancy_evidence": ParameterValue(
                     LaunchConfiguration("experimental_waypoint_occupancy_evidence"), value_type=bool),
                 "adaptive_dense_leg_max_m": ParameterValue(

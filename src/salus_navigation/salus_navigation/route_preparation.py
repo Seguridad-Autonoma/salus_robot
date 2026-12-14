@@ -75,10 +75,17 @@ def dispatch_yaws(
     approach_xy: tuple[float, float] | None = None,
     approach_heading_deg: float | None = None,
     curve_tangent: bool = False,
+    preserve_first_route_yaw: bool = False,
 ) -> list[float]:
     """Return Nav2 yaws, preserving route tangents only when requested."""
     yaws = [float(point.yaw_deg) for point in points]
     if not points:
+        return yaws
+
+    # A bypass is still joining the original route.  In particular, a
+    # singleton successor must keep the heading already resolved from that
+    # route instead of inheriting the robot's temporary approach heading.
+    if preserve_first_route_yaw:
         return yaws
 
     first = points[0]
