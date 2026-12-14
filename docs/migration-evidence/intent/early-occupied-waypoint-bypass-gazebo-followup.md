@@ -40,11 +40,19 @@ como alcanzado. Los checkpoints siguientes se acreditaron normalmente.
 ## ACK y relojes
 
 En una corrida previa, el historial registró `ROUTE_PREFERENCE_ACK_TIMEOUT`
-en ROS 28,167 s, 1,950 s después de iniciar el tramo de bypass en ROS
+en ROS 28,167 s, 1,950 s después del evento de inicio de bypass en ROS
 26,217 s. Las marcas de pared aumentaron de 04:12:41.474 a 04:12:43.425 UTC
-(1,951 s). No se observó pausa ni salto del reloj simulado que explique ese
-caso: venció el límite de 1,5 s de `_steady_now` sin que la preferencia se
-considerara aplicada. Esa corrida no validó la revisión y no se usó como pase.
+(1,951 s). Una repetición instrumentada de `preference_path` y
+`preference_applied` mostró el mismo patrón: se publicó la nueva referencia
+del sucesor en ROS 44,154 s, pero no llegó una respuesta aplicada que
+coincidiera con esa referencia antes de la pausa en ROS 45,702 s. El ACK que
+sí se observó correspondía a la referencia anterior. El intervalo desde la
+nueva publicación hasta la pausa fue 1,548 s tanto en reloj ROS como en pared;
+es compatible con el límite de 1,5 s monotónicos y la frecuencia del timer, no
+con un reloj simulado detenido o acelerado. La causa por la que la capa no
+confirmó la nueva referencia en esas corridas todavía no está aislada. Esa
+corrida no validó el bypass y no se usó como pase. El registro de tópicos
+completo queda en `/tmp/salus-polo-ack-audit.nszLOTBw/`.
 
 En la nueva corrida auditada, la preferencia se aplicó en 0,200 s monotónicos
 tras el inicio de transición, no hubo timeout y el ACK siguió siendo requisito
@@ -91,7 +99,9 @@ la evidencia funcional.
 - Repetir la inyección dinámica resolviendo el ACK de la capa de preferencia y
   confirmar la detección del obstáculo en costmap/LiDAR junto con la
   revalidación/retención del bypass.
-- Ejecutar perturbaciones pequeñas de posición y yaw.
+- Repetir perturbaciones pequeñas de posición y yaw con el ACK resuelto; una
+  corrida con +0,10 m en X y +1° de yaw también quedó pausada por el ACK antes
+  de despachar el bypass, así que no mide la tolerancia de la maniobra.
 - Comparar V0–V4 diez veces en Gazebo por escenario, guardando pose, trayectoria,
   margen mínimo de huella, tiempos y resultado del verificador.
 - Añadir visualizaciones de huella proyectada y margen mínimo a la comparación.
