@@ -5,12 +5,14 @@
   <maintainer email="leonel.sole423@gmail.com">SALUS maintainers</maintainer><license>MIT</license>
   <buildtool_depend>ament_python</buildtool_depend>
   <depend>geometry_msgs</depend>
+  <depend>diagnostic_msgs</depend>
   <depend>nav_msgs</depend>
   <depend>rclpy</depend>
   <depend>salus_interfaces</depend>
   <exec_depend>salus_simulation</exec_depend>
   <depend>sensor_msgs</depend>
   <depend>std_msgs</depend>
+  <depend>std_srvs</depend>
   <depend>tf2_ros</depend>
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>robot_localization</exec_depend>

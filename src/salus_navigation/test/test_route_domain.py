@@ -1637,3 +1637,28 @@ def test_terminal_retry_rechecks_only_new_fresh_pose(
     assert completed == ([True, "recovery_geometry"] if confirms else [])
     assert dispatched == ([] if confirms else [{"require_validated_path": True}])
     assert ("ROUTE_TERMINAL_RECOVERY_MARGIN_USED" in events) == (confirms and distance > 2.5)
+
+
+@pytest.mark.parametrize("offset", [-0.03, 0.0, 0.03])
+def test_loop_anchor_at_shared_checkpoint_follows_aligned_exit(offset):
+    # Polo-like closure. Centimetres of noise can put the pose on the arrival.
+    route = PreparedRoute(tuple(
+        RouteWaypoint(0, 0, 0., i, map_x=x, map_y=y)
+        for i, (x, y) in enumerate(((0., 0.), (-6., -11.), (-30., 40.), (0., 50.)))
+    ), True, 4, 0., 120., 5)
+    assert select_anchor(route, 0., offset, heading_deg=-118.6).anchor_index == 1
+    assert select_anchor(route, 0., 2., heading_deg=-118.6).anchor_index == 0
+
+
+@pytest.mark.parametrize("attributes", [
+    {"role": "hard"}, {"key": False}, {"action_json": '[{"type":"wait"}]'},
+])
+def test_loop_anchor_preserves_ambiguity_at_special_vertex(attributes):
+    route = PreparedRoute((
+        RouteWaypoint(0, 0, 0., 0, map_x=0., map_y=0., **attributes),
+        RouteWaypoint(0, 0, 0., 1, map_x=-6., map_y=-11.),
+        RouteWaypoint(0, 0, 0., 2, map_x=-30., map_y=40.),
+        RouteWaypoint(0, 0, 0., 3, map_x=0., map_y=50.),
+    ), True, 4, 0., 120., 5)
+    result = select_anchor(route, 0., .03, heading_deg=-118.6)
+    assert result.reason == "ambiguous_forward_segments"

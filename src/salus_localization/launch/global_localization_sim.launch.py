@@ -66,12 +66,28 @@ def _build_datum_nodes(context):
     ]
 
 
+def _build_global_ekf(context):
+    global_ekf_params_file = LaunchConfiguration("global_ekf_params_file")
+    parameters = [
+        global_ekf_params_file,
+        {"use_sim_time": ParameterValue(LaunchConfiguration("use_sim_time"), value_type=bool)},
+    ]
+    if LaunchConfiguration("gnss_guard_mode").perform(context) == "active":
+        parameters.append({"odom1": "/localization/gnss_guarded",
+                           "imu1": "/localization/heading_guarded"})
+    return [Node(
+        package="robot_localization", executable="ekf_node",
+        name="ekf_filter_node_global", output="screen", parameters=parameters,
+        remappings=[("odometry/filtered", "/odometry/global")],
+    )]
+
+
 def generate_launch_description() -> LaunchDescription:
     use_sim_time = LaunchConfiguration("use_sim_time")
     orientation_source = LaunchConfiguration("orientation_source")
-    global_ekf_params_file = LaunchConfiguration("global_ekf_params_file")
     sim_sensor_profile = LaunchConfiguration("sim_sensor_profile")
     sim_sensor_seed = LaunchConfiguration("sim_sensor_seed")
+    gnss_guard_mode = LaunchConfiguration("gnss_guard_mode")
     sensor_profile_file = PathJoinSubstitution([
         FindPackageShare("salus_simulation"),
         "config",
@@ -86,6 +102,7 @@ def generate_launch_description() -> LaunchDescription:
     params = [{"use_sim_time": ParameterValue(use_sim_time, value_type=bool)}]
     return LaunchDescription([
         DeclareLaunchArgument("use_sim_time", default_value="true"),
+        DeclareLaunchArgument("gnss_guard_mode", default_value="off", choices=["off", "shadow", "active"]),
         DeclareLaunchArgument("datum_lat", default_value="-31.4858037"),
         DeclareLaunchArgument("datum_lon", default_value="-64.2410570"),
         DeclareLaunchArgument("datum_yaw_deg", default_value="0.0"),
@@ -166,14 +183,15 @@ def generate_launch_description() -> LaunchDescription:
         ),
         OpaqueFunction(function=_build_datum_nodes),
         Node(
-            package="robot_localization",
-            executable="ekf_node",
-            name="ekf_filter_node_global",
-            output="screen",
-            parameters=[
-                global_ekf_params_file,
-                {"use_sim_time": ParameterValue(use_sim_time, value_type=bool)},
+            package="salus_localization", executable="gnss_initialization_guard",
+            name="gnss_initialization_guard", output="screen",
+            parameters=[*params, {"mode": gnss_guard_mode, "rtk_status_wire_type": "legacy_string"}],
+            remappings=[
+                ("/salus/gps/fix", "/gps/fix"),
+                ("/odometry/gps", "/gps/odometry_map"),
+                ("/salus/hardware/gnss_primary/rtk_status", "/gps/rtk_status"),
             ],
-            remappings=[("odometry/filtered", "/odometry/global")],
+            condition=IfCondition(PythonExpression(["'", gnss_guard_mode, "' != 'off'"])),
         ),
+        OpaqueFunction(function=_build_global_ekf),
     ])

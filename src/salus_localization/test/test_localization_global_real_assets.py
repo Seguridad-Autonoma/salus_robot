@@ -47,15 +47,19 @@ def _config() -> dict:
     return yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
 
 
-def test_real_launch_starts_exactly_the_five_frozen_processes() -> None:
+def test_real_launch_adds_the_guard_only_as_a_configurable_process() -> None:
     assert _executable_literals() == [
         "global_stationary_gates",
         "gps_course_heading",
         "orientation_source_selector",
         "navsat_transform_node",
         "ekf_node",
+        "gnss_initialization_guard",
     ]
-    assert LAUNCH.read_text(encoding="utf-8").count("Node(") == 5
+    source = LAUNCH.read_text(encoding="utf-8")
+    assert 'DeclareLaunchArgument("gnss_guard_mode", default_value="off")' in source
+    assert 'if guard_mode != "off":' in source
+    assert 'if guard_mode == "active":' in source
 
 
 def test_real_launch_has_no_forbidden_runtime_owner_or_backend() -> None:

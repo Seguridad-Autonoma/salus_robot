@@ -55,6 +55,7 @@ def generate_launch_description() -> LaunchDescription:
     capability_profile = LaunchConfiguration("capability_profile")
     imu_source = LaunchConfiguration("imu_source")
     orientation_source = LaunchConfiguration("orientation_source")
+    gnss_guard_mode = LaunchConfiguration("gnss_guard_mode")
     sim_sensor_profile = LaunchConfiguration("sim_sensor_profile")
     sim_sensor_seed = LaunchConfiguration("sim_sensor_seed")
     route_execution_mode = LaunchConfiguration("route_execution_mode")
@@ -134,6 +135,8 @@ def generate_launch_description() -> LaunchDescription:
                 choices=["course_over_ground", "external_heading"],
                 description="Exclusive global orientation source; no automatic fallback.",
             ),
+            DeclareLaunchArgument(
+                "gnss_guard_mode", default_value="off", choices=["off", "shadow", "active"]),
             DeclareLaunchArgument(
                 "sim_sensor_profile",
                 default_value="clean",
@@ -354,6 +357,7 @@ def generate_launch_description() -> LaunchDescription:
                 {
                     **common,
                     "orientation_source": orientation_source,
+                    "gnss_guard_mode": gnss_guard_mode,
                     "sim_sensor_profile": sim_sensor_profile,
                     "sim_sensor_seed": sim_sensor_seed,
                     "global_ekf_params_file": global_ekf_params_file,

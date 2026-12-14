@@ -114,6 +114,8 @@ def generate_launch_description() -> LaunchDescription:
             "experimental_collision_hold", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("require_fresh_route_start_pose", default_value="false"),
         DeclareLaunchArgument(
+            "gnss_guard_mode", default_value="off", choices=["off", "shadow", "active"]),
+        DeclareLaunchArgument(
             "require_route_preference_ack", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("launch_web", default_value="true"),
         DeclareLaunchArgument("launch_camera", default_value="true"),
@@ -139,6 +141,7 @@ def generate_launch_description() -> LaunchDescription:
                 "capability_profile": LaunchConfiguration("capability_profile"),
                 "imu_source": LaunchConfiguration("imu_source"),
                 "orientation_source": LaunchConfiguration("orientation_source"),
+                "gnss_guard_mode": LaunchConfiguration("gnss_guard_mode"),
                 "sim_sensor_profile": LaunchConfiguration("sim_sensor_profile"),
                 "sim_sensor_seed": LaunchConfiguration("sim_sensor_seed"),
                 "route_execution_mode": route_execution_mode,

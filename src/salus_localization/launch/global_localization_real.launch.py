@@ -27,8 +27,15 @@ def _build_nodes(context):
         float(LaunchConfiguration("datum_yaw_deg").perform(context)),
     )
     datum_yaw_rad = math.radians(datum_yaw_deg)
+    guard_mode = LaunchConfiguration("gnss_guard_mode").perform(context)
+    if guard_mode not in ("off", "shadow", "active"):
+        raise ValueError("gnss_guard_mode must be off, shadow or active")
+    ekf_overrides = {"use_sim_time": False}
+    if guard_mode == "active":
+        ekf_overrides.update({"odom1": "/localization/gnss_guarded",
+                              "imu1": "/localization/heading_guarded"})
 
-    return [
+    nodes = [
         Node(
             package="salus_localization",
             executable="global_stationary_gates",
@@ -108,10 +115,15 @@ def _build_nodes(context):
             executable="ekf_node",
             name="salus_global_ekf",
             output="screen",
-            parameters=[config_file, {"use_sim_time": False}],
+            parameters=[config_file, ekf_overrides],
             remappings=[("odometry/filtered", "/odometry/global")],
         ),
     ]
+    if guard_mode != "off":
+        nodes.append(Node(package="salus_localization", executable="gnss_initialization_guard",
+                          name="gnss_initialization_guard", output="screen",
+                          parameters=[{"mode": guard_mode}]))
+    return nodes
 
 
 def generate_launch_description() -> LaunchDescription:
@@ -122,6 +134,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("datum_lat", default_value=str(selected_lat)),
             DeclareLaunchArgument("datum_lon", default_value=str(selected_lon)),
             DeclareLaunchArgument("datum_yaw_deg", default_value=str(selected_yaw)),
+            DeclareLaunchArgument("gnss_guard_mode", default_value="off"),
             OpaqueFunction(function=_build_nodes),
         ]
     )

@@ -32,7 +32,7 @@ Al reiniciar una ruta loop desde la pose actual, la cercanía lateral por sí so
 
 - Entradas internas: ruta preparada, posición y yaw de `/odometry/global`, muestra dentro de `route_progress_pose_max_age_s` (0,5 s por defecto), tolerancia de waypoint existente (1,2 m) y tolerancia de segmento existente (`route_segment_start_tolerance_m`, 5 m por defecto).
 - Los segmentos deben contener la proyección de la pose. Los candidatos con diferencia angular de 90° o más quedan fuera del semiplano delantero.
-- Entre candidatos delanteros, una selección sólo es concluyente cuando un candidato no es peor en distancia lateral ni diferencia angular. Un empate o tradeoff produce `ambiguous_forward_segments`.
+- Entre candidatos delanteros, una selección sólo es concluyente cuando un candidato no es peor en distancia lateral ni diferencia angular. Un empate o conflicto produce `ambiguous_forward_segments`, salvo el caso de llegada y salida contiguas descrito abajo.
 - Rutas abiertas conservan su lógica previa. Una misión nueva no reutiliza checkpoints de una misión cancelada ni acredita puntos por haberlos pasado manualmente.
 - No cambian tipos, campos ni servicios de `salus_interfaces`. La selección y el rechazo se notifican por el `NavEvent` existente (`ROUTE_ANCHOR_SELECTED` / `ROUTE_ANCHOR_REJECTED`).
 - El rechazo ocurre antes de reemplazar la misión y antes del despacho. Nav2 y la cadena de seguridad quedan sin cambios.
@@ -44,7 +44,7 @@ Al reiniciar una ruta loop desde la pose actual, la cercanía lateral por sí so
 | Yaw ausente/inválido o muestra de pose vencida | Rechazar entrada loop; notificar causa y candidatos geométricos cercanos. Un quaternion cero no se interpreta como yaw cero. | `test_loop_anchor_rejects_unknown_orientation_and_outside_route`, `test_pose_callback_does_not_treat_zero_quaternion_as_heading_zero`, prueba de frescura y adaptador de rechazo. |
 | Ningún segmento cercano o con proyección finita | Rechazar; no usar nearest-waypoint como fallback para loops. | Fixture fuera de ruta y tolerancia de segmento. |
 | Candidato únicamente detrás/perpendicular | Rechazar con `no_forward_segment`; no despachar. | Cobertura de selección por sentido en los fixtures. |
-| Métricas de distancia y rumbo en conflicto o idénticas | Rechazar como ambiguo. | `test_loop_anchor_rejects_indistinguishable_forward_segments` y `test_loop_anchor_rejects_distance_heading_tradeoff`. |
+| Tramos independientes con métricas en conflicto o idénticas | Rechazar como ambiguo. | `test_loop_anchor_rejects_indistinguishable_forward_segments` y `test_loop_anchor_rejects_distance_heading_tradeoff`. |
 
 ## Pruebas y aceptación
 
@@ -60,3 +60,17 @@ Al reiniciar una ruta loop desde la pose actual, la cercanía lateral por sí so
 - Estado: `characterized`.
 - Validación en hardware: no realizada. La Jetson y el servicio real no se usaron.
 - Pendiente para corroborar la geometría física: disponer de la ruta/bag original y confirmar 10→11. La validación física requiere una sesión posterior con operador y E-stop.
+
+## Inicio sobre un punto compartido en Polo (14 de diciembre de 2026)
+
+Dos preparaciones fueron rechazadas antes del despacho. La tercera arrancó
+por 0→1. No se conservaron los candidatos de los dos rechazos. En reproducción
+con la ruta de 51 puntos expandida a 76 poses, rumbo −118,64° y una cuadrícula
+de ±5 cm cada centímetro en ambos ejes, 54 de 121 poses eran ambiguas en
+8a71c22. Con el ajuste, 121 eligieron 0→1.
+
+Si sólo compiten dos tramos delanteros consecutivos y su único vértice en
+tolerancia es un checkpoint normal sin acciones, se prefiere la salida cuando
+está estrictamente mejor alineada. No se acreditan puntos. Se conserva el
+rechazo ante igual rumbo, cruces independientes o conflictos con puntos
+especiales. Pruebas en test_route_domain.py.

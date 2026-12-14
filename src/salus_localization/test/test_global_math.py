@@ -63,3 +63,20 @@ def test_post_turn_heading_uses_only_post_exit_fixes():
             assert math.isclose(result.yaw_rad, math.pi/2, abs_tol=1e-5)
             assert estimator.fixes[0][2] > 2
     assert result.valid
+
+
+def test_project_fix_matches_geographiclib_at_patrol_distances():
+    # GeographicLib LocalCartesian.Reverse(x, y, 0) at the free.world datum.
+    for lat, lon, east, north in (
+        (-31.48742706494346, -64.23774173511816, 315., -180.),
+        (-31.48192543117081, -64.24673997863046, -540., 430.),
+    ):
+        x, y = project_fix(lat, lon, -31.4858037, -64.241057)
+        assert math.hypot(x-east, y-north) < 0.001
+
+
+def test_simulated_displacement_matches_geographiclib():
+    from salus_localization.sim_geodesy import geodetic_offset
+    lat, lon = geodetic_offset(-31.4858037, -64.241057, -180., 315.)
+    assert abs(lat + 31.48742706494346) < 1e-10
+    assert abs(lon + 64.23774173511816) < 1e-10

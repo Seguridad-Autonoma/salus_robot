@@ -305,3 +305,13 @@ punto de referencia del Rover en los 6 m centrados en la caja bajó de 0,65 y
 1,32 m a 0,19 y 0,17 m. Las dos pasadas terminaron sin parada durante el
 esquive. Se midió la trayectoria de Gazebo, sin paredes laterales. El rango
 lateral mide la forma de la maniobra y no equivale al espacio libre del chasis.
+
+### Perfiles con proyección WGS84
+
+Al pasar de la escala fija de 111320 m por grado a la proyección WGS84,
+regenerá el perfil con el preparador del mismo checkout en una carpeta
+nueva para actualizar la geometría relativa y el rumbo de aparición.
+Conservá el original para comparar. Las tres cajas se especifican en metros
+de Gazebo y permanecen fijas. Los tramos más próximos a sus centros siguen
+siendo 39→40, 17→18 y 18→19. La separación lateral cambia, por lo que
+hay que repetir la prueba de obstáculos para evaluar su comportamiento.
