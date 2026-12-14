@@ -191,6 +191,81 @@ de la misión. Comparar también el resultado final de Nav2 y del ejecutor.
 
 En las dos últimas repeticiones Nav2 recibió únicamente el 40, rechazó la primera candidata por margen y aceptó GridBased. La duración depende del mapa y de la carga de la computadora. Son mediciones puntuales del 13/12/2026. Para repetir la medición exacta, registrar previamente la velocidad de `/simulation/ground_truth` con la hora del host. El lanzador normal guarda las decisiones y trayectorias de visualización, pero no la serie de velocidades ni el historial completo de costmaps.
 
+### Salteo anticipado de checkpoints reales ocupados
+
+El ejecutor puede confirmar un checkpoint real normal ocupado usando el costmap
+global y comenzar el bypass antes del fallo de Nav2. La función requiere
+observaciones letales distintas durante al menos 1 s, un mapa reciente sin
+celdas desconocidas en la huella ampliada, localización vigente y un sucesor
+dentro del horizonte de navegación. Los checkpoints con acciones, rol especial
+o yaw explícito quedan excluidos. El ejecutor cancela la navegación actual,
+solicita la retención de colisión, cambia al sucesor y espera la admisión del
+trayecto antes de liberar el movimiento. El punto ocupado no se acredita; el
+sucesor conserva su yaw resuelto en la ruta.
+
+Para la prueba, verificar `early_occupied_bypass=true` en el ejecutor simulado
+y habilitar `experimental_waypoint_occupancy_evidence` solamente
+en el perfil de simulación usado. Confirmar en los eventos
+`ROUTE_CHECKPOINT_OCCUPIED`, `WAYPOINT_BYPASS_PREVIEW_STARTED`,
+`WAYPOINT_BYPASS_PREVIEW_ACCEPTED` y `ROUTE_CHECKPOINT_SKIPPED` que el mismo
+mission ID, iteración y waypoint aparecen en la transición. Si el bypass falla,
+buscar `WAYPOINT_BYPASS_PREVIEW_REJECTED` y comprobar que la misión queda
+retenida para recuperación. Medir desde la confirmación de ocupación hasta el
+inicio de la transición y hasta la liberación del hold. Registrar también yaw
+original/seleccionado, resultado de path health, costmap y margen de huella.
+
+La comparación estadística offline V0–V4 y una transición acotada 21→23 en
+Gazebo quedaron registradas en
+`docs/migration-evidence/intent/early-occupied-waypoint-bypass.md`. La
+repetición ROS auditada confirmó yaw, ACK y llegada a WP23/WP24; una vuelta
+completa con obstáculos estáticos también terminó. Sus registros separados
+están en
+`docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-followup.md`.
+La comparación privada V1/V2 incluye huellas proyectadas y márgenes mínimos;
+puede regenerarse con `tools/offline_smac_replay/render_footprint_margin.py`
+usando el análisis privado de `analisis-polo-22`. Las dos poses de incidente ya
+tienen reproducciones locales hasta WP24. Sigue pendiente probar la invalidación
+desde las dos poses exactas de incidente. Una repetición controlada a 4 m sí
+retiró la caja mediante el sensor, despejó la costmap y revalidó WP22 bajo hold;
+la ruta avanzó a WP23 y WP24 sin saltear el punto. Los intentos anteriores
+omitían `Entity.type=MODEL` y no probaban el retiro. La comparación V0–V4 ya tuvo
+diez repeticiones por escenario offline; no se exige repetirla diez veces en
+Gazebo. La nueva captura LiDAR/costmap y los tiempos de perturbación están en
+[`evidencia de perturbaciones`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-pose-perturbations-2026-12-14.md).
+Una de cuatro superó 2 s. No activar el parámetro en un launch real ni usar este
+resultado como validación de hardware. Ver el
+[`seguimiento Gazebo de invalidación`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-invalidation-followup-2026-12-14.md).
+La aparición dinámica del obstáculo se reprodujo también desde las dos poses
+exactas y ambas rutas avanzaron hasta WP24. La transición completa tardó
+3,069–3,522 s y no alcanzó el objetivo inicial de 2 s. Una auditoría repetida
+desde ambas poses observó 8 y 6 celdas 254 en el costmap bruto a 0,631–0,642 s
+de la inserción; esa transición también duró 2,967–3,023 s. Ver
+[`obstáculo dinámico desde ambas poses`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-exact-dynamic-2026-12-14.md).
+Una corrida adicional del build actual, con el ACK obligatorio, confirmó
+anclaje exacto, yaw −4,378067° despachado, 8 celdas 254 y avance por WP23/WP24;
+la transición tomó 3,574 s y no hubo timeout del ACK. Ver
+[`build actual y obstáculo dinámico`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-current-build-dynamic-2026-12-14.md).
+Los resultados de la auditoría están en
+[`muestras de costmap exactas`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-exact-dynamic-costmap-2026-12-14.md).
+El retiro tipado del obstáculo se probó desde las dos poses exactas: LiDAR y
+costmap confirmaron el despeje, el bypass provisional se invalidó, WP22 volvió
+a validarse y se alcanzaron WP22/WP23/WP24 sin acreditar un skip. Ver
+[`restauración exacta`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-exact-clear-2026-12-14.md).
+El seguimiento de reloj monotónico confirmó que los ACK actuales se aplicaron
+en menos de 0,25 s; el timeout histórico no se reprodujo. Una corrida con el
+costmap habitual de 1 Hz observó WP2 bloqueado mientras WP1 seguía activo y
+emitió el evento diagnóstico de lookahead, sin adelantar el despacho ni
+acreditar puntos. La candidata sigue sin ejecución anticipada y no se cuenta
+como bypass aceptado. Ver
+[`auditoría del ACK`](migration-evidence/intent/early-occupied-waypoint-bypass-ack-timing-followup-2026-12-14.md)
+y [`lookahead dinámico inconcluso`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-lookahead-dynamic-followup-2026-12-14.md)
+y [`lookahead a 1 Hz`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-lookahead-default-costmap-2026-12-14.md).
+Una corrida E2E adicional canceló la misión al comenzar la previsualización del
+bypass: Nav2 confirmó la cancelación, se solicitó freno completo y no se aceptó
+ni acreditó ningún checkpoint. Sustitución de misión, pérdida de localización y
+resultado tardío siguen pendientes de E2E. Ver
+[`cancelación durante preview`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-cancel-preview-2026-12-14.md).
+
 ### Cierre de la evaluación
 
 Guardá el commit (`git rev-parse --short HEAD`), el modo elegido, la salida de `verify.py`, los archivos de la corrida y `docker logs salus-polo-sim` antes de eliminar el contenedor. Para comparar vueltas comprobá los 51 puntos acreditados, el tramo 32 → 33, los tres obstáculos en ambos sentidos y cualquier bloqueo o intervención. Si necesitás reconstruir una detención, registrá también el costmap, la pose y los objetivos de ese instante. Conservá esos datos en almacenamiento privado.

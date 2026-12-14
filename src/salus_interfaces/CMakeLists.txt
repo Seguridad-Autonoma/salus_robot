@@ -23,6 +23,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/PlannerTrace.msg"
   "msg/PlannerSnapshot.msg"
   "msg/WaypointArrival.msg"
+  "msg/WaypointBypassPermit.msg"
   "msg/NavSnapshotLayers.msg"
   "msg/NavTelemetry.msg"
   "msg/PathHealth.msg"

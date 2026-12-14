@@ -10,10 +10,33 @@ def eligible_checkpoint(point):
     return point.key and point.role == "normal" and not point.action_json and not point.yaw_explicit
 
 
+def next_checkpoint_occurrence(route, chunk, occurrence, mission_id):
+    """Return the next real checkpoint after an active occurrence in a loop."""
+    if not route.loop or not route.waypoints or occurrence not in chunk.checkpoint_occurrences:
+        return None
+    offset, _input_index, iteration = occurrence
+    origin_absolute = chunk.start + offset
+    total = len(route.waypoints)
+    origin = origin_absolute % total
+    if route.waypoints[origin] != chunk.waypoints[offset]:
+        return None
+    for advance in range(1, total + 1):
+        absolute = origin_absolute + advance
+        index = absolute % total
+        point = route.waypoints[index]
+        if not point.key:
+            continue
+        next_iteration = iteration + absolute // total - origin_absolute // total
+        key = (mission_id, next_iteration, point.input_index)
+        return key, point, (index, point.input_index, next_iteration)
+    return None
+
+
 class WaypointOccupancy:
     """Require consecutive lethal observations for the same checkpoint occurrence."""
 
     def __init__(self):
+        self._clear = False
         self._key = None
         self._first_stamp = None
         self._last_stamp = None
@@ -25,6 +48,7 @@ class WaypointOccupancy:
             self._first_stamp = None
             self._last_stamp = None
             self._received_at = None
+        self._clear = False
         if not math.isfinite(grid.stamp_s) or grid.stamp_s <= 0:
             self._first_stamp = None
             return
@@ -42,10 +66,21 @@ class WaypointOccupancy:
             self._first_stamp = None
             return
         cells = footprint_cells(grid, point.map_x, point.map_y, math.radians(point.yaw_deg), .35)
+        self._clear = bool(cells) and max(cells) < 253
         if cells is None or 255 in cells or 254 not in cells:
             self._first_stamp = None
         elif self._first_stamp is None:
             self._first_stamp = grid.stamp_s
+
+    def cleared(self, key, *, now, after_stamp=None):
+        """Only a recent, known free footprint can undo a pending bypass."""
+        return (self._clear and self._key == key
+                and (after_stamp is None or self._last_stamp > after_stamp)
+                and 0 <= now - self._received_at < 1.0)
+
+    def suspected(self, key, *, now):
+        return (key == self._key and self._first_stamp is not None
+                and 0 <= now - self._received_at < 1.0)
 
     def confirmed(self, key, *, now):
         return (self._key == key and self._first_stamp is not None

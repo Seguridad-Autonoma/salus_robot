@@ -1,0 +1,172 @@
+"""Exercise both ends of the held waypoint transition without ROS transport."""
+from threading import RLock
+from types import SimpleNamespace as Obj
+from unittest.mock import Mock
+
+import pytest
+from builtin_interfaces.msg import Time
+from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
+
+from salus_navigation.nav_command_server import NavCommandServer
+from salus_navigation.route_executor_node import RouteExecutorNode
+from salus_navigation.route_model import RoutePhase
+
+
+def setup_transition():
+    route = object.__new__(RouteExecutorNode)
+    server = object.__new__(NavCommandServer)
+    stamp = Time(sec=12)
+    for node in (route, server):
+        node._lock = RLock()
+        node.get_clock = lambda: Obj(now=lambda: Obj(
+            nanoseconds=12_000_000_000, to_msg=lambda: stamp))
+    route._steady_now = server._now_s = lambda: 10.
+    route._mission = Obj(phase=RoutePhase.ACTIVE, mission_id="p", parent_patrol_id="")
+    route._chunk = Obj(waypoints=[Obj(input_index=23, yaw_deg=-4.37)])
+    route._waypoint_bypass = dict(
+        early=True, hold_id="early-1", key=("p", 0, 22), replacement=route._chunk,
+        stage="validating", deadline=15., started_at=9., dispatched_ns=11_000_000_000)
+    route._goal_request_pending = False
+    route._preference_dispatch = None
+    route._route_progress_pose_max_age_s = .5
+    route._pose_sample = Obj(x=1., y=2., source_stamp_s=11.9, received_steady_s=9.9)
+    route._pose_heading_deg = 0.
+    route._path_inputs = ("inputs_fresh", 9.9)
+    route._guide_map = (Obj(stamp_s=11.9), 9.9)
+    route._waypoint_occupancy = Obj(confirmed=lambda *a, **kw: True)
+    route._permit_pub = Obj(publish=server._on_waypoint_permit)
+    route._fail_waypoint_bypass = Mock()
+    route._event = Mock()
+    route._path_health = None
+    server._waypoint_hold_id = "early-1"
+    server._hold_goal_epoch = server._goal_epoch = 3
+    server._waypoint_permit = None
+    server._restart_wait = Mock(return_value=False)
+    server._restart_permission = (0., 9.96, 3, 12_200_000_000)
+    server._restart_odometry = Odometry()
+    server._restart_odometry.header.stamp = stamp
+    server._collision_event = Obj(stamp=Time(sec=11))
+    server._restart_scan_stamp_ns = 11_900_000_000
+    server._goal_active_locked = lambda: True
+    server._goal_cancel_requested = False
+    from salus_interfaces.msg import PathHealth
+    server._arbiter = Obj(predicted_collision_latched=True, manual_enabled=False,
+                          scan_is_fresh=lambda _: True, monitor_action=-1,
+                          path_health_state=PathHealth.KEEP_PATH, command=Mock())
+    server._publish = Mock()
+    cmd = Twist()
+    cmd.linear.x = 1.2
+    return route, server, cmd
+
+
+@pytest.mark.parametrize("fault", ["pose", "map", "unknown", "tf", "mission", "target"])
+def test_invalid_evidence_blocks_publish_and_late_credit(fault):
+    route, server, cmd = setup_transition()
+    route._publish_bypass_permit()
+    if fault == "pose":
+        route._pose_sample = None
+    elif fault == "map":
+        route._guide_map[0].stamp_s = 11.
+    elif fault == "unknown":
+        route._waypoint_occupancy.confirmed = lambda *a, **kw: False
+    elif fault == "tf":
+        route._path_inputs = ("tf_unavailable", 10.)
+    elif fault == "mission":
+        route._mission.mission_id = "new"
+    else:
+        route._chunk = None
+    route._publish_bypass_permit()
+    assert not server._try_restart_locked(cmd, 10.)
+    server._publish.assert_not_called()
+    assert server._arbiter.predicted_collision_latched
+    route._on_bypass_event(Obj(
+        component="nav_command_server", code="COLLISION_HOLD_RELEASED",
+        stamp=Time(sec=12), details=[Obj(key="waypoint_hold_id", value="early-1")]))
+    route._event.assert_not_called()
+
+
+def test_no_cross_goal_reuse_and_expiration_on_both_clocks():
+    route, server, cmd = setup_transition()
+    assert not server._try_restart_locked(cmd, 10.)
+    route._publish_bypass_permit()
+    assert server._permit_block(12_100_000_000, 10.01)
+    assert server._permit_block(12_001_000_000, 10.11)
+    server._goal_epoch += 1
+    assert server._permit_block(12_001_000_000, 10.01)
+    server._goal_epoch -= 1
+    server._waypoint_hold_id = "early-2"
+    assert not server._try_restart_locked(cmd, 10.)
+    server._publish.assert_not_called()
+
+
+def test_valid_release_is_one_shot_and_expires_with_input():
+    route, server, cmd = setup_transition()
+    route._guide_map[0].stamp_s = 11.02
+    route._publish_bypass_permit()
+    assert server._permit_block(12_021_000_000, 10.01)
+    assert server._try_restart_locked(cmd, 10.)
+    assert not server._try_restart_locked(cmd, 10.)
+    server._publish.assert_called_once()
+
+
+@pytest.mark.parametrize("delay,angular,allowed", [
+    (.01, 0., True), (.051, 0., False), (.01, .01, False), (-.01, 0., False),
+])
+def test_async_arc_validation_cannot_reuse_old_or_changed_command(delay, angular, allowed):
+    route, server, cmd = setup_transition()
+    route._publish_bypass_permit()
+    server._restart_pending = None
+    server._arbiter.path_health_reason = "path_healthy"
+    server._last_safe = cmd
+    cmd.angular.z = angular
+    server._last_safe_stamp_s = 10. - delay
+    server._event = Mock()
+    server._check_early_restart()
+    server._check_early_restart()
+    assert server._publish.call_count == int(allowed)
+    assert server._event.call_count == int(allowed)
+    assert server._arbiter.predicted_collision_latched != allowed
+
+
+def test_loss_of_pose_during_preference_wait_is_not_an_ack_timeout():
+    route, server, cmd = setup_transition()
+    route._goal_epoch = 3
+    route._preference_dispatch = (3, route._chunk, 9., object(), False)
+    route._pose_sample = None
+    route._tick_preference_dispatch()
+    route._fail_waypoint_bypass.assert_called_once_with("WAYPOINT_BYPASS_STALE_INPUTS")
+    assert route._preference_dispatch is None
+
+
+def test_ack_retry_only_after_new_map_and_never_bypasses_ack():
+    route, _, _ = setup_transition()
+    route._goal_epoch = 3
+    route._preference_dispatch = (3, route._chunk, 8., object(), False)
+    route._guide_map = (Obj(stamp_s=9.), 7.)
+    route._publish_preference_path = Mock()
+    route._send_confirmed_chunk = Mock()
+    route._pause = Mock()
+    route._waypoint_occupancy.cleared = lambda *a, **kw: False
+    route._tick_preference_dispatch()
+    assert route._waypoint_bypass["await_map"]
+    route._tick_preference_dispatch()
+    route._publish_preference_path.assert_not_called()
+    route._guide_map = (Obj(stamp_s=11.9), 9.95)
+    route._tick_preference_dispatch()
+    route._publish_preference_path.assert_called_once()
+    route._send_confirmed_chunk.assert_not_called()
+    route._steady_now = lambda: 11.6
+    route._pose_sample.received_steady_s = 11.5
+    route._path_inputs = ("inputs_fresh", 11.5)
+    route._tick_preference_dispatch()
+    route._pause.assert_called_once_with("ROUTE_PREFERENCE_ACK_TIMEOUT")
+    route._send_confirmed_chunk.assert_not_called()
+
+
+def test_revocation_overrides_unexpired_permission():
+    route, server, cmd = setup_transition()
+    route._publish_bypass_permit()
+    route._revoke_bypass_permit()
+    assert not server._try_restart_locked(cmd, 10.)
+    server._publish.assert_not_called()

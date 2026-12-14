@@ -133,6 +133,29 @@ autoridad de velocidad.
   las visitas restantes y el destino terminal. Al pasar al siguiente
   chunk se vuelve a usar su predecesor. El punto omitido queda registrado
   como `ROUTE_CHECKPOINT_SKIPPED` con motivo `PLANNER_FORWARD_REJOIN`.
+- Con `early_occupied_bypass` y `experimental_waypoint_occupancy_evidence` activos, una ocupación letal
+  confirmada durante al menos 1 s en un checkpoint normal puede iniciar el
+  bypass antes de que Nav2 agote sus reintentos. El ejecutor cancela el objetivo
+  activo, solicita la retención de colisión y envía el siguiente checkpoint por
+  la validación habitual. Si la ocupación se despeja mientras valida ese
+  sucesor, cancela el objetivo provisional, rearma el hold y revalida el
+  checkpoint original antes de liberar el movimiento. No acredita el waypoint
+  ocupado por el bypass y conserva el yaw ya resuelto del sucesor. La función
+  sigue siendo experimental y está desactivada por defecto; ver la
+  [ficha de intención](../../docs/migration-evidence/intent/early-occupied-waypoint-bypass.md).
+- Con ambos parámetros activos, antes de enviar un checkpoint elegible a
+  distancia de marcado del LiDAR (`checkpoint_refresh_range_m`, 15 m por
+  defecto), se espera un mapa tomado después de la transición de tramo
+  para aceptarlo como libre. La ocupación requiere la misma confirmación
+  que durante la marcha. Si faltan datos concluyentes durante 4 s de reloj
+  monotónico, se solicita el plan original con sus verificaciones habituales.
+  Fuera de ese radio solo se espera si ya hay indicios de ocupación.
+- Con la evidencia de ocupación activa, el ejecutor también observa el
+  siguiente checkpoint real del loop con un acumulador independiente. Si se
+  confirma ocupado, publica `ROUTE_LOOKAHEAD_CHECKPOINT_OCCUPIED` y calcula el
+  siguiente waypoint candidato para diagnóstico. Esta observación no pide un
+  plan a Nav2 ni despacha objetivos; requiere evidencia Gazebo específica antes
+  de extenderla a una transición.
 - El despacho y la comprobación de llegada comparten las coordenadas
   de mapa preparadas. Para acreditar el terminal, el ejecutor comprueba
   una pose fresca y su cercanía al objetivo, incluso si Nav2 devuelve éxito.
@@ -392,3 +415,15 @@ sin unidad y parten en false en el YAML base. El lanzamiento real activa el
 primero. `optional_prefix_bt` es la ruta del XML para guías prescindibles
 (cadena vacía fuera del perfil). Ver [parámetros y reversión](../../docs/runbooks/real-mvp.md)
 y [escenario de prueba](../../docs/SIMULACION_PATRULLA_POLO.md).
+
+### Validación de salida durante el salto anticipado
+
+El ejecutor renueva la autorización de una única retención a 40 Hz mientras
+la misión, objetivo, pose, mapa y ocupación siguen siendo válidos. El servidor
+de comandos exige esa autorización además del arco validado, odometría,
+escaneo, monitor, plan activo y control automático. El temporizador de 10 ms
+solo permite usar la última orden segura recibida desde la solicitud del arco
+durante menos de 50 ms y con la misma curvatura. Las líneas BYPASS_RESTART
+identifican por qué se mantiene la retención. El ejecutor revisa nuevamente
+las entradas al recibir COLLISION_HOLD_RELEASED antes de registrar el salto.
+Consultar la [auditoría final](../../docs/migration-evidence/intent/polo-bypass-handoff.md).

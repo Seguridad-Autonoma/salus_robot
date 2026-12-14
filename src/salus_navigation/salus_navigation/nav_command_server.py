@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import threading
 import time
+import uuid
 
 import rclpy
 from action_msgs.msg import GoalStatus
@@ -24,6 +25,7 @@ from robot_localization.srv import FromLL
 from sensor_msgs.msg import LaserScan, NavSatFix
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
+from salus_interfaces.msg import WaypointBypassPermit
 from salus_interfaces.msg import CmdVelFinal, ControllerPathEvent, NavEvent, NavTelemetry, PathHealth, ProjectedKeepoutState
 from salus_interfaces.srv import (
     EvaluatePathHealth, ValidateCollisionRestart,
@@ -243,6 +245,9 @@ class NavCommandServer(Node):
         self._experimental_collision_restart = bool(p("experimental_collision_restart"))
         self._collision_event = None
         self._waypoint_hold_id = ""
+        self._waypoint_permit = None
+        self._hold_goal_epoch = None
+        self._restart_wait_reason = ""
         self._restart_permission = None
         self._restart_pending = None
         self._restart_odometry = None
@@ -298,6 +303,12 @@ class NavCommandServer(Node):
                 Trigger, "/nav_command_server/hold_for_waypoint_bypass",
                 self._on_hold_for_waypoint_bypass, callback_group=self._service_group,
             )
+            self.create_service(
+                Trigger, "/nav_command_server/hold_for_early_bypass",
+                self._on_early_hold, callback_group=self._service_group)
+            self.create_subscription(
+                WaypointBypassPermit, "/route_executor/bypass_permit",
+                self._on_waypoint_permit, 1)
             self._restart_client = self.create_client(
                 ValidateCollisionRestart, "/path_health/validate_collision_restart",
                 callback_group=self._client_group,
@@ -341,6 +352,8 @@ class NavCommandServer(Node):
         )
         self.create_timer(1.0 / max(1.0, float(p("manual_watchdog_hz"))), self._manual_watchdog)
         if self._experimental_collision_hold:
+            self.create_timer(.01, self._check_early_restart,
+                              clock=Clock(clock_type=ClockType.STEADY_TIME))
             self.create_timer(
                 1.0 / max(1.0, float(p("brake_hold_publish_hz"))),
                 self._publish_collision_hold, clock=Clock(clock_type=ClockType.STEADY_TIME),
@@ -419,6 +432,29 @@ class NavCommandServer(Node):
                 self._publish(self._arbiter.collision_hold_output() or self._arbiter.stop(
                     CmdVelFinal.SOURCE_SAFETY, 100 if message.reason.startswith("maneuver:") else 0))
 
+    def _check_early_restart(self):
+        # A validated preview belongs to one curvature. The next controller
+        # sample may already describe a different arc. Consume only the latest
+        # matching safe sample from this request, for at most one control cycle.
+        with self._lock:
+            if not self._waypoint_hold_id.startswith("early-"):
+                return
+            self._collect_restart_validation_locked()
+            now = self._now_s()
+            if (self._restart_permission is None or self._last_safe is None
+                    or self._last_safe_stamp_s is None
+                    or self._last_safe_stamp_s < self._restart_permission[1]
+                    or not 0 <= now - self._last_safe_stamp_s < .05
+                    or self._arbiter.path_health_reason in OBSTACLE_REPLAN_REASONS):
+                return
+            if self._try_restart_locked(self._last_safe, now):
+                self._report_restart_locked()
+
+    def _report_restart_locked(self):
+        self._event(DiagnosticStatus.OK, "COLLISION_HOLD_RELEASED",
+                    "restart authorized at 1.2 m/s", waypoint_hold_id=self._waypoint_hold_id)
+        self._waypoint_hold_id = ""
+
     def _publish_collision_hold(self) -> None:
         with self._lock:
             self._collect_restart_validation_locked()
@@ -436,7 +472,39 @@ class NavCommandServer(Node):
     def _stamp_ns(stamp):
         return stamp.sec * 1_000_000_000 + stamp.nanosec
 
-    def _on_hold_for_waypoint_bypass(self, _request, response):
+    def _on_early_hold(self, request, response):
+        return self._on_hold_for_waypoint_bypass(request, response, guarded=True)
+
+    def _on_waypoint_permit(self, permit):
+        with self._lock:
+            if permit.hold_id == self._waypoint_hold_id and permit.hold_id.startswith("early-"):
+                self._waypoint_permit = (permit, self._now_s())
+
+    def _permit_block(self, now_ns, now_s):
+        if not self._waypoint_hold_id.startswith("early-"):
+            return ""
+        if self._hold_goal_epoch != self._goal_epoch:
+            return "goal_changed"
+        if self._waypoint_permit is None:
+            return "awaiting_route_permit"
+        permit, received = self._waypoint_permit
+        stamp = self._stamp_ns(permit.stamp)
+        if (permit.hold_id != self._waypoint_hold_id or not 0 <= now_s - received < .1
+                or not 0 <= now_ns - stamp < 100_000_000):
+            return "stale_route_permit"
+        if permit.reason or now_ns >= self._stamp_ns(permit.valid_until):
+            return permit.reason or "expired_route_permit"
+        return ""
+
+    def _restart_wait(self, reason):
+        if self._waypoint_hold_id and self._restart_wait_reason != reason:
+            self._restart_wait_reason = reason
+            self.get_logger().info(
+                f"BYPASS_RESTART hold={self._waypoint_hold_id} reason={reason} "
+                f"sequence={self._restart_plan_sequence} ros_ns={self.get_clock().now().nanoseconds}")
+        return False
+
+    def _on_hold_for_waypoint_bypass(self, _request, response, *, guarded=False):
         """Arm the existing restart gate after the obstructed goal is terminal."""
         with self._lock:
             if self._arbiter.manual_enabled or self._goal_active_locked():
@@ -448,7 +516,11 @@ class NavCommandServer(Node):
             self._restart_permission = None
             self._arbiter.latch_predicted_collision()
             self._publish(self._arbiter.stop(CmdVelFinal.SOURCE_SAFETY, 100))
-            self._waypoint_hold_id = str(self._stamp_ns(self._collision_event.stamp))
+            self._waypoint_hold_id = ("early-" + uuid.uuid4().hex if guarded
+                                      else str(self._stamp_ns(self._collision_event.stamp)))
+            self._hold_goal_epoch = self._goal_epoch + 1 if guarded else None
+            self._waypoint_permit = None
+            self._restart_wait_reason = ""
             response.success = True
             response.message = self._waypoint_hold_id
         return response
@@ -528,7 +600,9 @@ class NavCommandServer(Node):
     def _try_restart_locked(self, message, now_s):
         permission = self._restart_permission
         odom = self._restart_odometry
-        if (permission is None or odom is None or self._collision_event is None
+        if permission is None:
+            return self._restart_wait("awaiting_arc_validation")
+        if (odom is None or self._collision_event is None
                 or self._restart_scan_stamp_ns <= self._stamp_ns(self._collision_event.stamp)
                 or not self._arbiter.predicted_collision_latched
                 or self._arbiter.manual_enabled or self._goal_cancel_requested
@@ -537,16 +611,22 @@ class NavCommandServer(Node):
                 or self._arbiter.path_health_state != PathHealth.KEEP_PATH
                 or message.linear.x < 1.2 or not math.isfinite(message.linear.x)
                 or not math.isfinite(message.angular.z)):
-            return False
+            return self._restart_wait("motion_or_safety_gate")
         curvature, started, goal_epoch, expiry_ns = permission
         now_ns = self.get_clock().now().nanoseconds
         age_ns = now_ns - self._stamp_ns(odom.header.stamp)
-        if (goal_epoch != self._goal_epoch or now_s - started > .25 or now_ns >= expiry_ns
-                or not 0 <= age_ns <= 250_000_000
-                or not abs(odom.twist.twist.linear.x) <= .05
-                or not abs(message.angular.z / message.linear.x - curvature) <= 1e-6):
-            return False
+        if (goal_epoch != self._goal_epoch or not 0 <= now_s - started <= .25
+                or now_ns >= expiry_ns):
+            return self._restart_wait("expired_arc")
+        if not 0 <= age_ns <= 250_000_000 or not abs(odom.twist.twist.linear.x) <= .05:
+            return self._restart_wait("odometry_or_motion")
+        if not abs(message.angular.z / message.linear.x - curvature) <= 1e-6:
+            return self._restart_wait("changed_curvature")
+        block = self._permit_block(now_ns, now_s)
+        if block:
+            return self._restart_wait(block)
         self._restart_permission = None
+        self._waypoint_permit = None
         self._arbiter.predicted_collision_latched = False
         self._publish(self._arbiter.command(1.2, 1.2 * curvature, 0, CmdVelFinal.SOURCE_AUTO))
         return True
@@ -568,9 +648,7 @@ class NavCommandServer(Node):
             pending = polo and self._arbiter.path_health_reason in OBSTACLE_REPLAN_REASONS
             if (self._experimental_collision_hold and not pending
                     and self._try_restart_locked(message, now_s)):
-                self._event(DiagnosticStatus.OK, "COLLISION_HOLD_RELEASED",
-                            "restart authorized at 1.2 m/s", waypoint_hold_id=self._waypoint_hold_id)
-                self._waypoint_hold_id = ""
+                self._report_restart_locked()
                 return
             command, reason = self._arbiter.automatic_output(message, now_s)
             if polo:
@@ -680,6 +758,9 @@ class NavCommandServer(Node):
             if self._experimental_collision_hold:
                 self._restart_permission = None
                 self._restart_pending = None
+                self._waypoint_permit = None
+                if request.enabled:
+                    self._waypoint_hold_id = ""
             self._arbiter.set_manual_mode(request.enabled)
             response.enabled_after = self._arbiter.manual_enabled
         response.ok, response.error = True, ""
