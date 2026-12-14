@@ -54,11 +54,13 @@ confirmó la nueva referencia en esas corridas todavía no está aislada. Esa
 corrida no validó el bypass y no se usó como pase. El registro de tópicos
 completo queda en `/tmp/salus-polo-ack-audit.nszLOTBw/`.
 
-En la nueva corrida auditada, la preferencia se aplicó en 0,200 s monotónicos
-tras el inicio de transición, no hubo timeout y el ACK siguió siendo requisito
-para el despacho. No se relajó la validación. `ros2 param get` confirmó ambos
-parámetros de simulación habilitados. La corrida completa posterior también
-terminó sin eventos `ROUTE_PREFERENCE_ACK_TIMEOUT`.
+En la nueva corrida auditada, el ACK para el despacho del chunk sucesor tardó
+0,200 s monotónicos desde que se publicó ese chunk; no hubo timeout y el ACK
+siguió siendo requisito. El evento llegó 0,606 s simulados después del inicio
+de la transición y el hold se liberó 1,055 s después. No se relajó la
+validación. `ros2 param get` confirmó ambos parámetros de simulación
+habilitados. La corrida completa posterior también terminó sin eventos
+`ROUTE_PREFERENCE_ACK_TIMEOUT`.
 
 ## Patrulla completa en simulación
 
