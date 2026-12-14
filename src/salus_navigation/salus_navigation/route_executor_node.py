@@ -153,6 +153,7 @@ class RouteExecutorNode(Node):
         self.declare_parameter("require_fresh_route_start_pose", False)
         self.declare_parameter("fromll_timeout_s", 2.0)
         self.declare_parameter("blocked_persistence_s", 1.5)
+        self._checkpoint_wait = None
         self._guide_map = None
         self._waypoint_occupancy = WaypointOccupancy()
         self._lookahead_occupancy = WaypointOccupancy()
@@ -1380,6 +1381,9 @@ class RouteExecutorNode(Node):
                 return
             if getattr(self, "_preference_dispatch", None) is not None:
                 return
+            if getattr(self, "_checkpoint_wait", None) is not None:
+                self._tick_checkpoint_wait()
+                return
             health = self._path_health
             reason = "" if health is None else str(health.reason)
             now = self._steady_now()
@@ -1774,7 +1778,39 @@ class RouteExecutorNode(Node):
         self._trim_blocked_guides()
         self._target_offset = 0
         self._publish_paths()
+        self._checkpoint_wait = None
+        if (getattr(self, "_early_occupied_bypass", False)
+                and self._waypoint_occupancy_enabled and self._waypoint_bypass is None):
+            pending = self._pending_waypoint_for_occupancy()
+            if pending and eligible_checkpoint(pending[1]):
+                key, point = pending
+                now = self._steady_now()
+                if self._guide_map is not None:
+                    grid, received = self._guide_map
+                    age = self.get_clock().now().nanoseconds / 1e9 - grid.stamp_s
+                    if 0 <= age < 1.0 and 0 <= now - received < 1.0:
+                        self._waypoint_occupancy.observe(key, point, grid, received_at=received)
+                if self._waypoint_occupancy.suspected(key, now=now):
+                    self._checkpoint_wait = (self._goal_epoch, self._chunk, key, now + 3.)
+                    self.get_logger().info(f"CHECKPOINT_PRECHECK occupied index={key[2]}")
+                    self._tick_checkpoint_wait()
+                    return
         self._send_chunk()
+
+    def _tick_checkpoint_wait(self):
+        epoch, chunk, key, deadline = self._checkpoint_wait
+        pending = self._pending_waypoint_for_occupancy()
+        if (epoch != self._goal_epoch or chunk is not self._chunk
+                or not pending or pending[0] != key):
+            self._checkpoint_wait = None
+            return
+        now = self._steady_now()
+        if (not self._collision_stop and self._waypoint_occupancy.confirmed(key, now=now)
+                and self._begin_waypoint_bypass("checkpoint_precheck")):
+            self._checkpoint_wait = None
+        elif self._waypoint_occupancy.cleared(key, now=now) or now >= deadline:
+            self._checkpoint_wait = None
+            self._send_chunk()
 
     def _check_remaining_guides(self, request, response):
         # Nav2 prunes passed poses while driving. Match its complete remaining

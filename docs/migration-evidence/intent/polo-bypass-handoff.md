@@ -72,3 +72,19 @@ polo-supervision-full.hXwWf8. Se reinició únicamente el cliente de envío
 tras un timeout inicial de get_state. No contar como vuelta aprobada hasta
 revisar los créditos y bloqueos. Sin despliegue en hardware. El perfil
 real mantiene desactivado el salteo anticipado por defecto.
+
+## Comprobación antes del despacho inicial (14/12/2026)
+
+En patrulla circular con salto anticipado, si el mapa reciente ya muestra
+ocupación letal de un checkpoint elegible, demorar el envío original hasta
+confirmar con mapas distintos separados por al menos un segundo ROS. Una
+huella libre permite retomar el objetivo original. Sin evidencia inicial
+vigente o al agotar tres segundos sin poder iniciar la validación, se usa
+el flujo normal de Nav2. El salto solo se acredita tras validar el sucesor.
+
+Ensayo aislado en Gazebo desde el giro de Polo, misma caja WP22 y perfil
+R3. Desde CHECKPOINT_PRECHECK del índice 20, primer objetivo Nav2 al
+sucesor a 0,84 s, DirectCandidate aceptado a 1,10 s, ROUTE_CHECKPOINT_SKIPPED
+a 2,16 s y desplazamiento superior a 10 cm a 2,45 s (tiempo de pared,
+ground truth muestreado cada ~60 ms). Cero solicitudes al punto ocupado.
+Una corrida, sin validación en hardware.

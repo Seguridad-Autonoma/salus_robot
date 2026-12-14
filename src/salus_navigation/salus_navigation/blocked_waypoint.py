@@ -77,6 +77,10 @@ class WaypointOccupancy:
         return (self._clear and self._key == key
                 and 0 <= now - self._received_at < 1.0)
 
+    def suspected(self, key, *, now):
+        return (key == self._key and self._first_stamp is not None
+                and 0 <= now - self._received_at < 1.0)
+
     def confirmed(self, key, *, now):
         return (self._key == key and self._first_stamp is not None
                 and self._last_stamp - self._first_stamp >= 1.0

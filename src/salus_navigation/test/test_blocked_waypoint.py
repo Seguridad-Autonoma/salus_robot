@@ -562,3 +562,44 @@ def test_lookahead_occupancy_prepares_diagnostic_candidate_without_dispatch(monk
     )
     node._send_chunk.assert_not_called()
     node._dispatch.assert_not_called()
+
+
+def test_preflight_only_defers_fresh_lethal_evidence():
+    evidence = WaypointOccupancy()
+    point = RouteWaypoint(0., 0., 0., 36, map_x=0., map_y=0.)
+    key = ("mission", 1, 36)
+    evidence.observe(key, point, grid((1.35, .1, 254)), received_at=10.)
+    assert evidence.suspected(key, now=10.)
+    assert not evidence.suspected(key, now=11.)
+    assert not evidence.suspected(("mission", 2, 36), now=10.)
+    evidence.observe(key, point, grid(stamp=10.5), received_at=10.5)
+    assert not evidence.suspected(key, now=10.5)
+
+
+def test_checkpoint_wait_defers_dispatch_and_validates_successor():
+    key = ("mission", 1, 36)
+    chunk = object()
+    node = SimpleNamespace(
+        _goal_epoch=2, _chunk=chunk, _checkpoint_wait=(2, chunk, key, 13.),
+        _pending_waypoint_for_occupancy=lambda: (key, None),
+        _steady_now=Mock(return_value=10.), _collision_stop=False,
+        _waypoint_occupancy=SimpleNamespace(
+            confirmed=Mock(return_value=False), cleared=Mock(return_value=False)),
+        _begin_waypoint_bypass=Mock(return_value=True), _send_chunk=Mock())
+    RouteExecutorNode._tick_checkpoint_wait(node)
+    node._send_chunk.assert_not_called()
+    node._begin_waypoint_bypass.assert_not_called()
+    node._waypoint_occupancy.confirmed.return_value = True
+    RouteExecutorNode._tick_checkpoint_wait(node)
+    node._begin_waypoint_bypass.assert_called_once()
+    node._send_chunk.assert_not_called()
+    assert node._checkpoint_wait is None
+    node._checkpoint_wait = (1, chunk, key, 13.)
+    RouteExecutorNode._tick_checkpoint_wait(node)
+    node._send_chunk.assert_not_called()
+    assert node._checkpoint_wait is None
+    node._checkpoint_wait = (2, chunk, key, 13.)
+    node._waypoint_occupancy.confirmed.return_value = False
+    node._waypoint_occupancy.cleared.return_value = True
+    RouteExecutorNode._tick_checkpoint_wait(node)
+    node._send_chunk.assert_called_once()
