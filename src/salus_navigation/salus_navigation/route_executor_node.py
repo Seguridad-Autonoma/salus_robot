@@ -20,7 +20,10 @@ from nav2_msgs.action import ComputePathThroughPoses
 from nav2_msgs.msg import Costmap
 from nav2_msgs.srv import ClearEntireCostmap
 
-from .blocked_waypoint import WaypointOccupancy, blocked_guide_count, bypass_checkpoint, eligible_checkpoint
+from .blocked_waypoint import (
+    WaypointOccupancy, blocked_guide_count, bypass_checkpoint,
+    eligible_checkpoint, next_checkpoint_occurrence,
+)
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
 from salus_interfaces.srv import CheckRouteGuides
@@ -54,7 +57,7 @@ from .route_chunker import (
     build_chunk, forward_entry_preference, limit_chunk_to_horizon, next_start,
     preference_waypoints, resolve_dispatch_start,
 )
-from .route_model import RouteMission, RoutePhase, RouteWaypoint
+from .route_model import RouteChunk, RouteMission, RoutePhase, RouteWaypoint
 from .route_preparation import (
     dispatch_yaws, entry_heading_candidates, prepare, use_curve_tangent_policy, validate_inputs,
 )
@@ -152,6 +155,9 @@ class RouteExecutorNode(Node):
         self.declare_parameter("blocked_persistence_s", 1.5)
         self._guide_map = None
         self._waypoint_occupancy = WaypointOccupancy()
+        self._lookahead_occupancy = WaypointOccupancy()
+        self._lookahead_occupancy_key = None
+        self._reported_lookahead_occupied_waypoint = None
         self._waypoint_bypass = None
         self._reported_occupied_waypoint = None
         self._early_occupied_bypass = bool(
@@ -739,6 +745,59 @@ class RouteExecutorNode(Node):
                         mission_id=key[0], loop_iteration=key[1], input_index=key[2],
                         reason_code="WAYPOINT_OCCUPIED",
                     )
+                self._observe_lookahead_checkpoint(key)
+            else:
+                self._lookahead_occupancy = WaypointOccupancy()
+                self._lookahead_occupancy_key = None
+                self._reported_lookahead_occupied_waypoint = None
+
+    def _observe_lookahead_checkpoint(self, active_key):
+        """Record occupancy of the next real loop checkpoint without acting on it."""
+        if (not self._waypoint_occupancy_enabled or self._mission.prepared is None
+                or self._chunk is None or self._pose is None):
+            return
+        occurrence = next((item for item in self._chunk.checkpoint_occurrences
+                           if item[1] == active_key[2] and item[2] == active_key[1]), None)
+        if occurrence is None:
+            return
+        lookahead = next_checkpoint_occurrence(
+            self._mission.prepared, self._chunk, occurrence, self._mission.mission_id,
+        )
+        if lookahead is None:
+            return
+        key, point, successor_occurrence = lookahead
+        if key == active_key:
+            return
+        if key != self._lookahead_occupancy_key:
+            self._lookahead_occupancy = WaypointOccupancy()
+            self._lookahead_occupancy_key = key
+            self._reported_lookahead_occupied_waypoint = None
+        grid, now = self._guide_map
+        self._lookahead_occupancy.observe(key, point, grid, received_at=now)
+        if (key == self._reported_lookahead_occupied_waypoint
+                or not self._lookahead_occupancy.confirmed(key, now=now)):
+            return
+        self._reported_lookahead_occupied_waypoint = key
+        lookahead_chunk = RouteChunk(
+            (point,), successor_occurrence[0], successor_occurrence[0],
+            successor_occurrence[2], (successor_occurrence[2],),
+        )
+        candidate = bypass_checkpoint(
+            self._mission.prepared, lookahead_chunk,
+            (0, point.input_index, successor_occurrence[2]),
+            robot_xy=(self._pose.x, self._pose.y),
+            horizon_m=self._nav_goal_horizon_m,
+        )
+        self._event(
+            DiagnosticStatus.WARN, "ROUTE_LOOKAHEAD_CHECKPOINT_OCCUPIED",
+            "future checkpoint occupancy confirmed for observation only",
+            mission_id=key[0], loop_iteration=key[1], input_index=key[2],
+            active_input_index=active_key[2],
+            candidate_successor_index=(
+                None if candidate is None else candidate.waypoints[0].input_index
+            ),
+            reason_code="LOOKAHEAD_OCCUPIED",
+        )
 
     def _on_path_health(self, message: PathHealth) -> None:
         self._path_health = message

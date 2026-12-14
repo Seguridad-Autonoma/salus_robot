@@ -39,6 +39,9 @@ components:
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-invalidation-followup-2026-12-14.md
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-pose-perturbations-2026-12-14.md
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-exact-dynamic-2026-12-14.md
+      - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-exact-dynamic-costmap-2026-12-14.md
+      - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-exact-clear-2026-12-14.md
+      - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-current-build-dynamic-2026-12-14.md
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass-ack-clock-review-2026-12-14.md
       - src/salus_navigation/test/test_blocked_waypoint.py
       - tools/test_real_runtime_container_identity.py
@@ -48,16 +51,25 @@ components:
       full simulated 51-checkpoint circuit and footprint-margin visualization
       are recorded. Dynamic obstacle appearance was repeated from both exact
       incident poses; LiDAR observed the inserted model and both runs reached
-      WP23/WP24 without crediting WP22. The complete transition took 3.069–3.522
-      s, over the 2 s target, and direct lethal-cell samples are still missing.
+      WP23/WP24 without crediting WP22. A repeat on each exact pose captured
+      8 and 6 lethal 254 cells from costmap_raw within 0.631–0.642 s. Complete
+      transitions still took 2.967–3.523 s, over the 2 s target.
       Five small pose/yaw perturbations have partial evidence; one exceeded the
       2 s target. A corrected Gazebo invalidation run removed the typed model,
       observed LiDAR and costmap clearing, restored WP22 under hold, then reached
       WP23 and WP24 without skipping or duplicate checkpoint credit. Nine
       earlier attempts omitted the Gazebo entity type and are excluded.
-      Invalidation by mission change, localization loss and cancellation remain
-      pending. Full workspace build and 1,628 tests passed in an isolated Humble
-      container; no real-robot validation or deployment.
+      Restoration on both exact poses also cleared raw costmap cells and reached
+      WP22/WP23/WP24 without skip credit. Unit tests cover mission replacement,
+      late results, localization loss and cancellation; Gazebo E2E for those
+      three invalidation cases remains open. Full workspace build and 1,628
+      tests passed before the final guard tests; the updated salus_navigation
+      package passed 467 tests. The current-build dynamic Gazebo run confirmed
+      all three simulated parameters, preserved the successor yaw, and reached
+      WP23/WP24; ACK waits remained below 0.25 s and ROS/elapsed ratio was
+      0.9986. The transition took 3.574 s, outside the 2 s target. Phase C has
+      unit coverage for observation/candidate selection; a Gazebo run with the
+      future checkpoint blocked remains open. No real-robot validation or deployment.
   operational_history:
     source: legacy Cockpit session presentation and canonical SALUS operational signals
     target: salus_web history and Cockpit history module

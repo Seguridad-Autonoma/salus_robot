@@ -10,6 +10,28 @@ def eligible_checkpoint(point):
     return point.key and point.role == "normal" and not point.action_json and not point.yaw_explicit
 
 
+def next_checkpoint_occurrence(route, chunk, occurrence, mission_id):
+    """Return the next real checkpoint after an active occurrence in a loop."""
+    if not route.loop or not route.waypoints or occurrence not in chunk.checkpoint_occurrences:
+        return None
+    offset, _input_index, iteration = occurrence
+    origin_absolute = chunk.start + offset
+    total = len(route.waypoints)
+    origin = origin_absolute % total
+    if route.waypoints[origin] != chunk.waypoints[offset]:
+        return None
+    for advance in range(1, total + 1):
+        absolute = origin_absolute + advance
+        index = absolute % total
+        point = route.waypoints[index]
+        if not point.key:
+            continue
+        next_iteration = iteration + absolute // total - origin_absolute // total
+        key = (mission_id, next_iteration, point.input_index)
+        return key, point, (index, point.input_index, next_iteration)
+    return None
+
+
 class WaypointOccupancy:
     """Require consecutive lethal observations for the same checkpoint occurrence."""
 

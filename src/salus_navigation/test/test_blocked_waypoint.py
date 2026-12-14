@@ -87,6 +87,7 @@ def test_costmap_callback_reports_confirmed_occupancy_once(monkeypatch):
         get_clock=Mock(),
         _reported_occupied_waypoint=None,
         _waypoint_occupancy=WaypointOccupancy(),
+        _observe_lookahead_checkpoint=Mock(),
         _event=Mock(),
     )
     node.get_clock.return_value.now.side_effect = [
@@ -112,6 +113,8 @@ def test_costmap_callback_reports_confirmed_occupancy_once(monkeypatch):
         mission_id="mission", loop_iteration=1, input_index=36,
         reason_code="WAYPOINT_OCCUPIED",
     )
+    assert node._observe_lookahead_checkpoint.call_count == 3
+    assert all(call.args == (key,) for call in node._observe_lookahead_checkpoint.call_args_list)
 
 
 def test_confirmed_occupancy_starts_bypass_before_nav_failure(monkeypatch):
@@ -359,3 +362,203 @@ def test_pending_transition_cannot_dispatch_after_loss_of_pose():
         RouteExecutorNode._tick_waypoint_bypass(node)
         node._fail_waypoint_bypass.assert_called_once_with("WAYPOINT_BYPASS_STALE_INPUTS")
         node._send_chunk.assert_not_called()
+
+
+def test_pending_transition_is_rejected_after_checkpoint_identity_changes():
+    old_key = ("mission", 0, 22)
+    new_key = ("replacement", 0, 22)
+    job = {"key": old_key, "stage": "validating", "early": True,
+           "reverted": False, "deadline": 30.}
+    node = SimpleNamespace(
+        _waypoint_bypass=job, _steady_now=Mock(return_value=12.),
+        _pose_sample_is_fresh=Mock(return_value=True),
+        _retry_data_block=Mock(return_value=""),
+        _pending_waypoint_for_occupancy=Mock(return_value=(new_key, object())),
+        _fail_waypoint_bypass=Mock(),
+    )
+
+    RouteExecutorNode._tick_waypoint_bypass(node)
+
+    node._fail_waypoint_bypass.assert_called_once_with("WAYPOINT_BYPASS_TARGET_CHANGED")
+
+
+def test_stale_hold_release_from_replaced_mission_cannot_credit_bypass():
+    from salus_navigation.route_model import RoutePhase
+
+    job = {"key": ("old-mission", 0, 22), "stage": "validating",
+           "hold_id": "old-hold", "dispatched_ns": 10}
+    node = SimpleNamespace(
+        _lock=Lock(), _waypoint_bypass=job,
+        _mission=SimpleNamespace(mission_id="new-mission", phase=RoutePhase.ACTIVE),
+        _event=Mock(), _steady_now=Mock(return_value=12.),
+    )
+    event = SimpleNamespace(
+        component="nav_command_server", code="COLLISION_HOLD_RELEASED",
+        details=[SimpleNamespace(key="waypoint_hold_id", value="old-hold")],
+        stamp=SimpleNamespace(sec=0, nanosec=20),
+    )
+
+    RouteExecutorNode._on_bypass_event(node, event)
+
+    assert node._waypoint_bypass is job
+    node._event.assert_not_called()
+
+
+def test_replacing_mission_discards_inflight_bypass_and_late_release():
+    from salus_navigation.route_model import RouteMission, RoutePhase
+
+    old_mission_id = "old-mission"
+    pending_bypass = {
+        "key": (old_mission_id, 0, 22), "stage": "validating",
+        "hold_id": "old-hold",
+    }
+    point = RouteWaypoint(0., 0., 0., 0, map_x=0., map_y=0.)
+    request = SimpleNamespace(
+        loop=False, parent_patrol_id="", leg_spacing_m=0.,
+        chunk_span_m=20., chunk_max_waypoints=5, auto_yaw_policy="",
+    )
+    node = SimpleNamespace(
+        _preparation={
+            "epoch": 2, "request": request, "raw": [point], "converted": [point],
+        },
+        _preparation_rejection="", _pose=None,
+        get_parameter=Mock(return_value=SimpleNamespace(value=False)),
+        _mission=RouteMission(phase=RoutePhase.ACTIVE, mission_id=old_mission_id),
+        _waypoint_bypass=pending_bypass,
+        _recovery=SimpleNamespace(reset=Mock()), _recovery_clears=None,
+        _checkpoint_tracker=None, _checkpoint_tracker_key=None,
+        _reached_occurrences={(old_mission_id, 0, 21)}, _event=Mock(), _lock=Lock(),
+        _dispatch=Mock(),
+    )
+
+    RouteExecutorNode._activate_prepared(node, node._preparation)
+
+    assert node._mission.phase is RoutePhase.ACTIVE
+    assert node._mission.mission_id != old_mission_id
+    assert node._waypoint_bypass is None
+    assert node._reached_occurrences == set()
+    node._dispatch.assert_called_once()
+
+    stale_event = SimpleNamespace(
+        component="nav_command_server", code="COLLISION_HOLD_RELEASED",
+        details=[SimpleNamespace(key="waypoint_hold_id", value="old-hold")],
+        stamp=SimpleNamespace(sec=10, nanosec=0),
+    )
+    RouteExecutorNode._on_bypass_event(node, stale_event)
+
+    assert node._waypoint_bypass is None
+    assert not any(
+        call.args[1] in ("WAYPOINT_BYPASS_PREVIEW_ACCEPTED", "ROUTE_CHECKPOINT_SKIPPED")
+        for call in node._event.call_args_list
+    )
+
+
+def test_cancelling_during_bypass_discards_late_hold_release():
+    from salus_navigation.route_model import RouteMission, RoutePhase
+
+    class ImmediateFuture:
+        def add_done_callback(self, callback):
+            callback(self)
+
+        def result(self):
+            return SimpleNamespace(ok=True, error="")
+
+    future = ImmediateFuture()
+    cancel_goal = SimpleNamespace(call_async=Mock(return_value=future))
+    brake = SimpleNamespace(call_async=Mock(return_value=future))
+    mission = RouteMission(phase=RoutePhase.ACTIVE, mission_id="mission")
+    node = SimpleNamespace(
+        _lock=Lock(), _preparation_epoch=0, _preparation=None,
+        _preparation_rejection="", _waypoint_bypass={
+            "key": ("mission", 0, 22), "stage": "validating", "hold_id": "hold",
+        },
+        _goal_request_pending=True, _recovery=SimpleNamespace(reset=Mock()),
+        _recovery_clears=object(), _recovery_checkpoint_reached=True,
+        _checkpoint_tracker=object(), _checkpoint_tracker_key=object(),
+        _reached_occurrences={("mission", 0, 21)}, _action=None,
+        _action_future=None, _mission=mission, _goal_epoch=4,
+        _cancel_goal=cancel_goal, _brake=brake, _log_failed_brake=Mock(),
+        _nav_cancel_timeout_s=0.1, _event=Mock(),
+    )
+    response = SimpleNamespace(ok=False, error="")
+
+    RouteExecutorNode._cancel(node, None, response)
+    event = SimpleNamespace(
+        component="nav_command_server", code="COLLISION_HOLD_RELEASED",
+        details=[SimpleNamespace(key="waypoint_hold_id", value="hold")],
+        stamp=SimpleNamespace(sec=1, nanosec=0),
+    )
+    RouteExecutorNode._on_bypass_event(node, event)
+
+    assert response.ok and mission.phase is RoutePhase.CANCELLED
+    assert node._waypoint_bypass is None
+    assert node._goal_epoch == 5
+    cancel_goal.call_async.assert_called_once()
+    assert node._reached_occurrences == set()
+    # The late hold-release cannot emit the accepted/skip events after cancel.
+    assert not any(
+        call.args[1] in ("WAYPOINT_BYPASS_PREVIEW_ACCEPTED", "ROUTE_CHECKPOINT_SKIPPED")
+        for call in node._event.call_args_list
+    )
+
+
+def test_next_checkpoint_occurrence_tracks_loop_wrap_and_skips_synthetics():
+    from salus_navigation.blocked_waypoint import next_checkpoint_occurrence
+    from salus_navigation.route_model import PreparedRoute, RouteChunk
+
+    first = RouteWaypoint(0., 0., 0., 20, map_x=0., map_y=0.)
+    synthetic = replace(first, input_index=-1, key=False, map_x=2.)
+    last = replace(first, input_index=22, map_x=4.)
+    route = PreparedRoute((first, synthetic, last), True, 2, 2., 20., 3)
+    chunk = RouteChunk((last,), 2, 2, 4, (4,))
+
+    result = next_checkpoint_occurrence(route, chunk, (0, 22, 4), "mission")
+
+    assert result == (("mission", 5, 20), first, (0, 20, 5))
+    assert next_checkpoint_occurrence(
+        replace(route, loop=False), chunk, (0, 22, 4), "mission",
+    ) is None
+
+
+def test_lookahead_occupancy_prepares_diagnostic_candidate_without_dispatch(monkeypatch):
+    from salus_navigation.route_model import PreparedRoute, RouteChunk
+
+    active = RouteWaypoint(0., 0., 0., 20, map_x=0., map_y=0.)
+    blocked = replace(active, input_index=21, map_x=4.)
+    successor = replace(active, input_index=22, map_x=8.)
+    route = PreparedRoute((active, blocked, successor), True, 3, 4., 20., 3)
+    current_chunk = RouteChunk((active, blocked), 0, 1, 0, (0, 0))
+    candidate = RouteChunk((successor,), 2, 2, 0, (0,))
+    occupancy = SimpleNamespace(
+        observe=Mock(), confirmed=Mock(return_value=True),
+    )
+    node = SimpleNamespace(
+        _waypoint_occupancy_enabled=True, _mission=SimpleNamespace(
+            prepared=route, mission_id="mission",
+        ),
+        _chunk=current_chunk, _pose=SimpleNamespace(x=1., y=2.),
+        _lookahead_occupancy=occupancy,
+        _lookahead_occupancy_key=("mission", 0, 21),
+        _reported_lookahead_occupied_waypoint=None,
+        _guide_map=(grid(stamp=12.), 12.), _nav_goal_horizon_m=30.,
+        _event=Mock(), _send_chunk=Mock(), _dispatch=Mock(),
+    )
+    bypass = Mock(return_value=candidate)
+    monkeypatch.setattr("salus_navigation.route_executor_node.bypass_checkpoint", bypass)
+
+    RouteExecutorNode._observe_lookahead_checkpoint(node, ("mission", 0, 20))
+
+    occupancy.observe.assert_called_once()
+    bypass.assert_called_once()
+    provisional_chunk = bypass.call_args.args[1]
+    assert provisional_chunk.waypoints == (blocked,)
+    assert provisional_chunk.start == 1
+    node._event.assert_called_once_with(
+        DiagnosticStatus.WARN, "ROUTE_LOOKAHEAD_CHECKPOINT_OCCUPIED",
+        "future checkpoint occupancy confirmed for observation only",
+        mission_id="mission", loop_iteration=0, input_index=21,
+        active_input_index=20, candidate_successor_index=22,
+        reason_code="LOOKAHEAD_OCCUPIED",
+    )
+    node._send_chunk.assert_not_called()
+    node._dispatch.assert_not_called()

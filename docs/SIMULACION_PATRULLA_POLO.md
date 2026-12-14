@@ -237,9 +237,20 @@ resultado como validación de hardware. Ver el
 [`seguimiento Gazebo de invalidación`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-invalidation-followup-2026-12-14.md).
 La aparición dinámica del obstáculo se reprodujo también desde las dos poses
 exactas y ambas rutas avanzaron hasta WP24. La transición completa tardó
-3,069–3,522 s y no alcanzó el objetivo inicial de 2 s; falta muestrear las
-celdas del costmap alrededor del objeto en esas dos corridas. Ver
+3,069–3,522 s y no alcanzó el objetivo inicial de 2 s. Una auditoría repetida
+desde ambas poses observó 8 y 6 celdas 254 en el costmap bruto a 0,631–0,642 s
+de la inserción; esa transición también duró 2,967–3,023 s. Ver
 [`obstáculo dinámico desde ambas poses`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-exact-dynamic-2026-12-14.md).
+Una corrida adicional del build actual, con el ACK obligatorio, confirmó
+anclaje exacto, yaw −4,378067° despachado, 8 celdas 254 y avance por WP23/WP24;
+la transición tomó 3,574 s y no hubo timeout del ACK. Ver
+[`build actual y obstáculo dinámico`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-current-build-dynamic-2026-12-14.md).
+Los resultados de la auditoría están en
+[`muestras de costmap exactas`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-exact-dynamic-costmap-2026-12-14.md).
+El retiro tipado del obstáculo se probó desde las dos poses exactas: LiDAR y
+costmap confirmaron el despeje, el bypass provisional se invalidó, WP22 volvió
+a validarse y se alcanzaron WP22/WP23/WP24 sin acreditar un skip. Ver
+[`restauración exacta`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-exact-clear-2026-12-14.md).
 
 ### Cierre de la evaluación
 

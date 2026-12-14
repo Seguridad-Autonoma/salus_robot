@@ -143,6 +143,12 @@ autoridad de velocidad.
   ocupado por el bypass y conserva el yaw ya resuelto del sucesor. La función
   sigue siendo experimental y está desactivada por defecto; ver la
   [ficha de intención](../../docs/migration-evidence/intent/early-occupied-waypoint-bypass.md).
+- Con la evidencia de ocupación activa, el ejecutor también observa el
+  siguiente checkpoint real del loop con un acumulador independiente. Si se
+  confirma ocupado, publica `ROUTE_LOOKAHEAD_CHECKPOINT_OCCUPIED` y calcula el
+  siguiente waypoint candidato para diagnóstico. Esta observación no pide un
+  plan a Nav2 ni despacha objetivos; requiere evidencia Gazebo específica antes
+  de extenderla a una transición.
 - El despacho y la comprobación de llegada comparten las coordenadas
   de mapa preparadas. Para acreditar el terminal, el ejecutor comprueba
   una pose fresca y su cercanía al objetivo, incluso si Nav2 devuelve éxito.
