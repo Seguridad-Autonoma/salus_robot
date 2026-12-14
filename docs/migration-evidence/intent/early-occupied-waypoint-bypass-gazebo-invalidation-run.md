@@ -24,11 +24,21 @@ geometría del mundo comparte esas celdas o si el modelo no desapareció
 efectivamente del sensor.
 
 El evento no llegó a `WAYPOINT_BYPASS_PREVIEW_INVALIDATED`; tampoco se registró
-`ROUTE_CHECKPOINT_SKIPPED`. El servicio `GetRouteMissionState` terminó con
+`ROUTE_CHECKPOINT_SKIPPED`. Para el ACK, el último `updateCosts` instrumentado
+terminó en ROS 25,752 s. El plugin recibió la referencia nueva en ROS 26,001 s
+(dos poses, frame `map`) y volvió a recibir referencias hasta ROS 27,750 s, pero
+no volvió a ejecutar `updateBounds` ni `updateCosts` en ese intervalo. El
+timeout ocurrió con el reloj simulado avanzando aproximadamente a la par de la
+pared: entre las recepciones ROS 26,001–27,750 s pasaron 1,749 s ROS y
+1,738 s de pared (razón 1,006). Esta corrida no apunta a una discrepancia de
+reloj: el plugin no procesó las referencias y no publicó el ACK correspondiente. El log Nav2
+también registró `Failed to get result for compute_path_to_pose in node halt!`.
+
+El servicio `GetRouteMissionState` terminó con
 `active=False`, `paused=True`, `status=PAUSED`, 1 checkpoint alcanzado de 51 y
 `blocked_reason_text='ROUTE_PREFERENCE_ACK_TIMEOUT'`. Nav2 también registró
-`Failed to get result for compute_path_to_pose in node halt!`. El costmap siguió
-publicando sus ciclos y `cmd_vel_final` permaneció en cero con freno al 100 %.
+`/global_costmap/costmap_raw` siguió publicando muestras, mientras
+`cmd_vel_final` permaneció en cero con freno al 100 %.
 
 ## Resultado
 
