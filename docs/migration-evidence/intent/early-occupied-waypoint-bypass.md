@@ -113,6 +113,14 @@ preferencia no se marcó aplicada; no se desactivó el ACK ni se relajó la
 validación. Esa corrida no cuenta como validación de la revisión. En las
 corridas revisadas no ocurrió ese timeout.
 
+El 14/12 se verificaron en un contenedor Gazebo nuevo y compilado desde el SHA
+actual los parámetros `early_occupied_bypass=True`,
+`experimental_waypoint_occupancy_evidence=True` y
+`require_route_preference_ack=True`. La ruta avanzó parcialmente, sin alcanzar
+el checkpoint ocupado ni activar el bypass. El análisis detallado de relojes y
+el resultado de esa corrida quedan en
+[`verificación de parámetros Gazebo`](early-occupied-waypoint-bypass-gazebo-params-2026-12-14.md).
+
 ## Límites y validación pendiente
 
 - El perfil de inicio original todavía puede producir

@@ -2,6 +2,8 @@
 
 La repetición instrumentada de ACK y recorrido de patrulla se documenta por
 separado en [auditoría ACK y recorrido Polo](early-occupied-waypoint-bypass-gazebo-ackcycle-run.md).
+La consulta de parámetros y el análisis del timeout en un arranque nuevo se
+registran en [verificación de configuración del 14/12](early-occupied-waypoint-bypass-gazebo-params-2026-12-14.md).
 El intento de retirar el obstáculo durante el preview, que terminó sin poder
 confirmar el despeje en el costmap, está en
 [evidencia de invalidación](early-occupied-waypoint-bypass-gazebo-invalidation-run.md).
@@ -188,9 +190,10 @@ tolerancia y no equivale a diez ensayos.
   Sigue pendiente comprobar la restauración del waypoint después del despeje.
 - Reproducir las dos poses registradas por separado y caracterizar la salida
   con los datos de cada incidente.
-- Repetir la captura dinámica con registro directo de las celdas del costmap en
-  torno al bloque; esta corrida sí registró LiDAR, rechazo por clearance y la
-  admisión GridBased, sin aislar la muestra de celda.
+- La captura de auditoría ACK enlazada arriba confirmó celdas letales
+  directamente alrededor del bloque dinámico. Falta repetir esa captura y
+  hacerlo desde ambas poses de incidente; una muestra aislada no da cobertura
+  estadística.
 - Ampliar la matriz de perturbaciones pequeñas de posición y yaw; una
   repetición con +0,10 m en X y +1° pasó y queda registrada arriba. El intento
   anterior que se pausó por ACK está en
