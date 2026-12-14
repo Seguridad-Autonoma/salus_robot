@@ -121,15 +121,25 @@ el checkpoint ocupado ni activar el bypass. El análisis detallado de relojes y
 el resultado de esa corrida quedan en
 [`verificación de parámetros Gazebo`](early-occupied-waypoint-bypass-gazebo-params-2026-12-14.md).
 
+En una repetición posterior desde la pose exacta de `0_confirma_0`, la ruta
+reducida ancló sin desplazar la pose, omitió WP22 sin acreditarlo y llegó a
+WP23 y WP24. El ACK siguió habilitado; el yaw despachado para WP23 fue igual al
+original. Esta prueba no cubre la otra pose de incidente, el circuito completo
+ni las diez repeticiones Gazebo de V0–V4. Véanse el registro de ejecución y los
+límites en
+[`reproducción desde pose exacta hasta WP24`](early-occupied-waypoint-bypass-gazebo-exact-pose-2026-12-14.md).
+
 ## Límites y validación pendiente
 
-- El perfil de inicio original todavía puede producir
-  `anchor selection ambiguous_forward_segments`. Para la corrida completa se
-  conservó el trazado y se ancló el inicio al segmento entrante de WP21; el
-  cambio de perfil no alteró las anclas de la ruta.
+- El recorrido completo de 78 puntos produjo `ambiguous_forward_segments` en
+  esta pose y fue excluido. La ruta reducida que ejercitó el bypass ancló en el
+  segmento real de entrada a WP22. Falta reproducir la misión completa con una
+  entrada válida y documentar ese rechazo del anclaje sin relajar el criterio
+  que evita escoger un segmento ambiguo.
 - La vuelta completa de simulación se hizo una vez. No sustituye las diez
   repeticiones por escenario ni prueba la ausencia de colisiones.
-- Las dos poses de incidentes aún requieren reproducciones separadas. Una
+- La pose `0_confirma_0` ya tiene una reproducción reducida válida hasta WP24;
+  `1_confirma_0` todavía requiere una reproducción equivalente. Una
   inyección de obstáculo durante el bypass ya produjo un retorno LiDAR,
   rechazo por `clearance_degraded`, aceptación GridBased y avance a WP23/WP24;
   una repetición posterior también confirmó directamente celdas letales del
