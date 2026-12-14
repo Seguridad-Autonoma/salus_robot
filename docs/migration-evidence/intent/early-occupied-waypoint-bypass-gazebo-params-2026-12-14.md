@@ -30,8 +30,11 @@ ROS y 1,7385 s de pared (razón 1,006). Esto descarta una diferencia material
 entre reloj simulado y reloj monotónico como causa. La traza de esa corrida
 muestra que la capa recibió la ruta nueva pero no produjo ciclos posteriores
 de `updateBounds`/`updateCosts`, de modo que no publicó el ACK correspondiente.
-La causa por la que se interrumpió el ciclo de la capa sigue sin aislarse. No
-se quitó el requisito de ACK ni se relajó la validación. La repetición
+El log de Nav2 registra `Failed to get result for compute_path_to_pose in node
+halt!` y la cancelación del objetivo en el mismo intervalo. Es una pista
+temporal, no prueba que el árbol de comportamiento haya detenido el ciclo del
+costmap; la causa sigue sin aislarse. No se quitó el requisito de ACK ni se
+relajó la validación. La repetición
 instrumentada exitosa anterior aplicó el ACK en 0,200 s monotónicos y continuó
 al despacho; queda documentada en
 [la auditoría ACK y recorrido Polo](early-occupied-waypoint-bypass-gazebo-ackcycle-run.md).
