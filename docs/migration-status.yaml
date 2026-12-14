@@ -678,6 +678,7 @@ components:
     evidence:
       - docs/migration-evidence/intent/issue-315-loop-anchor-direction.md
       - docs/migration-evidence/intent/polo-navigation-defaults.md
+      - docs/migration-evidence/intent/polo-odometry-freshness.md
       - docs/decisions/0019-polo-navigation-contract.md
       - src/salus_navigation/salus_navigation/nav_command_server.py
       - src/salus_navigation/launch/safety_arbitration_sim.launch.py
