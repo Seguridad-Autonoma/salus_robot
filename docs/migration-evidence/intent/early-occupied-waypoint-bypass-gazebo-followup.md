@@ -73,6 +73,29 @@ validación. `ros2 param get` confirmó ambos parámetros de simulación
 habilitados. La corrida completa posterior también terminó sin eventos
 `ROUTE_PREFERENCE_ACK_TIMEOUT`.
 
+### Nueva reproducción de huella/margen offline
+
+Se generó una vista SVG V1/V2 para ambas capturas de incidente, cada par sobre
+la misma pose, objetivos, costmap y parámetros. La huella se proyecta a lo
+largo del plan Smac; el contorno resaltado marca la pose de menor despeje. Se
+midió el mayor crecimiento rectangular adicional de la huella hasta tocar una
+celda letal, con muestreo de trayectoria a 5 cm y búsqueda binaria de 1 cm
+aproximado sobre la cuadrícula de 25 cm:
+
+| Captura emparejada | V1, yaw de aproximación | V2, yaw original del sucesor |
+| --- | ---: | ---: |
+| Vuelta 1 | 2,455 m | 2,197 m |
+| Vuelta 2 | 1,898 m | 1,822 m |
+
+La medición es geométrica sobre el costmap guardado; no equivale a distancia
+continua exacta entre superficies ni a una prueba de colisión física. La
+huella usa el rectángulo canónico de Nav2 con su padding efectivo de 5 cm. Los
+mapas y la imagen permanecen fuera de Git, bajo
+`analisis-polo-22/early-occupied-waypoint-bypass/V1-V2-footprint-margin.svg`.
+Se puede regenerar con `tools/offline_smac_replay/render_footprint_margin.py`
+indicando la ruta local privada a `analisis-polo-22`. El script verifica que
+cada par use el mismo costmap y no copia coordenadas ni mapas al repositorio.
+
 ## Patrulla completa en simulación
 
 Con el código de revisión actual, otra corrida inició antes del checkpoint 21
@@ -118,6 +141,5 @@ la evidencia funcional.
   registros están en `/tmp/salus-polo-perturb-x-yaw.p7KxVbFC/`.
 - Comparar V0–V4 diez veces en Gazebo por escenario, guardando pose, trayectoria,
   margen mínimo de huella, tiempos y resultado del verificador.
-- Añadir visualizaciones de huella proyectada y margen mínimo a la comparación.
 - Completar la regresión de recuperación, invalidación, localización y
   seguridad, y ejecutar la validación completa del workspace para el SHA final.

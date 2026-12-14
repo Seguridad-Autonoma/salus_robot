@@ -216,13 +216,17 @@ original/seleccionado, resultado de path health, costmap y margen de huella.
 
 La comparación estadística offline V0–V4 y una transición acotada 21→23 en
 Gazebo quedaron registradas en
-`docs/migration-evidence/intent/early-occupied-waypoint-bypass.md`. Aún faltan
-una repetición ROS auditada que confirma yaw, ACK y llegada a WP23/WP24, además
-de una vuelta completa con obstáculos estáticos. Su registro separado está en
+`docs/migration-evidence/intent/early-occupied-waypoint-bypass.md`. La
+repetición ROS auditada confirmó yaw, ACK y llegada a WP23/WP24; una vuelta
+completa con obstáculos estáticos también terminó. Sus registros separados
+están en
 `docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-followup.md`.
-Todavía faltan repetir las dos poses de incidente, validar obstáculos dinámicos,
-perturbaciones de pose/yaw y V0–V4 en Gazebo. No activar el parámetro en un
-launch real ni usar este resultado como validación de hardware.
+La comparación privada V1/V2 incluye huellas proyectadas y márgenes mínimos;
+puede regenerarse con `tools/offline_smac_replay/render_footprint_margin.py`
+usando el análisis privado de `analisis-polo-22`. Todavía faltan repetir las dos
+poses de incidente, validar obstáculos dinámicos, perturbaciones de pose/yaw y
+V0–V4 en Gazebo. No activar el parámetro en un launch real ni usar este
+resultado como validación de hardware.
 
 ### Cierre de la evaluación
 

@@ -125,11 +125,10 @@ corridas revisadas no ocurrió ese timeout.
   se ha probado un obstáculo nuevo durante el rodeo ni pequeñas perturbaciones
   de pose/yaw.
 - Aún deben repetir V0–V4 dentro de Gazebo con diez repeticiones por caso y
-  guardar métricas,
-  trayectorias y mapas de margen en artefactos nuevos, sin modificar los datos
-  originales.
-- El SVG offline V1/V2 está en el análisis privado; no incluye huellas
-  proyectadas ni mapas de margen mínimo. Falta generar esas vistas.
+  guardar métricas y trayectorias en artefactos nuevos, sin modificar los datos
+  originales. La vista offline de huella/margen V1/V2 ya está generada; sus
+  métricas y reproducción se registran en
+  [`early-occupied-waypoint-bypass-gazebo-followup.md`](early-occupied-waypoint-bypass-gazebo-followup.md).
 - Debe verificarse la invalidación por cambio de misión/objetivo, pérdida de
   localización y cancelación. Si la ocupación desaparece antes de terminar la
   transición, se restaura el objetivo original; con hold activo, ese objetivo
