@@ -132,6 +132,7 @@ son:
 - [`reproducción desde pose exacta hasta WP24`](early-occupied-waypoint-bypass-gazebo-exact-pose-2026-12-14.md)
 - [`reproducción desde la segunda pose hasta WP24`](early-occupied-waypoint-bypass-gazebo-case1-2026-12-14.md)
 - [`repeticiones con perturbaciones pequeñas de pose/yaw`](early-occupied-waypoint-bypass-gazebo-pose-perturbations-2026-12-14.md)
+- [`intento dinámico desde la primera pose exacta`](early-occupied-waypoint-bypass-gazebo-exact-dynamic-attempt-2026-12-14.md)
 
 ## Límites y validación pendiente
 
@@ -147,7 +148,11 @@ son:
   por `clearance_degraded`, aceptación GridBased y avance a WP23/WP24; una
   repetición posterior también confirmó ocho celdas letales del costmap a
   1,39 m de la ubicación dinámica. Falta integrar este cambio dinámico con las
-  dos poses exactas. La repetición de invalidación con retiro `type=MODEL`
+  dos poses exactas. Un intento adicional desde la primera pose identificó un
+  fixture completo ambiguo y un fixture local cuyo action goal no llegó a
+  quedar activo; ambos se excluyen. El informe registra los artefactos y el
+  diagnóstico de anclaje para la siguiente repetición. La repetición de
+  invalidación con retiro `type=MODEL`
   corrigió el harness: `/scan_clean` quedó sin retorno, la costmap se despejó,
   el objetivo provisional se canceló y WP22 se revalidó bajo hold; la ruta
   avanzó a WP23 y WP24 sin saltear ni duplicar créditos. Los anteriores retiros
