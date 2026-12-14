@@ -1,5 +1,8 @@
 # Evidencia Gazebo — bypass anticipado del waypoint ocupado
 
+La repetición instrumentada de ACK y recorrido de patrulla se documenta por
+separado en [auditoría ACK y recorrido Polo](early-occupied-waypoint-bypass-gazebo-ackcycle-run.md).
+
 Fecha: 2026-12-14. Rama: `agent/early-occupied-waypoint-bypass`.
 
 ## Corrida acotada con auditoría ROS
@@ -172,6 +175,10 @@ tolerancia y no equivale a diez ensayos.
 
 ## Pendiente
 
+- La repetición instrumentada registrada en el archivo enlazado arriba confirmó
+  el salto del índice 20 al 21 y avanzó hasta WP24. En el ciclo siguiente llegó
+  al índice 17 y quedó en `NEEDS_OPERATOR` por `PLANNER_U_TURN`, conservando los
+  puntos pendientes y el freno. No cuenta como pase integral de patrulla.
 - Reproducir las dos poses registradas por separado y caracterizar la salida
   con los datos de cada incidente.
 - Repetir la captura dinámica con registro directo de las celdas del costmap en
