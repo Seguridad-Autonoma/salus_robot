@@ -72,9 +72,10 @@ class WaypointOccupancy:
         elif self._first_stamp is None:
             self._first_stamp = grid.stamp_s
 
-    def cleared(self, key, *, now):
+    def cleared(self, key, *, now, after_stamp=None):
         """Only a recent, known free footprint can undo a pending bypass."""
         return (self._clear and self._key == key
+                and (after_stamp is None or self._last_stamp > after_stamp)
                 and 0 <= now - self._received_at < 1.0)
 
     def suspected(self, key, *, now):

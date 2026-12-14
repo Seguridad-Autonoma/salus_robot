@@ -580,7 +580,7 @@ def test_checkpoint_wait_defers_dispatch_and_validates_successor():
     key = ("mission", 1, 36)
     chunk = object()
     node = SimpleNamespace(
-        _goal_epoch=2, _chunk=chunk, _checkpoint_wait=(2, chunk, key, 13.),
+        _goal_epoch=2, _chunk=chunk, _checkpoint_wait=(2, chunk, key, 13., 9.),
         _pending_waypoint_for_occupancy=lambda: (key, None),
         _steady_now=Mock(return_value=10.), _collision_stop=False,
         _waypoint_occupancy=SimpleNamespace(
@@ -594,12 +594,55 @@ def test_checkpoint_wait_defers_dispatch_and_validates_successor():
     node._begin_waypoint_bypass.assert_called_once()
     node._send_chunk.assert_not_called()
     assert node._checkpoint_wait is None
-    node._checkpoint_wait = (1, chunk, key, 13.)
+    node._checkpoint_wait = (1, chunk, key, 13., 9.)
     RouteExecutorNode._tick_checkpoint_wait(node)
     node._send_chunk.assert_not_called()
     assert node._checkpoint_wait is None
-    node._checkpoint_wait = (2, chunk, key, 13.)
+    node._checkpoint_wait = (2, chunk, key, 13., 9.)
     node._waypoint_occupancy.confirmed.return_value = False
     node._waypoint_occupancy.cleared.return_value = True
     RouteExecutorNode._tick_checkpoint_wait(node)
     node._send_chunk.assert_called_once()
+
+
+def test_nearby_handoff_requires_map_after_arrival_before_dispatch():
+    key = ("mission", 1, 36)
+    chunk = object()
+    point = RouteWaypoint(0., 0., 0., 36, map_x=0., map_y=0.)
+    evidence = WaypointOccupancy()
+    evidence.observe(key, point, grid(stamp=9.8), received_at=9.9)
+    node = SimpleNamespace(
+        _goal_epoch=2, _chunk=chunk, _checkpoint_wait=(2, chunk, key, 13.5, 10.),
+        _pending_waypoint_for_occupancy=lambda: (key, point),
+        _steady_now=Mock(return_value=10.), _collision_stop=False,
+        _waypoint_occupancy=evidence, _begin_waypoint_bypass=Mock(return_value=True),
+        _send_chunk=Mock())
+    RouteExecutorNode._tick_checkpoint_wait(node)
+    node._send_chunk.assert_not_called()
+    evidence.observe(key, point, grid(stamp=10.2), received_at=10.3)
+    node._steady_now.return_value = 10.4
+    RouteExecutorNode._tick_checkpoint_wait(node)
+    node._send_chunk.assert_called_once()
+    node._begin_waypoint_bypass.assert_not_called()
+
+
+def test_clear_approach_then_lethal_on_arrival_bypasses_before_nav2():
+    key = ("mission", 1, 36)
+    chunk = object()
+    point = RouteWaypoint(0., 0., 0., 36, map_x=0., map_y=0.)
+    evidence = WaypointOccupancy()
+    node = SimpleNamespace(
+        _goal_epoch=2, _chunk=chunk, _checkpoint_wait=(2, chunk, key, 14., 10.),
+        _pending_waypoint_for_occupancy=lambda: (key, point),
+        _steady_now=Mock(), _collision_stop=False, _waypoint_occupancy=evidence,
+        _begin_waypoint_bypass=Mock(return_value=True), _send_chunk=Mock())
+    for stamp in (9.9, 10.8, 11.9):
+        sample = grid(stamp=stamp) if stamp < 10 else grid((1.35, .1, 254), stamp=stamp)
+        evidence.observe(key, point, sample, received_at=stamp + .1)
+        node._steady_now.return_value = stamp + .1
+        RouteExecutorNode._tick_checkpoint_wait(node)
+        node._send_chunk.assert_not_called()
+        if stamp < 11:
+            node._begin_waypoint_bypass.assert_not_called()
+    node._begin_waypoint_bypass.assert_called_once()
+    assert node._checkpoint_wait is None

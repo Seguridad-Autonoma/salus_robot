@@ -154,6 +154,9 @@ class RouteExecutorNode(Node):
         self.declare_parameter("fromll_timeout_s", 2.0)
         self.declare_parameter("blocked_persistence_s", 1.5)
         self._checkpoint_wait = None
+        # Match the marking range of the global obstacle layer in both profiles.
+        self._checkpoint_refresh_range = float(
+            self.declare_parameter("checkpoint_refresh_range_m", 15.0).value)
         self._guide_map = None
         self._waypoint_occupancy = WaypointOccupancy()
         self._lookahead_occupancy = WaypointOccupancy()
@@ -1785,20 +1788,30 @@ class RouteExecutorNode(Node):
             if pending and eligible_checkpoint(pending[1]):
                 key, point = pending
                 now = self._steady_now()
+                arrival = self.get_clock().now().nanoseconds / 1e9
+                age = None
                 if self._guide_map is not None:
                     grid, received = self._guide_map
-                    age = self.get_clock().now().nanoseconds / 1e9 - grid.stamp_s
+                    age = arrival - grid.stamp_s
                     if 0 <= age < 1.0 and 0 <= now - received < 1.0:
                         self._waypoint_occupancy.observe(key, point, grid, received_at=received)
-                if self._waypoint_occupancy.suspected(key, now=now):
-                    self._checkpoint_wait = (self._goal_epoch, self._chunk, key, now + 3.)
-                    self.get_logger().info(f"CHECKPOINT_PRECHECK occupied index={key[2]}")
+                suspected = self._waypoint_occupancy.suspected(key, now=now)
+                nearby = (
+                    self._pose is not None and point.map_x is not None and point.map_y is not None
+                    and hypot(self._pose.x - point.map_x, self._pose.y - point.map_y)
+                    <= self._checkpoint_refresh_range
+                )
+                if suspected or nearby:
+                    # A clear map sampled on approach may predate sensor visibility.
+                    self._checkpoint_wait = (self._goal_epoch, self._chunk, key, now + 4., arrival)
+                    self.get_logger().info(
+                        f"CHECKPOINT_PRECHECK index={key[2]} suspected={suspected} age={age}")
                     self._tick_checkpoint_wait()
                     return
         self._send_chunk()
 
     def _tick_checkpoint_wait(self):
-        epoch, chunk, key, deadline = self._checkpoint_wait
+        epoch, chunk, key, deadline, arrival = self._checkpoint_wait
         pending = self._pending_waypoint_for_occupancy()
         if (epoch != self._goal_epoch or chunk is not self._chunk
                 or not pending or pending[0] != key):
@@ -1808,7 +1821,11 @@ class RouteExecutorNode(Node):
         if (not self._collision_stop and self._waypoint_occupancy.confirmed(key, now=now)
                 and self._begin_waypoint_bypass("checkpoint_precheck")):
             self._checkpoint_wait = None
-        elif self._waypoint_occupancy.cleared(key, now=now) or now >= deadline:
+        elif self._waypoint_occupancy.cleared(key, now=now, after_stamp=arrival):
+            self._checkpoint_wait = None
+            self._send_chunk()
+        elif now >= deadline:
+            self.get_logger().warn(f"CHECKPOINT_PRECHECK timeout index={key[2]}")
             self._checkpoint_wait = None
             self._send_chunk()
 

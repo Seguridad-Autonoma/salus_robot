@@ -143,6 +143,13 @@ autoridad de velocidad.
   ocupado por el bypass y conserva el yaw ya resuelto del sucesor. La función
   sigue siendo experimental y está desactivada por defecto; ver la
   [ficha de intención](../../docs/migration-evidence/intent/early-occupied-waypoint-bypass.md).
+- Con ambos parámetros activos, antes de enviar un checkpoint elegible a
+  distancia de marcado del LiDAR (`checkpoint_refresh_range_m`, 15 m por
+  defecto), se espera un mapa tomado después de la transición de tramo
+  para aceptarlo como libre. La ocupación requiere la misma confirmación
+  que durante la marcha. Si faltan datos concluyentes durante 4 s de reloj
+  monotónico, se solicita el plan original con sus verificaciones habituales.
+  Fuera de ese radio solo se espera si ya hay indicios de ocupación.
 - Con la evidencia de ocupación activa, el ejecutor también observa el
   siguiente checkpoint real del loop con un acumulador independiente. Si se
   confirma ocupado, publica `ROUTE_LOOKAHEAD_CHECKPOINT_OCCUPIED` y calcula el

@@ -88,3 +88,28 @@ sucesor a 0,84 s, DirectCandidate aceptado a 1,10 s, ROUTE_CHECKPOINT_SKIPPED
 a 2,16 s y desplazamiento superior a 10 cm a 2,45 s (tiempo de pared,
 ground truth muestreado cada ~60 ms). Cero solicitudes al punto ocupado.
 Una corrida, sin validación en hardware.
+
+### Llegada en marcha desde el tramo anterior
+
+En la vuelta completa previa, al acreditar el índice 19 se despacharon
+dos poses sin CHECKPOINT_PRECHECK. Hubo ocho búsquedas fallidas antes de
+confirmar el índice 20. No se guardó la edad ni el contenido del mapa de
+ese instante. Una repetición instrumentada de la versión anterior sí
+detectó la ocupación con un mapa de 0,21 s. La ventana de fallo identificada
+en código es el despacho inmediato con mapa previo libre, vencido o ausente.
+
+Para puntos elegibles dentro de 15 m se exige una observación libre
+posterior a la transición para despachar inmediatamente. Con ocupación se
+mantiene la confirmación de 1 s, la retención y la validación del sucesor.
+Tras 4 s de espera inconclusa se permite planificar el objetivo original.
+Pruebas de regresión con mapa libre anterior y actualización libre u ocupada.
+
+Gazebo aislado con R3, cuatro cajas, salida unos 78 m antes del giro y
+llegada por los índices 18 y 19. A 1×, desde la acreditación del 19,
+plan al sucesor aceptado a 2,01 s y desplazamiento de 10 cm tras liberar
+el freno a 5,69 s acumulados. Hubo esperas de odometría y vigencia del
+arco de arranque. Sin solicitudes a Nav2 para el punto ocupado.
+A 2×, el plan al sucesor se aceptó a 0,94 s y el movimiento se confirmó
+a 2,27 s de pared. En ambos ensayos ya había indicios al llegar. El caso de
+mapa libre seguido de ocupación se cubrió en la prueba automatizada, sin
+forzar datos del sensor en Gazebo.
