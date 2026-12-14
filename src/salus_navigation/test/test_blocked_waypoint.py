@@ -146,7 +146,7 @@ def test_confirmed_occupancy_starts_bypass_before_nav_failure(monkeypatch):
             target_index=36, loop_iteration=1,
         ),
         _nav_goal_horizon_m=20.,
-        _bypass_hold=hold,
+        _bypass_hold=hold, _early_hold=hold,
         _goal_epoch=0,
         _cancel_goal=SimpleNamespace(call_async=cancel),
         get_parameter=Mock(return_value=SimpleNamespace(value=2.)),
@@ -292,7 +292,7 @@ def test_cleared_occupancy_reacquires_hold_before_original_goal_dispatch():
         _waypoint_bypass=job, _steady_now=Mock(return_value=12.),
         _pose_sample_is_fresh=Mock(return_value=True),
         _retry_data_block=Mock(return_value=""),
-        _bypass_hold=hold, _mission=SimpleNamespace(target_index=37, loop_iteration=1),
+        _bypass_hold=hold, _early_hold=hold, _mission=SimpleNamespace(target_index=37, loop_iteration=1),
         _recovery=SimpleNamespace(reset=Mock()), _checkpoint_tracker_key="old",
         _prepare_checkpoint_tracker=Mock(), _publish_paths=Mock(), _send_chunk=Mock(),
         get_clock=Mock(return_value=SimpleNamespace(

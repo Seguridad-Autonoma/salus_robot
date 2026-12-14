@@ -1,5 +1,7 @@
 # Salteo anticipado de waypoints ocupados — Polo, 13/12/2026
 
+Última revisión y resultados de pérdida de pose y reemplazo en la [auditoría de entrega](polo-bypass-handoff.md). Los pendientes indicados debajo corresponden a las corridas previas.
+
 ## Hechos observados
 
 - La nota de incidentes del 13/12/2026 identifica dos esperas para el waypoint
@@ -144,6 +146,10 @@ son:
 - [`restauración al despejar desde ambas poses exactas`](early-occupied-waypoint-bypass-gazebo-exact-clear-2026-12-14.md)
 - [`corrida dinámica del build actual y ACK`](early-occupied-waypoint-bypass-gazebo-current-build-dynamic-2026-12-14.md)
 - [`intento de lookahead en Gazebo`](early-occupied-waypoint-bypass-gazebo-lookahead-attempt-2026-12-14.md)
+- [`lookahead dinámico inconcluso`](early-occupied-waypoint-bypass-gazebo-lookahead-dynamic-followup-2026-12-14.md)
+- [`lookahead con costmap de 1 Hz`](early-occupied-waypoint-bypass-gazebo-lookahead-default-costmap-2026-12-14.md)
+- [`ACK y revisión de relojes`](early-occupied-waypoint-bypass-ack-timing-followup-2026-12-14.md)
+- [`cancelación durante preview`](early-occupied-waypoint-bypass-gazebo-cancel-preview-2026-12-14.md)
 
 ## Límites y validación pendiente
 
@@ -181,8 +187,10 @@ son:
   de huella/margen V1/V2 ya está generada; sus métricas y reproducción se
   registran en
   [`early-occupied-waypoint-bypass-gazebo-followup.md`](early-occupied-waypoint-bypass-gazebo-followup.md).
-- Debe verificarse la invalidación por cambio de misión/objetivo, pérdida de
-  localización y cancelación. Si la ocupación desaparece antes de terminar la
+- Debe verificarse la invalidación por cambio de misión/objetivo y pérdida de
+  localización en Gazebo. La cancelación durante preview sí se ejercitó: el
+  servicio devolvió `ok`, Nav2 canceló su objetivo y se solicitó freno completo,
+  sin aceptar la candidata ni acreditar checkpoints. Si la ocupación desaparece antes de terminar la
   transición, se restaura el objetivo original; con hold activo, ese objetivo
   debe superar la misma validación antes de liberar el movimiento.
 - La auditoría de nueve intentos previos encontró que el request Gazebo omitía
@@ -194,9 +202,10 @@ son:
   y evidencia Gazebo. La restauración se reprodujo desde ambas poses exactas:
   la costmap llegó a cero celdas letales/desconocidas, WP22 se revalidó y alcanzó,
   y WP23/WP24 continuaron sin skip. Pruebas unitarias cubren además reemplazo de
-  misión, respuesta tardía, pérdida de pose y cancelación. Falta ejercitar por
-  separado esas tres invalidaciones en una corrida Gazebo si se requiere
-  evidencia extremo a extremo. Evidencia en
+  misión, respuesta tardía, pérdida de pose y cancelación. Falta ejercitar el
+  cambio de misión y la pérdida de localización en una corrida Gazebo si se
+  requiere evidencia extremo a extremo. La cancelación durante preview se
+  documenta por separado. Evidencia en
   [`restauración exacta`](early-occupied-waypoint-bypass-gazebo-exact-clear-2026-12-14.md),
   [`seguimiento Gazebo de invalidación`](early-occupied-waypoint-bypass-gazebo-invalidation-followup-2026-12-14.md)
   y en el [`primer intento`](early-occupied-waypoint-bypass-gazebo-invalidation-run.md).
@@ -204,12 +213,16 @@ son:
   parámetros consultados dentro del contenedor. El ACK obligatorio fue
   confirmado; el yaw −4,378067° se despachó y WP23/WP24 se alcanzaron sin
   acreditar WP22. La transición duró 3,574 s. No ocurrió un timeout; la razón
-  ROS/pared de 0,9986 no sugiere una anomalía del reloj simulado. No se bloqueó
-  el siguiente checkpoint, así que la nueva observación de Fase C tiene pruebas
-  unitarias pero aún no una corrida Gazebo específica. Un intento dedicado
-  creó el modelo sobre el waypoint futuro, pero no registró retorno LiDAR ni
-  celdas letales antes de alcanzar WP1/WP2; queda inconcluso y no se cuenta como
-  aceptación. Ver [`intento de lookahead`](early-occupied-waypoint-bypass-gazebo-lookahead-attempt-2026-12-14.md).
+  ROS/pared de 0,9986 no sugiere una anomalía del reloj simulado. El timeout
+  intermitente no se reprodujo y se conserva sin cambios el ACK basado en reloj
+  monotónico. Para Fase C, una corrida aislada con el costmap normal de 1 Hz
+  detectó WP2 por LiDAR y dos mapas letales separados por 1,347 s mientras WP1
+  seguía activo; `ROUTE_LOOKAHEAD_CHECKPOINT_OCCUPIED` seleccionó WP3 como
+  candidato diagnóstico. El candidato no se despachó ni se acreditaron puntos;
+  esta evidencia valida observación/selección, no una ejecución anticipada.
+  Otras corridas de lookahead sin evidencia suficiente permanecen excluidas.
+  Ver [`lookahead a 1 Hz`](early-occupied-waypoint-bypass-gazebo-lookahead-default-costmap-2026-12-14.md)
+  y [`auditoría del ACK`](early-occupied-waypoint-bypass-ack-timing-followup-2026-12-14.md).
 - No se ejecutó ni se ejecutará un launch real, una misión real, acceso de
   escritura a la Jetson ni despliegue desde esta tarea. La validación pendiente
   es exclusivamente de reproducción offline y simulación.

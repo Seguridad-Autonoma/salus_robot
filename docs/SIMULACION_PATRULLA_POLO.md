@@ -251,6 +251,20 @@ El retiro tipado del obstáculo se probó desde las dos poses exactas: LiDAR y
 costmap confirmaron el despeje, el bypass provisional se invalidó, WP22 volvió
 a validarse y se alcanzaron WP22/WP23/WP24 sin acreditar un skip. Ver
 [`restauración exacta`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-exact-clear-2026-12-14.md).
+El seguimiento de reloj monotónico confirmó que los ACK actuales se aplicaron
+en menos de 0,25 s; el timeout histórico no se reprodujo. Una corrida con el
+costmap habitual de 1 Hz observó WP2 bloqueado mientras WP1 seguía activo y
+emitió el evento diagnóstico de lookahead, sin adelantar el despacho ni
+acreditar puntos. La candidata sigue sin ejecución anticipada y no se cuenta
+como bypass aceptado. Ver
+[`auditoría del ACK`](migration-evidence/intent/early-occupied-waypoint-bypass-ack-timing-followup-2026-12-14.md)
+y [`lookahead dinámico inconcluso`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-lookahead-dynamic-followup-2026-12-14.md)
+y [`lookahead a 1 Hz`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-lookahead-default-costmap-2026-12-14.md).
+Una corrida E2E adicional canceló la misión al comenzar la previsualización del
+bypass: Nav2 confirmó la cancelación, se solicitó freno completo y no se aceptó
+ni acreditó ningún checkpoint. Sustitución de misión, pérdida de localización y
+resultado tardío siguen pendientes de E2E. Ver
+[`cancelación durante preview`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-cancel-preview-2026-12-14.md).
 
 ### Cierre de la evaluación
 

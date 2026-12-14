@@ -408,3 +408,15 @@ sin unidad y parten en false en el YAML base. El lanzamiento real activa el
 primero. `optional_prefix_bt` es la ruta del XML para guías prescindibles
 (cadena vacía fuera del perfil). Ver [parámetros y reversión](../../docs/runbooks/real-mvp.md)
 y [escenario de prueba](../../docs/SIMULACION_PATRULLA_POLO.md).
+
+### Validación de salida durante el salto anticipado
+
+El ejecutor renueva la autorización de una única retención a 40 Hz mientras
+la misión, objetivo, pose, mapa y ocupación siguen siendo válidos. El servidor
+de comandos exige esa autorización además del arco validado, odometría,
+escaneo, monitor, plan activo y control automático. El temporizador de 10 ms
+solo permite usar la última orden segura recibida desde la solicitud del arco
+durante menos de 50 ms y con la misma curvatura. Las líneas BYPASS_RESTART
+identifican por qué se mantiene la retención. El ejecutor revisa nuevamente
+las entradas al recibir COLLISION_HOLD_RELEASED antes de registrar el salto.
+Consultar la [auditoría final](../../docs/migration-evidence/intent/polo-bypass-handoff.md).

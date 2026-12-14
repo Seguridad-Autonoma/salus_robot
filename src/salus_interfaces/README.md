@@ -59,3 +59,13 @@
 `SetNavGoalLL.optional_prefix` y `CheckRouteGuides` permiten revisar las guías
 iniciales sin alterar el crédito de misión. Actualizar consumidores junto con
 los contratos según [ADR 0019](../../docs/decisions/0019-polo-navigation-contract.md).
+
+### Permiso para el salteo anticipado
+
+`WaypointBypassPermit` se publica en `/route_executor/bypass_permit` durante
+una retención solicitada mediante `/nav_command_server/hold_for_early_bypass`
+(std_srvs/Trigger). La respuesta identifica una única retención. El permiso
+no ordena movimiento. Solo es positivo si coincide el identificador, el motivo
+está vacío y ambos relojes conservan vigencia. Caduca en 100 ms como máximo
+y puede vencer antes por antigüedad de los datos. Los demás reinicios
+conservan sus comprobaciones. Compilar juntos interfaz y consumidores.

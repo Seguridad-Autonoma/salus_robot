@@ -42,7 +42,7 @@ from rclpy.qos import (
 )
 from robot_localization.srv import FromLL
 from salus_interfaces.msg import NavEvent, NavTelemetry, PathHealth
-from salus_interfaces.msg import PlannerTrace, WaypointArrival
+from salus_interfaces.msg import PlannerTrace, WaypointArrival, WaypointBypassPermit
 from salus_interfaces.srv import (
     BrakeNav, CancelNavGoal, CancelRouteMission, GetRouteMissionState,
     SetNavigationProfile, SetNavGoalLL, SetRouteMissionLL,
@@ -287,6 +287,13 @@ class RouteExecutorNode(Node):
         if self._waypoint_occupancy_enabled:
             self._bypass_hold = self.create_client(
                 Trigger, "/nav_command_server/hold_for_waypoint_bypass")
+            if self._early_occupied_bypass:
+                self._early_hold = self.create_client(
+                    Trigger, "/nav_command_server/hold_for_early_bypass")
+                self._permit_pub = self.create_publisher(
+                    WaypointBypassPermit, "/route_executor/bypass_permit", 1)
+                self.create_timer(.025, self._publish_bypass_permit,
+                                  clock=Clock(clock_type=ClockType.STEADY_TIME))
             self.create_subscription(NavEvent, "/nav_command_server/events",
                                      self._on_bypass_event, 10)
             self.create_subscription(Costmap, "/global_costmap/costmap_raw",
@@ -694,6 +701,7 @@ class RouteExecutorNode(Node):
         if previous.standalone_loop and previous.phase in (RoutePhase.ACTIVE, RoutePhase.PAUSED):
             self._event(DiagnosticStatus.OK, "ROUTE_LOOP_REPLACED", "loop route replaced",
                         mission_id=previous.mission_id)
+        RouteExecutorNode._revoke_bypass_permit(self)
         self._waypoint_bypass = None
         self._mission, self._preparation = mission, None
         self._event(
@@ -746,6 +754,12 @@ class RouteExecutorNode(Node):
                         reason_code="WAYPOINT_OCCUPIED",
                     )
                 self._observe_lookahead_checkpoint(key)
+                # Avoid another BT planning cycle while the 5 Hz recovery
+                # timer sleeps. Reuse all recovery gates under the same RLock.
+                if (getattr(self, "_early_occupied_bypass", False)
+                        and self._waypoint_bypass is None
+                        and self._waypoint_occupancy.confirmed(key, now=now)):
+                    self._tick_recovery()
             else:
                 self._lookahead_occupancy = WaypointOccupancy()
                 self._lookahead_occupancy_key = None
@@ -1033,7 +1047,8 @@ class RouteExecutorNode(Node):
         replacement = bypass_checkpoint(
             self._mission.prepared, self._chunk, occurrence,
             robot_xy=(self._pose.x, self._pose.y), horizon_m=self._nav_goal_horizon_m)
-        if replacement is None or not self._bypass_hold.service_is_ready():
+        hold = self._early_hold if early and not forward else self._bypass_hold
+        if replacement is None or not hold.service_is_ready():
             return False
         occupancy_map = getattr(self, "_guide_map", None)
         costmap_age_s = None
@@ -1073,13 +1088,13 @@ class RouteExecutorNode(Node):
 
     def _fail_waypoint_bypass(self, reason):
         job = self._waypoint_bypass
+        RouteExecutorNode._revoke_bypass_permit(self)
         self._waypoint_bypass = None
         self._chunk, self._mission.target_index, self._mission.loop_iteration = job["original"]
         self._target_offset = len(self._chunk.waypoints) - 1
         self._prepare_checkpoint_tracker()
         self._publish_paths()
         self._pause("ROUTE_WAYPOINT_BYPASS_FAILED")
-        self._cancel_goal.call_async(CancelNavGoal.Request()).add_done_callback(self._log_failed_cancel)
         self._event(DiagnosticStatus.ERROR, "ROUTE_BLOCKED_NEEDS_OPERATOR",
                     "waypoint bypass requires operator intervention", reason=reason)
         self._event(
@@ -1090,6 +1105,55 @@ class RouteExecutorNode(Node):
             transition_duration_s=max(0.0, self._steady_now() - job["started_at"]),
             costmap_age_s=job.get("costmap_age_s"),
         )
+
+    def _bypass_release_block(self, job, now, ros_ns):
+        if (self._mission.phase != RoutePhase.ACTIVE or self._mission.mission_id != job["key"][0]
+                or job["stage"] != "validating" or now >= job["deadline"]
+                or self._chunk is not (job["original"][0] if job.get("reverted")
+                                       else job["replacement"])):
+            return "target_changed"
+        if not self._pose_sample_is_fresh() or self._pose_heading_deg is None:
+            return "stale_pose"
+        if self._goal_request_pending or self._preference_dispatch is not None:
+            return "dispatch_pending"
+        if self._retry_data_block(now) or self._guide_map is None:
+            return "stale_path_inputs"
+        grid, received = self._guide_map
+        if not (0 <= ros_ns / 1e9 - grid.stamp_s < 1. and 0 <= now - received < 1.):
+            return "stale_map"
+        if job.get("reverted"):
+            return "" if self._waypoint_occupancy.cleared(job["key"], now=now) else "not_clear"
+        return "" if self._waypoint_occupancy.confirmed(job["key"], now=now) else "unconfirmed"
+
+    def _revoke_bypass_permit(self):
+        job = getattr(self, "_waypoint_bypass", None)
+        if job and job.get("early") and job.get("hold_id"):
+            stamp = self.get_clock().now().to_msg()
+            self._permit_pub.publish(WaypointBypassPermit(
+                hold_id=job["hold_id"], stamp=stamp, valid_until=stamp, reason="revoked"))
+
+    def _publish_bypass_permit(self):
+        with self._lock:
+            job = self._waypoint_bypass
+            if not job or not job.get("early") or not job.get("hold_id"):
+                return
+            stamp = self.get_clock().now()
+            now = self._steady_now()
+            reason = self._bypass_release_block(job, now, stamp.nanoseconds)
+            permit = WaypointBypassPermit(
+                hold_id=job["hold_id"], stamp=stamp.to_msg(), reason=reason)
+            expiry = stamp.nanoseconds
+            if not reason:
+                pose = self._pose_sample
+                limit = self._route_progress_pose_max_age_s
+                budget = min(.1, job["deadline"] - now,
+                             pose.received_steady_s + limit - now,
+                             self._guide_map[1] + 1. - now, self._path_inputs[1] + 1. - now)
+                expiry = min(expiry + int(budget * 1e9),
+                             int((pose.source_stamp_s + limit) * 1e9),
+                             int((self._guide_map[0].stamp_s + 1.) * 1e9))
+            permit.valid_until.sec, permit.valid_until.nanosec = divmod(expiry, 1_000_000_000)
+            self._permit_pub.publish(permit)
 
     def _bypass_occupancy_cleared(self, job, now):
         pending = self._pending_waypoint_for_occupancy()
@@ -1139,7 +1203,7 @@ class RouteExecutorNode(Node):
             if job["stage"] == "revert_cancel":
                 job.update(
                     stage="revert_hold",
-                    future=self._bypass_hold.call_async(Trigger.Request()),
+                    future=self._early_hold.call_async(Trigger.Request()),
                     deadline=now + 3.0,
                 )
                 return
@@ -1217,7 +1281,8 @@ class RouteExecutorNode(Node):
                 )
                 self._send_chunk()
                 return
-            job.update(stage="hold", future=self._bypass_hold.call_async(Trigger.Request()),
+            hold = self._early_hold if job.get("early") else self._bypass_hold
+            job.update(stage="hold", future=hold.call_async(Trigger.Request()),
                        deadline=now + 3.0)
             return
         if (
@@ -1265,11 +1330,11 @@ class RouteExecutorNode(Node):
                     or job["key"][0] != self._mission.mission_id
                     or self._mission.phase != RoutePhase.ACTIVE or stamp < job["dispatched_ns"]):
                 return
-            if (job.get("early") and not job.get("reverted")
-                    and self._bypass_occupancy_cleared(job, self._steady_now())):
+            if job.get("early") and self._bypass_release_block(
+                    job, self._steady_now(), self.get_clock().now().nanoseconds):
                 # Last-chance guard for a clearance arriving between timer ticks.
                 # The hold just released, so stop and retain the original checkpoint.
-                self._fail_waypoint_bypass("WAYPOINT_OCCUPANCY_CLEARED_AT_HANDOFF")
+                self._fail_waypoint_bypass("WAYPOINT_BYPASS_INVALID_AT_HANDOFF")
                 return
             self._waypoint_bypass = None
             if job.get("reverted"):
@@ -2149,7 +2214,49 @@ class RouteExecutorNode(Node):
                     or self._mission.phase != RoutePhase.ACTIVE):
                 self._preference_dispatch = None
                 return
-            waited = self._steady_now() - started
+            now = self._steady_now()
+            job = getattr(self, "_waypoint_bypass", None)
+            if job and job.get("early"):
+                if (not self._pose_sample_is_fresh() or now >= job["deadline"]
+                        or self._retry_data_block(now) in ("TF_STALE", "PATH_INPUTS_UNAVAILABLE")):
+                    self._preference_dispatch = None
+                    self._fail_waypoint_bypass("WAYPOINT_BYPASS_STALE_INPUTS")
+                    return
+                # Smac can finish the cancelled search several seconds after
+                # the action terminates. Keep braking if the map stopped
+                # cycling. Retry the ACK once, only on fresh evidence.
+                if job.get("await_map"):
+                    if self._retry_data_block(now) or self._guide_map is None:
+                        return
+                    grid, received = self._guide_map
+                    if (received <= started
+                            or not 0 <= self.get_clock().now().nanoseconds / 1e9 - grid.stamp_s < 1.
+                            or not (self._waypoint_occupancy.confirmed(job["key"], now=now)
+                                    or self._waypoint_occupancy.cleared(job["key"], now=now))):
+                        return
+                    job["await_map"] = False
+                    if not job.get("reverted") and self._waypoint_occupancy.cleared(job["key"], now=now):
+                        self._preference_dispatch = None
+                        self._goal_request_pending = False
+                        self._tick_waypoint_bypass()
+                        return
+                    self._preference_publication = None
+                    self._preference_dispatch = (epoch, chunk, now, request, require_validated_path)
+                    self._publish_preference_path()
+                    return
+                if (now - started >= 1.5 and "await_map" not in job and self._guide_map
+                        and self._guide_map[1] <= started):
+                    job["await_map"] = True
+                    self._event(DiagnosticStatus.WARN, "WAYPOINT_BYPASS_WAITING_MAP",
+                                "ACK expired without a new costmap; retaining brake")
+                    return
+                if self._retry_data_block(now):
+                    if now - started < 1.5:
+                        return
+                    self._preference_dispatch = None
+                    self._fail_waypoint_bypass("WAYPOINT_BYPASS_STALE_INPUTS")
+                    return
+            waited = now - started
             if waited >= 1.5:
                 self._preference_dispatch = None
                 self._pause("ROUTE_PREFERENCE_ACK_TIMEOUT")
@@ -2400,6 +2507,7 @@ class RouteExecutorNode(Node):
     def _pause(self, reason: str, *, cancel_goal: bool = True) -> None:
         bypass = getattr(self, "_waypoint_bypass", None)
         if bypass is not None:
+            RouteExecutorNode._revoke_bypass_permit(self)
             self._chunk, self._mission.target_index, self._mission.loop_iteration = bypass["original"]
             self._waypoint_bypass = None
         self._goal_request_pending = False
@@ -2433,6 +2541,7 @@ class RouteExecutorNode(Node):
             self._preparation_epoch += 1
             self._preparation_rejection = ""
             self._preparation = None
+            RouteExecutorNode._revoke_bypass_permit(self)
             self._waypoint_bypass = None
             self._goal_request_pending = False
             self._recovery.reset()
