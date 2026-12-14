@@ -143,6 +143,7 @@ son:
 - [`auditoría de celdas 254 desde ambas poses exactas`](early-occupied-waypoint-bypass-gazebo-exact-dynamic-costmap-2026-12-14.md)
 - [`restauración al despejar desde ambas poses exactas`](early-occupied-waypoint-bypass-gazebo-exact-clear-2026-12-14.md)
 - [`corrida dinámica del build actual y ACK`](early-occupied-waypoint-bypass-gazebo-current-build-dynamic-2026-12-14.md)
+- [`intento de lookahead en Gazebo`](early-occupied-waypoint-bypass-gazebo-lookahead-attempt-2026-12-14.md)
 
 ## Límites y validación pendiente
 
@@ -205,7 +206,10 @@ son:
   acreditar WP22. La transición duró 3,574 s. No ocurrió un timeout; la razón
   ROS/pared de 0,9986 no sugiere una anomalía del reloj simulado. No se bloqueó
   el siguiente checkpoint, así que la nueva observación de Fase C tiene pruebas
-  unitarias pero aún no una corrida Gazebo específica.
+  unitarias pero aún no una corrida Gazebo específica. Un intento dedicado
+  creó el modelo sobre el waypoint futuro, pero no registró retorno LiDAR ni
+  celdas letales antes de alcanzar WP1/WP2; queda inconcluso y no se cuenta como
+  aceptación. Ver [`intento de lookahead`](early-occupied-waypoint-bypass-gazebo-lookahead-attempt-2026-12-14.md).
 - No se ejecutó ni se ejecutará un launch real, una misión real, acceso de
   escritura a la Jetson ni despliegue desde esta tarea. La validación pendiente
   es exclusivamente de reproducción offline y simulación.

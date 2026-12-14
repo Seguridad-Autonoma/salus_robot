@@ -42,6 +42,7 @@ components:
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-exact-dynamic-costmap-2026-12-14.md
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-exact-clear-2026-12-14.md
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-current-build-dynamic-2026-12-14.md
+      - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-lookahead-attempt-2026-12-14.md
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass-ack-clock-review-2026-12-14.md
       - src/salus_navigation/test/test_blocked_waypoint.py
       - tools/test_real_runtime_container_identity.py
@@ -69,7 +70,10 @@ components:
       WP23/WP24; ACK waits remained below 0.25 s and ROS/elapsed ratio was
       0.9986. The transition took 3.574 s, outside the 2 s target. Phase C has
       unit coverage for observation/candidate selection; a Gazebo run with the
-      future checkpoint blocked remains open. No real-robot validation or deployment.
+      future checkpoint blocked remains open. A dedicated attempt created the
+      model on the future waypoint but logged no LiDAR/costmap evidence before
+      reaching WP1/WP2, so it is inconclusive and excluded from acceptance.
+      No real-robot validation or deployment.
   operational_history:
     source: legacy Cockpit session presentation and canonical SALUS operational signals
     target: salus_web history and Cockpit history module
