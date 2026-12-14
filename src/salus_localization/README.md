@@ -280,3 +280,43 @@ control with compensation disabled. False retains covariance propagation,
 heading, sensor transport and mount geometry; it never changes the real navsat
 path. Use only an explicit experimental wrapper, preserve its readback/debug
 `compensation_enabled`, and never promote false as a product configuration.
+
+### Protección GNSS experimental en el perfil global real
+
+El argumento de bringup `gnss_guard_mode` es string, default `off`, valores
+`off`, `shadow` o `active`. `off` conserva exactamente las entradas originales
+del EKF; `shadow` evalúa el guard con esas entradas directas y no solicita
+pausas; `active` conecta `/localization/gnss_guarded` y
+`/localization/heading_guarded` al EKF. Son herramientas de desarrollo:
+la protección nueva no está validada en hardware. Shadow observa decisiones
+contra el EKF directo y no representa por sí solo la trayectoria que tendría
+un EKF protegido.
+
+La política espera tres posiciones válidas, la confirmación de posición a
+0,5 m y tres pares de posición y rumbo distintos y recientes a 0,5 m y 5°.
+Antes de esa confirmación no aplica los rechazos de 3 m y 15°. Para el guard,
+RTK FIXED y fix deben ser recientes; cada covarianza horizontal debe estar en
+(0, 0,25] m². Tras seguimiento, una posición a más de 3 m se rechaza; diez
+posiciones discrepantes consecutivas y coherentes (intervalo ≤ 1 s, velocidad
+≤ 5 m/s más 0,3 m de tolerancia) producen `FAULT`. La pérdida de EKF durante
+seguimiento también produce `FAULT`. Un salto aislado no autoriza recuperar.
+
+En `active`, `/localization/gnss_guard/pause_due` (`std_msgs/Bool`, reliable,
+transient-local, profundidad 1) solicita detener y cancelar navegación; el
+servidor y el ejecutor conservan una pausa hasta liberación explícita. La
+relocalización se solicita con `/localization/gnss_guard/relocalize` (`Trigger`)
+y exige fallo, RTK reciente y diez fixes coherentes con telemetría reciente de
+velocidad ≤ 0,03 m/s. Tras ello todavía debe completarse alineación: no se
+reanuda la misión. El operador debe comprobar consistencia y liberar los holds
+con `/nav_command_server/release_localization_pause` y
+`/route_executor/release_localization_pause` (`Trigger`); ninguna liberación
+reenvía una misión. Estos servicios no sustituyen los procedimientos de campo.
+
+`/localization/gnss_guard/status` (`diagnostic_msgs/DiagnosticArray`, reliable
+profundidad 10) es producido por el guard y observado por el grabador de
+incidentes. Contiene estado, errores, calidad, covarianzas, contadores, motivo,
+edad de corrección, duración de adquisición, transiciones y pausa. Los datos
+protegidos son `nav_msgs/Odometry` e `sensor_msgs/Imu`, reliable profundidad 10;
+sólo los consume el EKF en `active`. Se conservan los stamps y covarianzas
+originales incluso en las correcciones limitadas: ese tratamiento aún requiere
+comparación cuantitativa con una alternativa que modele la incertidumbre.

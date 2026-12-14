@@ -125,3 +125,15 @@ def test_ground_plane_grows_to_enclose_large_relative_route() -> None:
     assert MODULE._ground_plane_size_m(
         [{"east_m": -260.0, "north_m": 10.0}, {"east_m": 5.0, "north_m": 520.0}]
     ) == 1140.0
+
+
+def test_prepared_xy_matches_geographiclib_at_patrol_distance():
+    x, y = MODULE._local_xy(-31.48742706494346, -64.23774173511816, -31.4858037, -64.241057)
+    assert abs(x - 315.) < .001
+    assert abs(y + 180.) < .001
+
+
+def test_spawn_heading_uses_rotated_map_axes():
+    source = {"x": 0., "y": 0.}
+    north = {"x": .001, "y": 0.}
+    assert abs(MODULE._heading_to(source, north, 90.)) < 1e-9

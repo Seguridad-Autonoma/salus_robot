@@ -36,5 +36,6 @@ export SALUS_DIRECT_PATH_PROBE=true
 exec ros2 launch salus_bringup sim_operational.launch.py "${args[@]}" \
   headless:=true rviz:=false runtime_dir:="$runtime" nav2_params_file:="$profile" \
   require_fresh_route_start_pose:=true patrol_turn_profile:=r3 \
-  orientation_source:=external_heading experimental_collision_hold:=true \
+  orientation_source:="${SALUS_POLO_ORIENTATION_SOURCE:-external_heading}" \
+  gnss_guard_mode:="${SALUS_POLO_GNSS_GUARD_MODE:-off}" experimental_collision_hold:=true \
   require_route_preference_ack:=true

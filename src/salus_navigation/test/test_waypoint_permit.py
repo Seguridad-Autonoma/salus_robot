@@ -170,3 +170,12 @@ def test_revocation_overrides_unexpired_permission():
     route._revoke_bypass_permit()
     assert not server._try_restart_locked(cmd, 10.)
     server._publish.assert_not_called()
+
+
+def test_localization_pause_prevents_consuming_restart_permission():
+    route, server, cmd = setup_transition()
+    route._publish_bypass_permit()
+    server._localization_paused = True
+    assert not server._try_restart_locked(cmd, 10.)
+    assert server._arbiter.predicted_collision_latched
+    server._publish.assert_not_called()

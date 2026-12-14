@@ -234,6 +234,8 @@ class NavCommandServer(Node):
         p = lambda name: self.get_parameter(name).value
         self._lock = threading.Lock()
         self._remote_link_paused = False
+        self._localization_paused = False
+        self._localization_fault_active = False
         self._arbiter = CommandArbiter(
             manual_timeout_s=float(p("manual_cmd_timeout_s")),
             monitor_timeout_s=float(p("collision_monitor_timeout_s")),
@@ -328,9 +330,16 @@ class NavCommandServer(Node):
         self.create_subscription(
             Bool, "/salus/remote_link_pause_due", self._on_remote_link_pause, keepout_qos,
         )
+        self.create_subscription(
+            Bool, "/localization/gnss_guard/pause_due", self._on_localization_pause, keepout_qos,
+        )
         self.create_service(
             Trigger, "/nav_command_server/release_remote_link_pause",
             self._release_remote_link_pause, callback_group=self._service_group,
+        )
+        self.create_service(
+            Trigger, "/nav_command_server/release_localization_pause",
+            self._release_localization_pause, callback_group=self._service_group,
         )
         self.create_service(BrakeNav, str(p("brake_service")), self._on_brake, callback_group=self._service_group)
         self.create_service(SetManualMode, str(p("set_manual_mode_service")), self._on_set_manual_mode, callback_group=self._service_group)
@@ -382,10 +391,33 @@ class NavCommandServer(Node):
             response.success = True
             return response
 
+    def _on_localization_pause(self, message: Bool) -> None:
+        with self._lock:
+            previous = self._localization_paused
+            self._localization_fault_active = bool(message.data)
+            if message.data:
+                self._localization_paused = True
+                self._restart_permission = self._waypoint_permit = None
+            if message.data and not previous:
+                self._publish(self._arbiter.stop(CmdVelFinal.SOURCE_SAFETY, 100))
+        if message.data and not previous:
+            self._cancel_goal("GNSS localization discrepancy", apply_brake=False)
+            self._event(DiagnosticStatus.ERROR, "LOCALIZATION_PAUSED", "GNSS localization discrepancy")
+
+    def _release_localization_pause(self, _request, response):
+        with self._lock:
+            if self._localization_fault_active or self._goal_active_locked() or self._arbiter.manual_enabled:
+                response.message = "Localization fault, previous goal or manual control is active"
+                return response
+            self._localization_paused = False
+            response.success = True
+            response.message = "Localization hold released; no mission was resumed"
+            return response
+
     def _publish(self, command: CmdVelFinal) -> None:
-        if (getattr(self, "_remote_link_paused", False)
-                and command.source == CmdVelFinal.SOURCE_AUTO and not command.brake_pct):
-            command = CommandArbiter.stop(CmdVelFinal.SOURCE_AUTO)
+        if ((getattr(self, "_remote_link_paused", False) or getattr(self, "_localization_paused", False))
+                and command.source == CmdVelFinal.SOURCE_AUTO):
+            command = CommandArbiter.stop(CmdVelFinal.SOURCE_AUTO, command.brake_pct)
         self._final_pub.publish(command)
 
     def _event(self, severity: int, code: str, message: str, **details: str) -> int:
@@ -598,6 +630,8 @@ class NavCommandServer(Node):
         )
 
     def _try_restart_locked(self, message, now_s):
+        if getattr(self, "_localization_paused", False):
+            return self._restart_wait("localization_pause")
         permission = self._restart_permission
         odom = self._restart_odometry
         if permission is None:
@@ -905,6 +939,8 @@ class NavCommandServer(Node):
         with self._lock:
             if getattr(self, "_remote_link_paused", False):
                 return "remote link pause is active"
+            if getattr(self, "_localization_paused", False):
+                return "localization pause is active"
             if self._arbiter.manual_enabled:
                 return "manual control enabled; disable manual mode to send goals"
             replacing = self._goal_active_locked()
@@ -928,6 +964,8 @@ class NavCommandServer(Node):
         with self._lock:
             if getattr(self, "_remote_link_paused", False):
                 return "remote link pause is active"
+            if getattr(self, "_localization_paused", False):
+                return "localization pause is active"
             if self._arbiter.manual_enabled:
                 return "manual control enabled; disable manual mode to send goals"
             if self._goal_active_locked():

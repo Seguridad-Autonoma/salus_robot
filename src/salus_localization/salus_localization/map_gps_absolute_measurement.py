@@ -16,23 +16,7 @@ from tf2_ros import Buffer, TransformException, TransformListener
 from .gnss_antenna_compensation import (MapHeading, MapHeadingHistory, compensate_antenna, rotate_covariance)
 from robot_localization.srv import FromLL
 from sensor_msgs.msg import NavSatFix
-
-
-def project_fix(
-    latitude: float,
-    longitude: float,
-    datum_lat: float,
-    datum_lon: float,
-    datum_yaw_deg: float = 0.0,
-) -> tuple[float, float]:
-    """Project WGS84 into the datum-aligned map frame used by simulation."""
-    north = (latitude - datum_lat) * 111_320.0
-    east = (longitude - datum_lon) * 111_320.0 * math.cos(math.radians(datum_lat))
-    yaw_rad = math.radians(datum_yaw_deg)
-    return (
-        math.cos(yaw_rad) * east + math.sin(yaw_rad) * north,
-        -math.sin(yaw_rad) * east + math.cos(yaw_rad) * north,
-    )
+from .sim_geodesy import project_fix
 
 
 class MapGpsAbsoluteMeasurement(Node):

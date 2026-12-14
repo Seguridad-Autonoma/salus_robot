@@ -54,8 +54,9 @@ def orientation():
 
 def fix():
     msg=NavSatFix();msg.header.stamp.sec=8;msg.header.frame_id='gps_link'
-    msg.latitude=-31.4858037+0.2/111320
-    msg.longitude=-64.2410570+0.66/(111320*math.cos(math.radians(-31.4858037)))
+    # GeographicLib LocalCartesian.Reverse(0.66, 0.20, 0)
+    msg.latitude=-31.48580189621305
+    msg.longitude=-64.24105005385080
     msg.status.status=0
     msg.position_covariance_type=msg.COVARIANCE_TYPE_DIAGONAL_KNOWN
     msg.position_covariance=[0.0004,0.0,0.0,0.0,0.0004,0.0,0.0,0.0,0.0016]

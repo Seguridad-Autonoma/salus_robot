@@ -79,7 +79,8 @@ def select_anchor(
     or perpendicular to the heading cannot win by being closer. Among forward
     candidates, a segment must be no worse in both lateral distance and
     heading difference to dominate another. If the criteria trade off, the
-    choice is ambiguous and rejected.
+    choice is ambiguous unless the two segments share a reached checkpoint
+    and the robot is better aligned with its exit.
     """
     if not route.loop:
         return AnchorSelection(
@@ -122,12 +123,14 @@ def select_anchor(
 
     # Preserve loop entry near a checkpoint when the robot is just beyond
     # the finite projection of its outgoing segment.
+    reached = []
     for left, point in enumerate(points):
         right = (left + 1) % len(points)
         start = (point.map_x or 0.0, point.map_y or 0.0)
         distance = hypot(x - start[0], y - start[1])
         if distance > reached_tolerance_m:
             continue
+        reached.append(left)
         next_point = points[right]
         dx = (next_point.map_x or 0.0) - start[0]
         dy = (next_point.map_y or 0.0) - start[1]
@@ -169,6 +172,17 @@ def select_anchor(
         )
         for other in forward
     )]
+    # At a reached vertex, position noise along the incoming leg can give
+    # it a smaller lateral error even when heading clearly favors the exit.
+    # Never break ties between unrelated legs or bypass a second close point.
+    if len(best_candidates) == len(forward) == 2:
+        incoming, outgoing = sorted(forward, key=lambda c: c.heading_error_deg, reverse=True)
+        shared = outgoing.segment_start_index
+        if (incoming.segment_end_index == shared and reached == [shared]
+                and points[shared].key and points[shared].role == "normal"
+                and not points[shared].action_json
+                and outgoing.heading_error_deg < incoming.heading_error_deg):
+            best_candidates = [outgoing]
     if len(best_candidates) != 1:
         return AnchorSelection(None, "ambiguous_forward_segments", tuple(candidates))
     return AnchorSelection(

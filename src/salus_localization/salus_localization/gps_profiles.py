@@ -12,6 +12,7 @@ import math
 import random
 
 from sensor_msgs.msg import NavSatFix, NavSatStatus
+from .sim_geodesy import geodetic_offset
 
 
 GPS_RNG_OFFSET = 401
@@ -169,19 +170,6 @@ def resolve_gps_profile(name: str) -> SimGpsProfile:
         return LEGACY_PROFILES[str(name).strip().lower()]
     except KeyError as exc:
         raise ValueError("Unsupported gps_profile: " + str(name)) from exc
-
-
-def geodetic_offset(
-    latitude_deg: float, longitude_deg: float, north_m: float, east_m: float
-) -> tuple[float, float]:
-    """Apply a local north/east displacement to a geodetic coordinate."""
-    meters_per_degree = 111_320.0
-    return (
-        latitude_deg + north_m / meters_per_degree,
-        longitude_deg
-        + east_m
-        / (meters_per_degree * max(1e-6, abs(math.cos(math.radians(latitude_deg))))),
-    )
 
 
 @dataclass(order=True)

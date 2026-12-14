@@ -40,6 +40,7 @@ def generate_launch_description() -> LaunchDescription:
 
     return LaunchDescription([
         DeclareLaunchArgument("incident_recording", default_value="false"),
+        DeclareLaunchArgument("gnss_guard_mode", default_value="off"),
         DeclareLaunchArgument("incident_root", default_value="runtime/incidents"),
         DeclareLaunchArgument("incident_context_json", default_value=""),
         DeclareLaunchArgument("incident_costmap_max_hz", default_value="0.5"),
@@ -175,7 +176,7 @@ def generate_launch_description() -> LaunchDescription:
         _include(
             "salus_localization",
             "global_localization_real.launch.py",
-            {},
+            {"gnss_guard_mode": LaunchConfiguration("gnss_guard_mode")},
         ),
         _include("salus_perception", "perception_real.launch.py", {}),
         _include(

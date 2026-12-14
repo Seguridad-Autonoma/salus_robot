@@ -181,6 +181,8 @@ class RouteExecutorNode(Node):
         self.declare_parameter("profile_transaction_timeout_s", 24.0)
         self._lock = threading.RLock()
         self._remote_link_paused = False
+        self._localization_paused = False
+        self._localization_fault_active = False
         self._mission = RouteMission()
         self._preparation = None
         self._preparation_epoch = 0
@@ -312,6 +314,9 @@ class RouteExecutorNode(Node):
         self.create_subscription(
             Bool, "/salus/remote_link_pause_due", self._on_remote_link_pause, route_path_qos,
         )
+        self.create_subscription(
+            Bool, "/localization/gnss_guard/pause_due", self._on_localization_pause, route_path_qos,
+        )
         self._mission_path = self.create_publisher(
             Path, "/route_executor/mission_path", route_path_qos
         )
@@ -323,6 +328,9 @@ class RouteExecutorNode(Node):
         )
         self.create_service(
             Trigger, "/route_executor/release_idle_remote_link", self._release_idle_remote_link,
+        )
+        self.create_service(
+            Trigger, "/route_executor/release_localization_pause", self._release_localization_pause,
         )
         self.create_service(SetRouteMissionLL, "/route_executor/set_route_mission_ll", self._set)
         self.create_service(CancelRouteMission, "/route_executor/cancel_route_mission", self._cancel)
@@ -448,6 +456,30 @@ class RouteExecutorNode(Node):
             self._preparation_rejection = "ROUTE_REMOTE_LINK_PAUSED"
             self._pause("ROUTE_REMOTE_LINK_PAUSED", cancel_goal=False)
 
+    def _on_localization_pause(self, message: Bool) -> None:
+        with self._lock:
+            previous = self._localization_paused
+            self._localization_fault_active = bool(message.data)
+            if message.data:
+                self._localization_paused = True
+            if message.data and not previous:
+                self._preparation_epoch += 1
+                self._preparation = None
+                self._preparation_rejection = "ROUTE_LOCALIZATION_PAUSED"
+                self._pause("ROUTE_LOCALIZATION_PAUSED", cancel_goal=False)
+
+    def _release_localization_pause(self, _request, response):
+        with self._lock:
+            if self._localization_fault_active or self._mission.phase in (RoutePhase.ACTIVE, RoutePhase.PREPARING):
+                response.message = "Localization fault or active mission"
+                return response
+            self._localization_paused = False
+            if self._preparation_rejection == "ROUTE_LOCALIZATION_PAUSED":
+                self._preparation_rejection = ""
+            response.success = True
+            response.message = "Localization hold released; no mission was resumed"
+            return response
+
     def _release_idle_remote_link(self, _request, response):
         with self._lock:
             if self._mission.phase in (RoutePhase.ACTIVE, RoutePhase.PREPARING, RoutePhase.PAUSED):
@@ -500,6 +532,9 @@ class RouteExecutorNode(Node):
         with self._lock:
             if getattr(self, "_remote_link_paused", False):
                 response.ok, response.error = False, "remote link pause is active"
+                return response
+            if getattr(self, "_localization_paused", False):
+                response.ok, response.error = False, "localization pause is active"
                 return response
             self._preparation_epoch += 1
             self._preparation_rejection = ""

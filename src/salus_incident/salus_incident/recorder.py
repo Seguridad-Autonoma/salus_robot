@@ -33,7 +33,9 @@ TOPICS = frozenset("""
 /lookahead_point /lookahead_collision_arc /path_health /tf /tf_static
 /odometry/global /odometry/local /odometry/gps /imu/data /imu/data_global
 /salus/gps/fix /salus/imu/data /gps/filtered /gps/rtk_status /gps/course_heading
-/localization/orientation /scan /scan_clean /local_costmap/costmap
+/localization/orientation /localization/gnss_guard/status /localization/gnss_guarded
+/localization/heading_guarded /salus/hardware/gnss_primary/rtk_status /odometry/local_global
+/scan /scan_clean /local_costmap/costmap
 /local_costmap/costmap_updates /global_costmap/costmap /global_costmap/costmap_updates
 /collision_monitor_state /nav_command_server/events /nav_command_server/telemetry
 /cmd_vel /cmd_vel_safe /cmd_vel_final /controller/drive_telemetry /rosout

@@ -12,11 +12,19 @@ import argparse
 import json
 import math
 import os
+import sys
 from pathlib import Path
 from typing import Any
 import xml.etree.ElementTree as ET
 
 import yaml
+
+# The host preparation tool also runs without a sourced ROS installation.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "salus_localization"))
+try:
+    from salus_localization.sim_geodesy import project_fix as _local_xy
+finally:
+    sys.path.pop(0)
 
 
 DEFAULT_CONTAINER_ROOT = "/ros2_ws"
@@ -88,18 +96,12 @@ def _profile_indices(record: dict[str, Any], count: int) -> dict[str, Any]:
     return profile
 
 
-def _local_xy(latitude: float, longitude: float, datum_lat: float, datum_lon: float) -> tuple[float, float]:
-    north = (latitude - datum_lat) * 111_320.0
-    east = (longitude - datum_lon) * 111_320.0 * math.cos(math.radians(datum_lat))
-    return east, north
-
-
-def _heading_to(source: dict[str, Any], target: dict[str, Any]) -> float:
+def _heading_to(source: dict[str, Any], target: dict[str, Any], yaw_deg: float = 0.0) -> float:
     source_lat = _as_finite_coordinate(source.get("x"), "datum latitude")
     source_lon = _as_finite_coordinate(source.get("y"), "datum longitude")
     target_lat = _as_finite_coordinate(target.get("x"), "departure latitude")
     target_lon = _as_finite_coordinate(target.get("y"), "departure longitude")
-    east, north = _local_xy(target_lat, target_lon, source_lat, source_lon)
+    east, north = _local_xy(target_lat, target_lon, source_lat, source_lon, yaw_deg)
     if math.hypot(east, north) <= 1.0e-6:
         raise RoutePreparationError("datum and selected departure waypoint coincide")
     return math.atan2(north, east)
@@ -196,7 +198,7 @@ def prepare_artifacts(
     datum_lat = _as_finite_coordinate(datum.get("x"), "datum latitude")
     datum_lon = _as_finite_coordinate(datum.get("y"), "datum longitude")
     datum_yaw_deg = _as_finite_coordinate(datum_yaw_deg, "datum yaw")
-    spawn_yaw = _heading_to(datum, waypoints[departure_index])
+    spawn_yaw = _heading_to(datum, waypoints[departure_index], datum_yaw_deg)
 
     output_dir.mkdir(parents=True, exist_ok=False)
     runtime_dir = output_dir / "runtime"
