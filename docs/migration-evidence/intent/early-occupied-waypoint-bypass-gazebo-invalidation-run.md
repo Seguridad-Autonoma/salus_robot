@@ -1,5 +1,12 @@
 # Intento Gazebo — invalidación del bypass al despejar el waypoint
 
+> Auditoría posterior: el request de retiro de esta corrida no especificó
+> `ignition.msgs.Entity.type=MODEL`. La respuesta `data: true` no prueba que
+> Gazebo quitara la caja; las celdas letales persistentes y el timeout no se
+> deben atribuir a un modelo retirado. Esta corrida queda como antecedente
+> inconcluso. La verificación corregida con request tipado se documenta en
+> [`seguimiento de invalidación`](early-occupied-waypoint-bypass-gazebo-invalidation-followup-2026-12-14.md).
+
 Fecha: 2026-12-14. Rama `agent/early-occupied-waypoint-bypass`, SHA cargado
 `d840963`. Corrida aislada en `salus-robot:humble-dev`, `--network none`, ROS
 domain 131, workspace de solo lectura. Se recompilaron 14 paquetes. El plugin

@@ -137,9 +137,12 @@ autoridad de velocidad.
   confirmada durante al menos 1 s en un checkpoint normal puede iniciar el
   bypass antes de que Nav2 agote sus reintentos. El ejecutor cancela el objetivo
   activo, solicita la retención de colisión y envía el siguiente checkpoint por
-  la validación habitual. No acredita el waypoint ocupado y conserva el yaw ya
-  resuelto del sucesor. La función sigue siendo experimental y está desactivada
-  por defecto; ver la [ficha de intención](../../docs/migration-evidence/intent/early-occupied-waypoint-bypass.md).
+  la validación habitual. Si la ocupación se despeja mientras valida ese
+  sucesor, cancela el objetivo provisional, rearma el hold y revalida el
+  checkpoint original antes de liberar el movimiento. No acredita el waypoint
+  ocupado por el bypass y conserva el yaw ya resuelto del sucesor. La función
+  sigue siendo experimental y está desactivada por defecto; ver la
+  [ficha de intención](../../docs/migration-evidence/intent/early-occupied-waypoint-bypass.md).
 - El despacho y la comprobación de llegada comparten las coordenadas
   de mapa preparadas. Para acreditar el terminal, el ejecutor comprueba
   una pose fresca y su cercanía al objetivo, incluso si Nav2 devuelve éxito.

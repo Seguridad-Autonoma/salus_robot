@@ -223,11 +223,18 @@ están en
 `docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-followup.md`.
 La comparación privada V1/V2 incluye huellas proyectadas y márgenes mínimos;
 puede regenerarse con `tools/offline_smac_replay/render_footprint_margin.py`
-usando el análisis privado de `analisis-polo-22`. Todavía faltan repetir las dos
-poses de incidente, repetir la prueba dinámica con captura directa de celdas del
-costmap, ampliar la matriz de perturbaciones de pose/yaw y repetir V0–V4 en
-Gazebo. No activar el parámetro en un launch real ni usar este resultado como
-validación de hardware.
+usando el análisis privado de `analisis-polo-22`. Las dos poses de incidente ya
+tienen reproducciones locales hasta WP24. Sigue pendiente probar la invalidación
+desde las dos poses exactas de incidente. Una repetición controlada a 4 m sí
+retiró la caja mediante el sensor, despejó la costmap y revalidó WP22 bajo hold;
+la ruta avanzó a WP23 y WP24 sin saltear el punto. Los intentos anteriores
+omitían `Entity.type=MODEL` y no probaban el retiro. La comparación V0–V4 ya tuvo
+diez repeticiones por escenario offline; no se exige repetirla diez veces en
+Gazebo. La nueva captura LiDAR/costmap y los tiempos de perturbación están en
+[`evidencia de perturbaciones`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-pose-perturbations-2026-12-14.md).
+Una de cuatro superó 2 s. No activar el parámetro en un launch real ni usar este
+resultado como validación de hardware. Ver el
+[`seguimiento Gazebo de invalidación`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-invalidation-followup-2026-12-14.md).
 
 ### Cierre de la evaluación
 

@@ -126,11 +126,12 @@ WP24. En ambas, el anclaje conservó la pose, WP22 quedó omitido sin
 crédito, el ACK siguió habilitado y el yaw despachado a WP23 coincidió con el
 original. Una de las corridas necesitó extender el fixture para evitar un
 cierre de loop artificial antes de WP24. Esto no cubre una patrulla completa
-ni las diez repeticiones Gazebo por escenario de V0–V4. Los registros separados
+ni pruebas Gazebo para cada escenario offline V0–V4. Los registros separados
 son:
 
 - [`reproducción desde pose exacta hasta WP24`](early-occupied-waypoint-bypass-gazebo-exact-pose-2026-12-14.md)
 - [`reproducción desde la segunda pose hasta WP24`](early-occupied-waypoint-bypass-gazebo-case1-2026-12-14.md)
+- [`repeticiones con perturbaciones pequeñas de pose/yaw`](early-occupied-waypoint-bypass-gazebo-pose-perturbations-2026-12-14.md)
 
 ## Límites y validación pendiente
 
@@ -146,25 +147,36 @@ son:
   por `clearance_degraded`, aceptación GridBased y avance a WP23/WP24; una
   repetición posterior también confirmó ocho celdas letales del costmap a
   1,39 m de la ubicación dinámica. Falta integrar este cambio dinámico con las
-  dos poses exactas y guardar el retorno LiDAR junto al evento de ocupación.
-  Las perturbaciones tienen una repetición válida con +0,10 m en X y +1° de
-  yaw;
-  faltan otras direcciones/magnitudes para medir tolerancia.
-- Aún deben repetir V0–V4 dentro de Gazebo con diez repeticiones por caso y
-  guardar métricas y trayectorias en artefactos nuevos, sin modificar los datos
-  originales. La vista offline de huella/margen V1/V2 ya está generada; sus
-  métricas y reproducción se registran en
+  dos poses exactas. La repetición de invalidación con retiro `type=MODEL`
+  corrigió el harness: `/scan_clean` quedó sin retorno, la costmap se despejó,
+  el objetivo provisional se canceló y WP22 se revalidó bajo hold; la ruta
+  avanzó a WP23 y WP24 sin saltear ni duplicar créditos. Los anteriores retiros
+  que omitían `Entity.type` quedan excluidos. La nueva evidencia separa la
+  lectura LiDAR y la costmap del evento de invalidación.
+  Las perturbaciones tienen cuatro repeticiones adicionales con offsets de hasta
+  0,10 m y ±1° de yaw, además del caso previo +0,10 m X/+1°. Tres de las nuevas
+  quedaron por debajo de 2 s; una tardó 2,225 s. La muestra no define la
+  tolerancia máxima ni acredita el objetivo de tiempo en todos los casos.
+- La comparación V0–V4 se completó diez veces por escenario en la reproducción
+  offline; no se requiere repetirla diez veces dentro de Gazebo. La vista offline
+  de huella/margen V1/V2 ya está generada; sus métricas y reproducción se
+  registran en
   [`early-occupied-waypoint-bypass-gazebo-followup.md`](early-occupied-waypoint-bypass-gazebo-followup.md).
 - Debe verificarse la invalidación por cambio de misión/objetivo, pérdida de
   localización y cancelación. Si la ocupación desaparece antes de terminar la
   transición, se restaura el objetivo original; con hold activo, ese objetivo
   debe superar la misma validación antes de liberar el movimiento.
-- Un intento Gazebo retiró el modelo en mitad del preview, pero las celdas
-  siguieron letales y el executor pausó por `ROUTE_PREFERENCE_ACK_TIMEOUT`; no
-  llegó a probar la invalidación/restauración. Falta repetirla cuando el mapa
-  confirme el despeje y confirmar que el hold permanece si el objetivo original
-  no supera la validación. Evidencia en
-  [`early-occupied-waypoint-bypass-gazebo-invalidation-run.md`](early-occupied-waypoint-bypass-gazebo-invalidation-run.md).
+- La auditoría de nueve intentos previos encontró que el request Gazebo omitía
+  `Entity.type=MODEL`; sus respuestas `data: true` no demostraban retiro y no
+  cuentan como prueba de invalidación. Con el request corregido, una corrida
+  controlada desde 4 m sí retiró el modelo, despejó la costmap y produjo
+  `WAYPOINT_BYPASS_PREVIEW_INVALIDATED`; se revalidó y alcanzó WP22, WP23 y
+  WP24. La protección ante clear durante la validación ya tiene prueba unitaria
+  y evidencia Gazebo. Falta repetir el cambio dinámico desde ambas poses exactas
+  de incidente y probar invalidación por cambio de misión, pérdida de
+  localización y cancelación. Evidencia en
+  [`seguimiento Gazebo de invalidación`](early-occupied-waypoint-bypass-gazebo-invalidation-followup-2026-12-14.md)
+  y en el [`primer intento`](early-occupied-waypoint-bypass-gazebo-invalidation-run.md).
 - No se ejecutó ni se ejecutará un launch real, una misión real, acceso de
   escritura a la Jetson ni despliegue desde esta tarea. La validación pendiente
   es exclusivamente de reproducción offline y simulación.

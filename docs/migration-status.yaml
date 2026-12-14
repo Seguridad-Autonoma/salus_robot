@@ -36,13 +36,22 @@ components:
     evidence:
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass.md
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-followup.md
+      - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-invalidation-followup-2026-12-14.md
+      - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-pose-perturbations-2026-12-14.md
       - src/salus_navigation/test/test_blocked_waypoint.py
     note: >-
-      Corrected repeated offline V0–V4 comparison, an audited bypass with
-      successor yaw and a full simulated 51-checkpoint circuit with static
-      obstacles are recorded. Replay of both incident poses, dynamic-obstacle
-      validation, perturbations, Gazebo V0–V4 repetitions and footprint-margin
-      visualizations remain pending. No real-robot validation or deployment.
+      Corrected offline V0–V4 comparison (10 repetitions per scenario), audited
+      bypass with successor yaw, both incident-pose replays through WP24, one
+      full simulated 51-checkpoint circuit and footprint-margin visualization
+      are recorded. Dynamic obstacle validation and five small pose/yaw
+      perturbations have partial evidence; all reached WP24 and one exceeded
+      the 2 s transition target. A corrected Gazebo invalidation run removed the
+      typed model, observed LiDAR and costmap clearing, restored WP22 under hold,
+      then reached WP23 and WP24 without skipping or duplicate checkpoint
+      credit. Nine earlier attempts omitted the Gazebo entity type and are
+      excluded. Repeating the dynamic case from both exact incident poses,
+      mission-change invalidation, localization loss and cancellation remain
+      pending. No real-robot validation or deployment.
   operational_history:
     source: legacy Cockpit session presentation and canonical SALUS operational signals
     target: salus_web history and Cockpit history module

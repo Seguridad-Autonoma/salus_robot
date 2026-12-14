@@ -700,6 +700,13 @@ class RouteExecutorNode(Node):
         self._dispatch()
 
     def _pending_waypoint_for_occupancy(self):
+        bypass = self._waypoint_bypass
+        if (bypass is not None and bypass.get("early")
+                and not bypass.get("reverted")
+                and bypass.get("original_point") is not None):
+            # Keep observing the checkpoint that justified the provisional
+            # bypass while its successor is being validated under collision hold.
+            return bypass["key"], bypass["original_point"]
         route = self._mission.prepared
         if route is None or not route.loop or self._chunk is None:
             return None
@@ -986,6 +993,7 @@ class RouteExecutorNode(Node):
         self._waypoint_bypass = {
             "key": key, "replacement": replacement, "stage": "cancel", "forward": forward,
             "early": early,
+            "original_point": pending[1],
             "original": (self._chunk, self._mission.target_index, self._mission.loop_iteration),
             "started_at": now, "costmap_age_s": costmap_age_s,
             "original_successor_yaw_deg": successor_yaw_deg,
@@ -1024,13 +1032,78 @@ class RouteExecutorNode(Node):
             costmap_age_s=job.get("costmap_age_s"),
         )
 
+    def _bypass_occupancy_cleared(self, job, now):
+        pending = self._pending_waypoint_for_occupancy()
+        age = (self.get_clock().now().nanoseconds / 1e9 - self._guide_map[0].stamp_s
+               if self._guide_map is not None else float("inf"))
+        return (pending is not None and pending[0] == job["key"]
+                and 0 <= age < 1.0
+                and self._waypoint_occupancy.cleared(job["key"], now=now))
+
     def _tick_waypoint_bypass(self):
         job = self._waypoint_bypass
         now = self._steady_now()
         if now >= job["deadline"]:
             self._fail_waypoint_bypass("WAYPOINT_BYPASS_TIMEOUT")
             return
-        if job["stage"] == "validating" or not job["future"].done():
+        if job["stage"] == "validating":
+            if job.get("early") and not job.get("reverted"):
+                if not self._pose_sample_is_fresh() or self._retry_data_block(now):
+                    self._fail_waypoint_bypass("WAYPOINT_BYPASS_STALE_INPUTS")
+                    return
+                pending = self._pending_waypoint_for_occupancy()
+                if pending is None or pending[0] != job["key"]:
+                    self._fail_waypoint_bypass("WAYPOINT_BYPASS_TARGET_CHANGED")
+                    return
+                if self._bypass_occupancy_cleared(job, now):
+                    # The successor is still behind the waypoint collision hold.
+                    # Cancel that provisional goal and re-arm the hold before
+                    # dispatching the original checkpoint through normal validation.
+                    job.update(
+                        stage="revert_cancel",
+                        future=self._cancel_goal.call_async(CancelNavGoal.Request()),
+                        deadline=now + float(self.get_parameter("nav_cancel_timeout_s").value),
+                    )
+            return
+        if job["stage"] in ("revert_cancel", "revert_hold"):
+            if not job["future"].done():
+                return
+            try:
+                reply = job["future"].result()
+                accepted = reply.ok if job["stage"] == "revert_cancel" else reply.success
+            except Exception:
+                accepted = False
+                reply = None
+            if not accepted:
+                self._fail_waypoint_bypass("WAYPOINT_BYPASS_RESTORE_REQUEST_REJECTED")
+                return
+            if job["stage"] == "revert_cancel":
+                job.update(
+                    stage="revert_hold",
+                    future=self._bypass_hold.call_async(Trigger.Request()),
+                    deadline=now + 3.0,
+                )
+                return
+            if not self._pose_sample_is_fresh() or self._retry_data_block(now):
+                self._fail_waypoint_bypass("WAYPOINT_BYPASS_STALE_INPUTS")
+                return
+            (
+                self._chunk,
+                self._mission.target_index,
+                self._mission.loop_iteration,
+            ) = job["original"]
+            job.update(
+                stage="validating", reverted=True, hold_id=reply.message,
+                deadline=now + 20.0,
+                dispatched_ns=self.get_clock().now().nanoseconds,
+            )
+            self._recovery.reset()
+            self._checkpoint_tracker_key = None
+            self._prepare_checkpoint_tracker()
+            self._publish_paths()
+            self._send_chunk()
+            return
+        if not job["future"].done():
             return
         try:
             reply = job["future"].result()
@@ -1132,6 +1205,12 @@ class RouteExecutorNode(Node):
                     or details.get("waypoint_hold_id") != job["hold_id"]
                     or job["key"][0] != self._mission.mission_id
                     or self._mission.phase != RoutePhase.ACTIVE or stamp < job["dispatched_ns"]):
+                return
+            if (job.get("early") and not job.get("reverted")
+                    and self._bypass_occupancy_cleared(job, self._steady_now())):
+                # Last-chance guard for a clearance arriving between timer ticks.
+                # The hold just released, so stop and retain the original checkpoint.
+                self._fail_waypoint_bypass("WAYPOINT_OCCUPANCY_CLEARED_AT_HANDOFF")
                 return
             self._waypoint_bypass = None
             if job.get("reverted"):
