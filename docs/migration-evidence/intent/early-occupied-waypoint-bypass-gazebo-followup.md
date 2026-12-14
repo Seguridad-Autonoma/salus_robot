@@ -71,12 +71,26 @@ aceptación y no valida un obstáculo que aparezca durante el rodeo. Tampoco
 reproduce por separado las dos poses registradas en los incidentes. Las
 corridas son evidencia de simulación; no son validación ni despliegue en Rover.
 
+Se hizo además un intento con un bloque dinámico de 2 × 2 m creado en Gazebo
+tras `WAYPOINT_BYPASS_PREVIEW_STARTED`, a 5 m de la pose medida en la línea al
+nuevo objetivo del `active_chunk_path`. El servicio de creación devolvió
+`data: true`. El ejecutor se pausó 1,833 s simulados después del inicio con
+`ROUTE_PREFERENCE_ACK_TIMEOUT` antes de registrar aceptación/rechazo del plan;
+la hora de pared transcurrida fue 1,950 s. Por ello no se afirma que el LiDAR
+haya confirmado detección ni que se haya validado una replanificación con el
+obstáculo dinámico. El hold y la pausa segura no se desactivaron. El registro
+de este intento inconcluso queda en
+`/tmp/salus-polo-dynamic2.XJJiEMDT/`. Un intento exploratorio previo calculó la
+posición dinámica desde un índice incorrecto de `mission_path`; se excluye de
+la evidencia funcional.
+
 ## Pendiente
 
 - Reproducir las dos poses registradas por separado y caracterizar la salida
   con los datos de cada incidente.
-- Inyectar un obstáculo dinámico que los sensores simulen detectar durante el
-  bypass y comprobar la revalidación/retención.
+- Repetir la inyección dinámica resolviendo el ACK de la capa de preferencia y
+  confirmar la detección del obstáculo en costmap/LiDAR junto con la
+  revalidación/retención del bypass.
 - Ejecutar perturbaciones pequeñas de posición y yaw.
 - Comparar V0–V4 diez veces en Gazebo por escenario, guardando pose, trayectoria,
   margen mínimo de huella, tiempos y resultado del verificador.
