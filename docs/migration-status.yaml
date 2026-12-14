@@ -38,20 +38,26 @@ components:
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-followup.md
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-invalidation-followup-2026-12-14.md
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-pose-perturbations-2026-12-14.md
+      - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-exact-dynamic-2026-12-14.md
+      - docs/migration-evidence/intent/early-occupied-waypoint-bypass-ack-clock-review-2026-12-14.md
       - src/salus_navigation/test/test_blocked_waypoint.py
+      - tools/test_real_runtime_container_identity.py
     note: >-
       Corrected offline V0–V4 comparison (10 repetitions per scenario), audited
       bypass with successor yaw, both incident-pose replays through WP24, one
       full simulated 51-checkpoint circuit and footprint-margin visualization
-      are recorded. Dynamic obstacle validation and five small pose/yaw
-      perturbations have partial evidence; all reached WP24 and one exceeded
-      the 2 s transition target. A corrected Gazebo invalidation run removed the
-      typed model, observed LiDAR and costmap clearing, restored WP22 under hold,
-      then reached WP23 and WP24 without skipping or duplicate checkpoint
-      credit. Nine earlier attempts omitted the Gazebo entity type and are
-      excluded. Repeating the dynamic case from both exact incident poses,
-      mission-change invalidation, localization loss and cancellation remain
-      pending. No real-robot validation or deployment.
+      are recorded. Dynamic obstacle appearance was repeated from both exact
+      incident poses; LiDAR observed the inserted model and both runs reached
+      WP23/WP24 without crediting WP22. The complete transition took 3.069–3.522
+      s, over the 2 s target, and direct lethal-cell samples are still missing.
+      Five small pose/yaw perturbations have partial evidence; one exceeded the
+      2 s target. A corrected Gazebo invalidation run removed the typed model,
+      observed LiDAR and costmap clearing, restored WP22 under hold, then reached
+      WP23 and WP24 without skipping or duplicate checkpoint credit. Nine
+      earlier attempts omitted the Gazebo entity type and are excluded.
+      Invalidation by mission change, localization loss and cancellation remain
+      pending. Full workspace build and 1,628 tests passed in an isolated Humble
+      container; no real-robot validation or deployment.
   operational_history:
     source: legacy Cockpit session presentation and canonical SALUS operational signals
     target: salus_web history and Cockpit history module

@@ -235,6 +235,11 @@ Gazebo. La nueva captura LiDAR/costmap y los tiempos de perturbación están en
 Una de cuatro superó 2 s. No activar el parámetro en un launch real ni usar este
 resultado como validación de hardware. Ver el
 [`seguimiento Gazebo de invalidación`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-invalidation-followup-2026-12-14.md).
+La aparición dinámica del obstáculo se reprodujo también desde las dos poses
+exactas y ambas rutas avanzaron hasta WP24. La transición completa tardó
+3,069–3,522 s y no alcanzó el objetivo inicial de 2 s; falta muestrear las
+celdas del costmap alrededor del objeto en esas dos corridas. Ver
+[`obstáculo dinámico desde ambas poses`](migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-exact-dynamic-2026-12-14.md).
 
 ### Cierre de la evaluación
 

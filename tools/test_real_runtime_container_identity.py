@@ -104,6 +104,17 @@ class RealRuntimeContainerIdentityTests(unittest.TestCase):
             encoding="utf-8",
         )
         docker.chmod(0o755)
+        timedatectl = bin_dir / "timedatectl"
+        timedatectl.write_text(
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            "[[ \"${1:-}\" == show ]] || exit 2\n"
+            "[[ \"${2:-}\" == --property=NTPSynchronized ]] || exit 2\n"
+            "[[ \"${3:-}\" == --value ]] || exit 2\n"
+            "printf 'yes\\n'\n",
+            encoding="utf-8",
+        )
+        timedatectl.chmod(0o755)
         env = os.environ | {
             "HOME": str(temp_dir),
             "PATH": f"{bin_dir}:{os.environ['PATH']}",

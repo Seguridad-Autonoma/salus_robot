@@ -85,8 +85,12 @@ se revisan nuevamente pose, entradas, identidad del checkpoint y mapa antes
 del despacho. Si los datos son inválidos, el ejecutor pausa la transición.
 
 La compilación completa del workspace terminó con 15 paquetes. La suite
-completa registró 1.626 pruebas, cero errores, cero fallas y cinco omitidas;
-`tools/validate_repository.py` y `git diff --check` también pasaron.
+completa registró 1.628 pruebas, cero errores, cero fallas y cinco omitidas;
+las pruebas auxiliares de herramientas pasaron y
+`tools/test_smoke_harness.sh` terminó correctamente. `tools/validate_repository.py`
+y `git diff --check` también pasaron. Los resultados nuevos están en
+`/tmp/salus-polo-full-validation.veGYc1/`; build e instalación se escribieron
+fuera del checkout, en un contenedor `--network none`.
 
 ## Evidencia Gazebo
 
@@ -133,6 +137,7 @@ son:
 - [`reproducción desde la segunda pose hasta WP24`](early-occupied-waypoint-bypass-gazebo-case1-2026-12-14.md)
 - [`repeticiones con perturbaciones pequeñas de pose/yaw`](early-occupied-waypoint-bypass-gazebo-pose-perturbations-2026-12-14.md)
 - [`intento dinámico desde la primera pose exacta`](early-occupied-waypoint-bypass-gazebo-exact-dynamic-attempt-2026-12-14.md)
+- [`obstáculo dinámico desde ambas poses exactas`](early-occupied-waypoint-bypass-gazebo-exact-dynamic-2026-12-14.md)
 
 ## Límites y validación pendiente
 
@@ -143,16 +148,17 @@ son:
   que evita escoger un segmento ambiguo.
 - La vuelta completa de simulación se hizo una vez. No sustituye las diez
   repeticiones por escenario ni prueba la ausencia de colisiones.
-- Ambas poses exactas tienen una reproducción reducida válida hasta WP24. Una
-  inyección de obstáculo durante el bypass produjo un retorno LiDAR, rechazo
-  por `clearance_degraded`, aceptación GridBased y avance a WP23/WP24; una
-  repetición posterior también confirmó ocho celdas letales del costmap a
-  1,39 m de la ubicación dinámica. Falta integrar este cambio dinámico con las
-  dos poses exactas. Un intento adicional desde la primera pose identificó un
-  fixture completo ambiguo y un fixture local cuyo action goal no llegó a
-  quedar activo; ambos se excluyen. El informe registra los artefactos y el
-  diagnóstico de anclaje para la siguiente repetición. La repetición de
-  invalidación con retiro `type=MODEL`
+- Ambas poses exactas tienen reproducciones reducidas válidas hasta WP24. En
+  una repetición por pose, el obstáculo dinámico se creó 5 m hacia el sucesor
+  desde la pose medida; el LiDAR lo observó, WP22 quedó omitido sin crédito, y
+  WP23/WP24 se alcanzaron. En la primera pose DirectCandidate se rechazó por
+  `clearance_degraded` y GridBased fue aceptado; en la segunda DirectCandidate
+  fue aceptado tras la inserción. El preview inició en 0,105–0,108 s, pero la
+  transición completa tardó 3,069–3,522 s, fuera del objetivo de 2 s. No se
+  capturaron celdas 254 de esos dos objetos dinámicos. Un intento anterior con
+  fixture cruzado o con un action goal no activo se excluye; sus logs quedan en
+  [`intento dinámico inconcluso`](early-occupied-waypoint-bypass-gazebo-exact-dynamic-attempt-2026-12-14.md).
+  La repetición de invalidación con retiro `type=MODEL`
   corrigió el harness: `/scan_clean` quedó sin retorno, la costmap se despejó,
   el objetivo provisional se canceló y WP22 se revalidó bajo hold; la ruta
   avanzó a WP23 y WP24 sin saltear ni duplicar créditos. Los anteriores retiros
@@ -177,9 +183,10 @@ son:
   controlada desde 4 m sí retiró el modelo, despejó la costmap y produjo
   `WAYPOINT_BYPASS_PREVIEW_INVALIDATED`; se revalidó y alcanzó WP22, WP23 y
   WP24. La protección ante clear durante la validación ya tiene prueba unitaria
-  y evidencia Gazebo. Falta repetir el cambio dinámico desde ambas poses exactas
-  de incidente y probar invalidación por cambio de misión, pérdida de
-  localización y cancelación. Evidencia en
+  y evidencia Gazebo. Falta comprobar la restauración al despejar desde las dos
+  poses exactas, muestrear celdas 254 durante las dos apariciones dinámicas y
+  probar invalidación por cambio de misión, pérdida de localización y
+  cancelación. Evidencia en
   [`seguimiento Gazebo de invalidación`](early-occupied-waypoint-bypass-gazebo-invalidation-followup-2026-12-14.md)
   y en el [`primer intento`](early-occupied-waypoint-bypass-gazebo-invalidation-run.md).
 - No se ejecutó ni se ejecutará un launch real, una misión real, acceso de
