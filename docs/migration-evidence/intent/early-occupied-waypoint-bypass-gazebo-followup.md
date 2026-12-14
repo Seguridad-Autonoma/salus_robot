@@ -54,6 +54,17 @@ confirmó la nueva referencia en esas corridas todavía no está aislada. Esa
 corrida no validó el bypass y no se usó como pase. El registro de tópicos
 completo queda en `/tmp/salus-polo-ack-audit.nszLOTBw/`.
 
+Para acotar el origen se compiló una copia diagnóstica temporal del plugin con
+trazas de recepción, `updateBounds` y `updateCosts`, sin cambiar la lógica. En
+la corrida sin RViz, el plugin recibió la ruta nueva (frame `map`, dos poses)
+en ROS 36,138 s; no hay traza de `updateBounds` ni `updateCosts` para esa
+referencia antes de la pausa en ROS 37,689 s. La referencia anterior sí había
+llegado a `updateCosts` y producido ACK. Por tanto el fallo observado ocurre
+antes de la publicación del ACK: el ciclo de la capa no procesó la referencia
+nueva dentro del límite. Los logs no identifican por qué se interrumpió ese
+ciclo. La copia diagnóstica y sus registros, fuera del repositorio, están en
+`/tmp/salus-polo-layerdiag.sU4Pjd41/`.
+
 En la nueva corrida auditada, el ACK para el despacho del chunk sucesor tardó
 0,200 s monotónicos desde que se publicó ese chunk; no hubo timeout y el ACK
 siguió siendo requisito. El evento llegó 0,606 s simulados después del inicio
