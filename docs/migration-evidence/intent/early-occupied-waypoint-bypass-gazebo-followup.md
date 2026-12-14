@@ -2,6 +2,9 @@
 
 La repetición instrumentada de ACK y recorrido de patrulla se documenta por
 separado en [auditoría ACK y recorrido Polo](early-occupied-waypoint-bypass-gazebo-ackcycle-run.md).
+El intento de retirar el obstáculo durante el preview, que terminó sin poder
+confirmar el despeje en el costmap, está en
+[evidencia de invalidación](early-occupied-waypoint-bypass-gazebo-invalidation-run.md).
 
 Fecha: 2026-12-14. Rama: `agent/early-occupied-waypoint-bypass`.
 
@@ -152,8 +155,9 @@ continuó a WP25. No hubo `ROUTE_PREFERENCE_ACK_TIMEOUT` ni pausa por colisión.
 El rechazo de clearance y la admisión GridBased muestran que la trayectoria
 pasó por la validación dinámica con el costmap; el retorno LiDAR confirma que
 la caja estaba visible para el sensor. El monitor de esta corrida no dejó una
-muestra aislada del valor de la celda ocupada, así que se conserva esa
-limitación de instrumentación. Los registros completos y el cliente relanzado
+muestra aislada del valor de la celda ocupada. Una repetición posterior sí
+confirmó ocho celdas letales directamente; está documentada en el informe
+separado de auditoría ACK enlazado arriba. Los registros completos y el cliente relanzado
 tras estar listo `/bt_navigator/get_state` quedan en
 `/tmp/salus-polo-dynamic-verified.b357b39/`. La primera ejecución del cliente
 arrancó antes del servicio y terminó por timeout; no se usó como resultado.
@@ -179,6 +183,9 @@ tolerancia y no equivale a diez ensayos.
   el salto del índice 20 al 21 y avanzó hasta WP24. En el ciclo siguiente llegó
   al índice 17 y quedó en `NEEDS_OPERATOR` por `PLANNER_U_TURN`, conservando los
   puntos pendientes y el freno. No cuenta como pase integral de patrulla.
+- El intento de invalidación retiró el modelo de Gazebo, pero el costmap siguió
+  mostrando celdas letales y la ruta se pausó por `ROUTE_PREFERENCE_ACK_TIMEOUT`.
+  Sigue pendiente comprobar la restauración del waypoint después del despeje.
 - Reproducir las dos poses registradas por separado y caracterizar la salida
   con los datos de cada incidente.
 - Repetir la captura dinámica con registro directo de las celdas del costmap en

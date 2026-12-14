@@ -124,7 +124,9 @@ corridas revisadas no ocurrió ese timeout.
 - Las dos poses de incidentes aún requieren reproducciones separadas. Una
   inyección de obstáculo durante el bypass ya produjo un retorno LiDAR,
   rechazo por `clearance_degraded`, aceptación GridBased y avance a WP23/WP24;
-  falta repetirla y registrar directamente las celdas ocupadas. Las pequeñas
+  una repetición posterior también confirmó directamente celdas letales del
+  costmap (ocho celdas a 1,39 m de la ubicación dinámica). Esta evidencia no
+  sustituye las reproducciones de ambas poses de incidente. Las pequeñas
   perturbaciones tienen una repetición válida con +0,10 m en X y +1° de yaw;
   faltan otras direcciones/magnitudes para medir tolerancia.
 - Aún deben repetir V0–V4 dentro de Gazebo con diez repeticiones por caso y
@@ -136,9 +138,12 @@ corridas revisadas no ocurrió ese timeout.
   localización y cancelación. Si la ocupación desaparece antes de terminar la
   transición, se restaura el objetivo original; con hold activo, ese objetivo
   debe superar la misma validación antes de liberar el movimiento.
-- La verificación Gazebo aún debe comprobar la invalidación anterior bajo
-  actualizaciones dinámicas y confirmar que el hold permanece activo cuando el
-  objetivo original no supera la validación.
+- Un intento Gazebo retiró el modelo en mitad del preview, pero las celdas
+  siguieron letales y el executor pausó por `ROUTE_PREFERENCE_ACK_TIMEOUT`; no
+  llegó a probar la invalidación/restauración. Falta repetirla cuando el mapa
+  confirme el despeje y confirmar que el hold permanece si el objetivo original
+  no supera la validación. Evidencia en
+  [`early-occupied-waypoint-bypass-gazebo-invalidation-run.md`](early-occupied-waypoint-bypass-gazebo-invalidation-run.md).
 - No se ejecutó ni se ejecutará un launch real, una misión real, acceso de
   escritura a la Jetson ni despliegue desde esta tarea. La validación pendiente
   es exclusivamente de reproducción offline y simulación.
