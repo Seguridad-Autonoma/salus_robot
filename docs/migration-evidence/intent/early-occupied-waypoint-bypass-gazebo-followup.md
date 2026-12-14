@@ -101,7 +101,8 @@ la evidencia funcional.
   revalidación/retención del bypass.
 - Repetir perturbaciones pequeñas de posición y yaw con el ACK resuelto; una
   corrida con +0,10 m en X y +1° de yaw también quedó pausada por el ACK antes
-  de despachar el bypass, así que no mide la tolerancia de la maniobra.
+  de despachar el bypass, así que no mide la tolerancia de la maniobra. Sus
+  registros están en `/tmp/salus-polo-perturb-x-yaw.p7KxVbFC/`.
 - Comparar V0–V4 diez veces en Gazebo por escenario, guardando pose, trayectoria,
   margen mínimo de huella, tiempos y resultado del verificador.
 - Añadir visualizaciones de huella proyectada y margen mínimo a la comparación.
