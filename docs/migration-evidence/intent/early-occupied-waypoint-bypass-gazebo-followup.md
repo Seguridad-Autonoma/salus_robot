@@ -155,6 +155,21 @@ tras estar listo `/bt_navigator/get_state` quedan en
 `/tmp/salus-polo-dynamic-verified.b357b39/`. La primera ejecución del cliente
 arrancó antes del servicio y terminó por timeout; no se usó como resultado.
 
+### Perturbación pequeña de pose y yaw
+
+Se ejecutó otra repetición con los obstáculos estáticos y el inicio desplazado
+`+0,10 m` en X y `+1°` de yaw respecto del perfil nominal. El bypass inició en
+24,150 s. `/route_executor/preference_applied` llegó 0,247 s después de la
+publicación; a continuación `ROUTE_CHUNK_DISPATCHED` envió WP23 con yaw
+−3,130088°, igual al yaw original de la ruta. El hold se liberó y WP22 se
+registró omitido sin crédito; WP23 y WP24 se acreditaron, y la patrulla avanzó
+al objetivo siguiente. No hubo `ROUTE_PREFERENCE_ACK_TIMEOUT`. Registros:
+`/tmp/salus-polo-perturb-x0.10-yaw1.0-b357b39/`.
+
+Esta repetición corrige el intento anterior, que había pausado durante el ACK.
+Valida un punto perturbado; faltan más magnitudes/direcciones para acotar la
+tolerancia y no equivale a diez ensayos.
+
 ## Pendiente
 
 - Reproducir las dos poses registradas por separado y caracterizar la salida
@@ -162,10 +177,10 @@ arrancó antes del servicio y terminó por timeout; no se usó como resultado.
 - Repetir la captura dinámica con registro directo de las celdas del costmap en
   torno al bloque; esta corrida sí registró LiDAR, rechazo por clearance y la
   admisión GridBased, sin aislar la muestra de celda.
-- Repetir perturbaciones pequeñas de posición y yaw con el ACK resuelto; una
-  corrida con +0,10 m en X y +1° de yaw también quedó pausada por el ACK antes
-  de despachar el bypass, así que no mide la tolerancia de la maniobra. Sus
-  registros están en `/tmp/salus-polo-perturb-x-yaw.p7KxVbFC/`.
+- Ampliar la matriz de perturbaciones pequeñas de posición y yaw; una
+  repetición con +0,10 m en X y +1° pasó y queda registrada arriba. El intento
+  anterior que se pausó por ACK está en
+  `/tmp/salus-polo-perturb-x-yaw.p7KxVbFC/`.
 - Comparar V0–V4 diez veces en Gazebo por escenario, guardando pose, trayectoria,
   margen mínimo de huella, tiempos y resultado del verificador.
 - Completar la regresión de recuperación, invalidación, localización y

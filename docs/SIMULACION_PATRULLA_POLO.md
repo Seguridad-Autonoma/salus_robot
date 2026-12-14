@@ -225,9 +225,9 @@ La comparación privada V1/V2 incluye huellas proyectadas y márgenes mínimos;
 puede regenerarse con `tools/offline_smac_replay/render_footprint_margin.py`
 usando el análisis privado de `analisis-polo-22`. Todavía faltan repetir las dos
 poses de incidente, repetir la prueba dinámica con captura directa de celdas del
-costmap, validar perturbaciones de pose/yaw y repetir V0–V4 en Gazebo. No
-activar el parámetro en un launch real ni usar este resultado como validación
-de hardware.
+costmap, ampliar la matriz de perturbaciones de pose/yaw y repetir V0–V4 en
+Gazebo. No activar el parámetro en un launch real ni usar este resultado como
+validación de hardware.
 
 ### Cierre de la evaluación
 

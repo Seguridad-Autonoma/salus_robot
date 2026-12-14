@@ -125,7 +125,8 @@ corridas revisadas no ocurrió ese timeout.
   inyección de obstáculo durante el bypass ya produjo un retorno LiDAR,
   rechazo por `clearance_degraded`, aceptación GridBased y avance a WP23/WP24;
   falta repetirla y registrar directamente las celdas ocupadas. Las pequeñas
-  perturbaciones de pose/yaw aún no tienen una repetición válida.
+  perturbaciones tienen una repetición válida con +0,10 m en X y +1° de yaw;
+  faltan otras direcciones/magnitudes para medir tolerancia.
 - Aún deben repetir V0–V4 dentro de Gazebo con diez repeticiones por caso y
   guardar métricas y trayectorias en artefactos nuevos, sin modificar los datos
   originales. La vista offline de huella/margen V1/V2 ya está generada; sus
