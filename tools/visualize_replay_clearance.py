@@ -65,7 +65,7 @@ def main():
                     cost = maps[map_index][y * width + x]
                     if cost == 255 or cost == 0:
                         continue
-                    color = '#c92c2c' if cost >= 254 else '#f4b94f' if cost >= 100 else '#fff0d7'
+                    color = '#c92c2c' if cost == 254 else (255, 246 - cost // 2, 233 - 9 * cost // 10)
                     xx = grid['origin_x'] + x * resolution
                     yy = grid['origin_y'] + y * resolution
                     a, b = pos(xx, yy + resolution), pos(xx + resolution, yy)
@@ -78,7 +78,7 @@ def main():
             bar = 2 * scale
             draw.line((left + 18, top + ph - 22, left + 18 + bar, top + ph - 22), fill='#102b46', width=3)
             draw.text((left + 18, top + ph - 44), '2 m', font=small, fill='#102b46')
-        draw.text((25, 490), 'Rojo · obstáculo letal    Ámbar · costo ≥ 100    Punto oscuro · inicio', font=font, fill='#344e66')
+        draw.text((25, 490), 'Rojo · obstáculo letal    Ámbar más intenso · mayor costo    Punto oscuro · inicio', font=font, fill='#344e66')
         draw.text((25, 517), 'Cálculo offline con la misma escala y orientación en ambos paneles.', font=small, fill='#344e66')
         image.save(args.output_directory / filename)
     if args.synthetic:

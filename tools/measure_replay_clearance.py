@@ -85,12 +85,14 @@ def measure(case, result, directory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
+    parser.add_argument('--fixture', default='val.json')
+    parser.add_argument('--results', default='valout.json')
     parser.add_argument('--case', type=int, default=7, help='index of historical capture, 0..23')
     args = parser.parse_args()
     if not 0 <= args.case < 24:
         parser.error('case must be in 0..23')
-    cases = json.loads((args.directory / 'val.json').read_text())['cases']
-    results = json.loads((args.directory / 'valout.json').read_text())
+    cases = json.loads((args.directory / args.fixture).read_text())['cases']
+    results = json.loads((args.directory / args.results).read_text())
     base = 3 * args.case
     for index in (base, base + 1):
         if cases[index]['name'] != results[index]['name'] or not results[index]['ok']:

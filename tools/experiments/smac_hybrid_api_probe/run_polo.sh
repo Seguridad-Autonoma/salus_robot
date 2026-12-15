@@ -32,12 +32,16 @@ fi
 exec bash tools/polo_navigation_sim.sh /trial/launch.txt /trial/runtime > >(tee >(grep --line-buffered "SALUS_PLAN request=" > /trial/decisions.log)) 2>&1
 EOF
 echo "$d"
-docker run -d --name "$(basename "$d")" --network none --shm-size=1g \
+viewer=()
+if [[ ${SALUS_TRIAL_RVIZ:-true} == true ]]; then
+  viewer=(-e DISPLAY="${DISPLAY:?}" -e XAUTHORITY=/viewer.xauth
+          -v "${XAUTHORITY:?}:/viewer.xauth:ro" -v /tmp/.X11-unix:/tmp/.X11-unix:ro)
+fi
+docker run "${viewer[@]}" -d --name "$(basename "$d")" --network none --shm-size=1g \
   -e SALUS_TRIAL_RVIZ="${SALUS_TRIAL_RVIZ:-true}" \
   -e SALUS_SIM_CONTINUITY=true -e SALUS_PLANNER_CLEARANCE=true \
   -e FASTRTPS_DEFAULT_PROFILES_FILE=/ros2_ws/tools/polo/fastdds_udp.xml \
   -e ROS_DOMAIN_ID=118 -e ROS_LOCALHOST_ONLY=0 -e LIBGL_ALWAYS_SOFTWARE=1 \
-  -e DISPLAY="${DISPLAY:?}" -e XAUTHORITY=/viewer.xauth -v "${XAUTHORITY:?}:/viewer.xauth:ro" \
-  -v /tmp/.X11-unix:/tmp/.X11-unix:ro -v "$PWD:/ros2_ws:ro" \
+  -v "$PWD:/ros2_ws:ro" \
   -v "$d:/polo:ro" -v "$d:/trial" -v "$trial/install:/trial/install:ro" \
   -v "$trial/build:/trial/build:ro" salus-robot:humble-dev bash /trial/full.sh

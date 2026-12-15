@@ -16,6 +16,11 @@ def main():
     parser.add_argument("--box-offset", type=float, nargs=2, default=(0., 0.))
     args = parser.parse_args()
     trace = [json.loads(line) for line in (args.directory / 'trace.jsonl').read_text().splitlines()]
+    if args.wp22:
+        events = (args.directory / 'bypass.log').read_text().splitlines()
+        skip = next(float(line.split()[1]) for line in events
+                    if ' ROUTE_CHECKPOINT_SKIPPED ' in line and "'input_index': '20'" in line)
+        trace = [row for row in trace if abs(row[2] - skip) <= 40]
     plans = [(t, p) for t, k, _, frame, p in trace if k == 'plan' and frame == 'map' and p]
     actual = [p for _, k, _, frame, p in trace if k == 'truth' and frame == 'map']
     events = (args.directory / 'decisions.log').read_text().splitlines()
