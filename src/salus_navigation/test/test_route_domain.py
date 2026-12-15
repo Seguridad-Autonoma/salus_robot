@@ -1662,3 +1662,51 @@ def test_loop_anchor_preserves_ambiguity_at_special_vertex(attributes):
     ), True, 4, 0., 120., 5)
     result = select_anchor(route, 0., .03, heading_deg=-118.6)
     assert result.reason == "ambiguous_forward_segments"
+
+
+@pytest.mark.parametrize("stamp,distance,fresh,collision,data_block,confirmed", [
+    (11., 2.4, True, False, "", True),
+    (10., 2.4, True, False, "", False),
+    (11., 2.6, True, False, "", False),
+    (11., 2.4, False, False, "", False),
+    (11., 2.4, True, True, "", False),
+    (11., 2.4, True, False, "COSTMAP_STALE", False),
+])
+def test_pending_terminal_recheck_requires_new_valid_arrival(
+    stamp, distance, fresh, collision, data_block, confirmed,
+):
+    from salus_navigation.route_recovery import BlockedRecoveryPolicy, RecoveryState
+
+    chunk = RouteChunk((point(0., 0),), 0, 0, 0, (0,))
+    completed, brakes = [], []
+    policy = BlockedRecoveryPolicy()
+    fake = SimpleNamespace(
+        _lock=nullcontext(), _chunk=chunk, _recovery=policy, _path_health=None,
+        _mission=SimpleNamespace(phase=RoutePhase.ACTIVE, mission_id="test", chunk_id=0,
+                                 progress=SimpleNamespace(distance_to_target_m=distance),
+                                 parent_patrol_id="", prepared=SimpleNamespace(loop=False)),
+        _pose=None, _candidate_retry_at_ns=None, _nav_failure_code="NAV_ABORTED",
+        _candidate_rejection="candidate_invalid:terminal_pose_not_reached",
+        _terminal_pose_rejection=(chunk, 10.), _collision_stop=False,
+        _pose_sample=SimpleNamespace(x=3., y=0., source_stamp_s=10.),
+        _pose_sample_is_fresh=lambda: fresh, _steady_now=lambda: 1.,
+        _retry_data_block=lambda now: "", _recovery_clears=None,
+        _event=lambda *args, **kwargs: None, _log_recovery_data_wait=lambda decision: None,
+        _complete_current_chunk=completed.append, _stop_for_recovery=brakes.append,
+    )
+    fake._confirm_terminal_pose_after_success = (
+        lambda reason: RouteExecutorNode._confirm_terminal_pose_after_success(fake, reason))
+    RouteExecutorNode._tick_recovery(fake)
+    assert policy.state == RecoveryState.PENDING
+    fake._steady_now = lambda: 1.2
+    fake._collision_stop = collision
+    fake._retry_data_block = lambda now: data_block
+    fake._pose_sample = SimpleNamespace(x=distance, y=0., source_stamp_s=stamp)
+    RouteExecutorNode._tick_recovery(fake)
+    assert completed == (["recovery_geometry"] if confirmed else [])
+    if confirmed:
+        assert not brakes and policy.state == RecoveryState.CLEAR
+    elif not collision and not data_block:
+        fake._steady_now = lambda: 2.6
+        RouteExecutorNode._tick_recovery(fake)
+        assert len(brakes) == 1
