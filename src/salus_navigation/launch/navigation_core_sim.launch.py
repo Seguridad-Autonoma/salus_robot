@@ -52,6 +52,10 @@ def generate_launch_description() -> LaunchDescription:
         tight_turns = LaunchConfiguration("patrol_turn_profile").perform(context) == "r3"
         observe_controller = experimental_collision_hold.perform(context).lower() == "true"
         planner_overrides = {"GridBased.minimum_turning_radius": 3.0} if tight_turns else {}
+        clearance = LaunchConfiguration("planner_clearance_enabled").perform(context) == "true"
+        if clearance:
+            planner_overrides["GridBased.plugin"] = (
+                "salus_navigation_costmap::ClearanceAwareSmacPlanner")
         navigator_overrides = {}
         if LaunchConfiguration("direct_path_probe").perform(context) == "true":
             settings = yaml.safe_load(Path(config.perform(context)).read_text())
@@ -60,7 +64,10 @@ def generate_launch_description() -> LaunchDescription:
                 direct["minimum_turning_radius"] = 3.0
             direct["analytic_expansion_max_length"] = 45.0
             planner_overrides.update({f"DirectCandidate.{key}": value for key, value in direct.items()})
-            planner_overrides["planner_plugins"] = ["GridBased", "DirectCandidate"]
+            # Register the official plugin before the adapter loads its shared
+            # library. The BT selects planners explicitly by ID.
+            planner_overrides["planner_plugins"] = (
+                ["DirectCandidate", "GridBased"] if clearance else ["GridBased", "DirectCandidate"])
             navigator_overrides = {
                 "default_nav_to_pose_bt_xml": str(config_dir / "navigation_core_direct.xml"),
                 "default_nav_through_poses_bt_xml": str(config_dir / "navigation_through_poses_direct.xml"),
@@ -89,6 +96,11 @@ def generate_launch_description() -> LaunchDescription:
     actions.append(DeclareLaunchArgument(
         "patrol_turn_profile", default_value="standard", choices=["standard", "r3"],
         description="Simulation only: override the GridBased planning radius to 3 m with r3.",
+    ))
+    actions.append(DeclareLaunchArgument(
+        "planner_clearance_enabled",
+        default_value=EnvironmentVariable("SALUS_PLANNER_CLEARANCE", default_value="false"),
+        choices=["false", "true"],
     ))
     actions.append(OpaqueFunction(function=launch_nav2_nodes))
     actions.append(Node(

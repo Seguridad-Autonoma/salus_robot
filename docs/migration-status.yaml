@@ -676,6 +676,7 @@ components:
     target: salus_navigation
     state: ported
     evidence:
+      - docs/migration-evidence/intent/planner-clearance-costs.md
       - docs/migration-evidence/intent/issue-315-loop-anchor-direction.md
       - docs/migration-evidence/intent/polo-navigation-defaults.md
       - docs/decisions/0019-polo-navigation-contract.md

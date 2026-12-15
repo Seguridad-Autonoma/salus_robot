@@ -1,0 +1,11 @@
+{
+  "description": "Synthetic wall-bounded corridors; no recorded geography",
+  "resolution_m": 0.25,
+  "width_cells": 160,
+  "height_cells": 160,
+  "corridor_widths_m": [2.0, 2.5, 3.0, 3.5, 4.0, 5.0],
+  "geometries": ["straight", "curved", "oblique", "narrowing"],
+  "global_inflation_radius_m": 1.5,
+  "global_cost_scaling_per_m": 1.4,
+  "robot_inscribed_radius_m": 0.17
+}
