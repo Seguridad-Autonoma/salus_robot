@@ -141,7 +141,9 @@ autoridad de velocidad.
   sucesor, cancela el objetivo provisional, rearma el hold y revalida el
   checkpoint original antes de liberar el movimiento. No acredita el waypoint
   ocupado por el bypass y conserva el yaw ya resuelto del sucesor. La función
-  sigue siendo experimental y está desactivada por defecto; ver la
+  sigue siendo experimental y está desactivada por defecto. El launch real
+  expone `early_occupied_bypass:=true` como opción explícita, junto con
+  `experimental_waypoint_occupancy_evidence:=true`; ver la
   [ficha de intención](../../docs/migration-evidence/intent/early-occupied-waypoint-bypass.md).
 - Con ambos parámetros activos, antes de enviar un checkpoint elegible a
   distancia de marcado del LiDAR (`checkpoint_refresh_range_m`, 15 m por

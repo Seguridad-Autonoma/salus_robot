@@ -81,6 +81,11 @@ def generate_launch_description() -> LaunchDescription:
             choices=["false", "true"],
         ),
         DeclareLaunchArgument(
+            "early_occupied_bypass",
+            default_value=EnvironmentVariable(
+                "SALUS_EARLY_OCCUPIED_BYPASS", default_value="false"),
+            choices=["false", "true"]),
+        DeclareLaunchArgument(
             "experimental_waypoint_occupancy_evidence",
             default_value=EnvironmentVariable(
                 "SALUS_WAYPOINT_OCCUPANCY_BYPASS", default_value="true"),
@@ -195,6 +200,7 @@ def generate_launch_description() -> LaunchDescription:
             "navigation_real.launch.py",
             {
                 "experimental_collision_hold": LaunchConfiguration("experimental_collision_hold"),
+                "early_occupied_bypass": LaunchConfiguration("early_occupied_bypass"),
                 "experimental_waypoint_occupancy_evidence": LaunchConfiguration(
                     "experimental_waypoint_occupancy_evidence"),
                 "experimental_collision_restart": LaunchConfiguration(

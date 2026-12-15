@@ -52,6 +52,8 @@ def generate_launch_description() -> LaunchDescription:
             choices=["false", "true"],
         ),
         DeclareLaunchArgument(
+            "early_occupied_bypass", default_value="false", choices=["false", "true"]),
+        DeclareLaunchArgument(
             "experimental_waypoint_occupancy_evidence",
             default_value=EnvironmentVariable("SALUS_WAYPOINT_OCCUPANCY_BYPASS", default_value="true"),
             choices=["false", "true"],
@@ -102,6 +104,7 @@ def generate_launch_description() -> LaunchDescription:
             launch_arguments={
                 "use_sim_time": "false",
                 "route_execution_mode": route_execution_mode,
+                "early_occupied_bypass": LaunchConfiguration("early_occupied_bypass"),
                 "experimental_waypoint_occupancy_evidence": LaunchConfiguration(
                     "experimental_waypoint_occupancy_evidence"),
                 "require_route_preference_ack": LaunchConfiguration("route_preference"),
