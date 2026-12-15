@@ -1,6 +1,6 @@
 # Separación de obstáculos en GridBased
 
-Corte del 15/12/2026 sobre main 1e4a1e5. Validación local en curso. Las
+Corte del 15/12/2026 sobre main 1e4a1e5. Validación local completada. Las
 mediciones son de desarrollo con ROS 2 Humble y Nav2 1.1.20. La bitácora
 exploratoria se conserva en Git en 948d7c3. Esta ficha sustituye sus
 referencias preliminares, en particular las obtenidas sin capa de inflación.
@@ -135,8 +135,31 @@ La primera prueba acelerada registró 49 llegadas y el
 [salto de WP22](../planner-clearance/wp22-final.png) a los 467,499 s.
 Se detuvo al cambiar de iteración antes de confirmar el índice 0 y queda
 excluida. En la repetición normal sin visor se observó el salto a los
-466,005 s. Pendientes el retorno acreditado, los cinco smokes conjuntos
-y la repetición a factor objetivo 2 con RViz. Para cerrar revisar 50 llegadas,
-único salto del índice 20, cero duplicados, retorno al 0, eventos de seguridad,
-recuperaciones y movimiento efectivo. No usar el factor solicitado como
-velocidad lograda ni la prueba acelerada para evaluar latencia.
+466,005 s. Por decisión del operador se omitió una nueva ejecución a 2×.
+
+### Vuelta normal y revisión de continuidad
+
+La combinación con #378 y la corrección de PENDING confirmó el índice 0 a
+los 1501,737 s simulados. Se registraron 50 llegadas en orden y un único
+salto por WAYPOINT_OCCUPIED (WP22, índice 20), sin faltantes ni duplicados.
+El factor efectivo medio fue 0,908. El contenedor se detuvo por script
+tras la auditoría positiva (salida 137 al cerrar). Pasaron los cinco smokes
+conjuntos con #378 y #379, control, safety, integration, navigation_core
+y route_executor.
+
+- Hasta el retorno hubo 81 solicitudes directas, 76 aceptadas, 4 descartadas
+  en la prueba de separación y una sin ruta o respuesta. GridBased resolvió
+  sus 4 solicitudes. No se contabiliza el plan posterior al retorno.
+- Se registraron 9 solicitudes de replanificación y 50 eventos PATH_STOP_AND_WAIT.
+  Los 7 eventos PATH_HEALTH_STOP se agruparon en dos episodios a los
+  102,837–103,242 s y 985,869 s. Se observó replanificación a los 103,347
+  y 985,911 s. Son registros de estado, no 50 frenadas físicas.
+- Nav2 informó 11 errores al obtener el resultado de wait durante halt y
+  una interrupción de wait sin soporte de preemption. La vuelta se completó
+  sin intervención. Queda por revisar el manejo de wait. No se atribuyen
+  estos mensajes a la odometría ni se da por eliminada toda pausa.
+- El recorrido acumulado de ground truth fue de unos 2321 m. El registrador
+  guarda puntos tras avanzar 0,1 m. El intervalo de 4,410 s alrededor del
+  salto de WP22 es compatible con una pausa, sin determinar por sí solo la
+  duración de frenado. No hubo eventos SAFETY_SCAN_STALE. El mayor intervalo
+  de scan registrado fue 0,102 s y se recibieron cero mapas privados.
