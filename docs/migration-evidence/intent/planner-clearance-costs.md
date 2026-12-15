@@ -521,3 +521,32 @@ normalized-ref.json. Cero diferencias en 1536 rutas. Base 7,509 / 11,084 /
 14,493 ms y candidato 8,411 / 12,464 / 15,889 ms (mediana / p95 / máximo).
 Cambios +12,01 % y +12,46 % bajo carga local. No comparar tiempos absolutos
 entre corridas distintas. Se mantienen los límites originales 25 % / 30 %.
+
+### Relevo de validación — 99a45f1
+
+En /tmp/salus-clearance-final se recompilaron en Release salus_navigation
+y salus_navigation_costmap, montando el nav_command_server.py de 60b788a en
+la copia de simulación. Resultado conjunto 520 pruebas sin errores, fallos
+ni omisiones. La suite de 1707 pruebas anterior precede a la separación
+de bibliotecas. El caso aislado check_obstacles.py sobre Smac oficial y
+mapas del oráculo devolvió path_healthy en ambas configuraciones para
+recta, obstáculo central, ambos laterales y obstáculo cercano a meta.
+El muro transversal completo dio no_path en ambas.
+
+En /tmp/salus-clearance-suite/split-{false,true}.log ambos perfiles cargan
+sus plugins. Sigue fallando el smoke de rutas cortas en ambos, con frenada
+entre tramos y mensaje Route target was not reached despite Nav2 success.
+La primera meta está a 3 m, con tolerancia terminal 2,5 m. No se acredita
+por esta prueba ausencia de regresión. Repetir aislado con los dos scripts
+split-false.sh y split-true.sh cuando no haya simulaciones concurrentes,
+y contrastar first_checkpoint_progress_trace de route_probe.json antes
+de proponer cambios. No relajar el criterio.
+
+Contenedor salus-full-AivzMxen en /tmp/salus-full-AivzMxen: factor solicitado
+2, 51 puntos, cuatro cajas aceptadas por Gazebo, celdas WP49 en el world,
+RViz y biblioteca separada. Evaluar factor real con los sellos de trace.jsonl.
+La primera prueba 1× siguió tras la corrección manual de WP22. La ejecución
+normal sin intervención se encadena al cambio de vuelta de la primera en
+/tmp/salus-clearance-final/normal-after-first.sh; consultar full1.log.
+No contabilizar el cambio de iteración como éxito sin revisar eventos.
+Para el salto consultar bypass.log y los índices 20/21/22. No hay despliegue.

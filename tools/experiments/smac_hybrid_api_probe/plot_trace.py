@@ -34,7 +34,8 @@ def main():
             'waypoints_relative_to_datum'][20]
         cx, cy = pt['east_m'], pt['north_m']
         title = 'WP22 · Entorno del punto ocupado'
-        span = 36.
+        span = 60.
+        cy += 4.
     else:
         cx, cy = 54., 86.
         title = 'WP49 · Llegada desde el tramo previo con un obstáculo adicional'
@@ -57,7 +58,7 @@ def main():
         plot.rectangle([xy((x-width/2, y+height/2)), xy((x+width/2, y-height/2))], fill='#b84937')
 
     if args.wp22:
-        box(cx + args.box_offset[0], cy + args.box_offset[1], 1.6, 2)
+        box(cx + args.box_offset[0], pt["north_m"] + args.box_offset[1], 1.6, 2)
     else:
         import xml.etree.ElementTree as ET
         root = ET.parse(args.directory / 'replay.world')
