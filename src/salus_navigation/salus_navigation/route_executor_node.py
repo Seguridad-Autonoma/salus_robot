@@ -1463,7 +1463,10 @@ class RouteExecutorNode(Node):
                 tf_fresh = costmap_fresh = not data_reason
             if (
                 terminal_candidate
-                and self._recovery.state in (RecoveryState.CLEAR, RecoveryState.WAITING_RETRY)
+                # A newer pose may confirm arrival during the persistence window.
+                # Keep the same freshness, collision and distance checks.
+                and self._recovery.state in (
+                    RecoveryState.CLEAR, RecoveryState.PENDING, RecoveryState.WAITING_RETRY)
                 and not self._collision_stop
                 and (health is None or health.state == PathHealth.KEEP_PATH)
                 and tf_fresh and costmap_fresh

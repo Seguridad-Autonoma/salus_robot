@@ -75,6 +75,7 @@ packages:
     language: cpp
     may_depend_on: [salus_interfaces]
     status: bounded_vector_keepout_layer_active_in_nav2_runtime
+    planner_clearance: experimental_opt_in_gridbased_smac_adapter
   salus_web:
     remote_stop: bridges_stop_and_rearm_in_integrated_simulation
     owner: operator_bridge
