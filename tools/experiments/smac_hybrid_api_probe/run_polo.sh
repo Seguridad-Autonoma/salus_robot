@@ -25,14 +25,18 @@ python3 tools/polo/paths.py >/trial/paths.log 2>&1 &
 python3 $probe/observe_sim.py >/trial/observer.log 2>&1 &
 python3 $probe/record_paths.py >/trial/trace.jsonl 2>/trial/trace.err &
 python3 $probe/observe_bypass.py >/trial/bypass.log 2>&1 &
+if [[ ${SALUS_TRIAL_RVIZ:-true} == true ]]; then
 rviz2 -d tools/polo/top.rviz --ros-args -r __node:=polo_viewer -p use_sim_time:=true >/trial/viewer.log 2>&1 &
+fi
 (bash /trial/obstacles.sh >/trial/spawn.log 2>&1 && sleep 6 && python3 tools/polo/patrol.py >/trial/r3.log 2>&1) &
 exec bash tools/polo_navigation_sim.sh /trial/launch.txt /trial/runtime > >(tee >(grep --line-buffered "SALUS_PLAN request=" > /trial/decisions.log)) 2>&1
 EOF
 echo "$d"
 docker run -d --name "$(basename "$d")" --network none --shm-size=1g \
+  -e SALUS_TRIAL_RVIZ="${SALUS_TRIAL_RVIZ:-true}" \
   -e SALUS_SIM_CONTINUITY=true -e SALUS_PLANNER_CLEARANCE=true \
-  -e ROS_DOMAIN_ID=118 -e ROS_LOCALHOST_ONLY=1 -e LIBGL_ALWAYS_SOFTWARE=1 \
+  -e FASTRTPS_DEFAULT_PROFILES_FILE=/ros2_ws/tools/polo/fastdds_udp.xml \
+  -e ROS_DOMAIN_ID=118 -e ROS_LOCALHOST_ONLY=0 -e LIBGL_ALWAYS_SOFTWARE=1 \
   -e DISPLAY="${DISPLAY:?}" -e XAUTHORITY=/viewer.xauth -v "${XAUTHORITY:?}:/viewer.xauth:ro" \
   -v /tmp/.X11-unix:/tmp/.X11-unix:ro -v "$PWD:/ros2_ws:ro" \
   -v "$d:/polo:ro" -v "$d:/trial" -v "$trial/install:/trial/install:ro" \

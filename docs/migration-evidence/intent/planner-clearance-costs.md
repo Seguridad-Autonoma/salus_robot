@@ -550,3 +550,53 @@ normal sin intervención se encadena al cambio de vuelta de la primera en
 /tmp/salus-clearance-final/normal-after-first.sh; consultar full1.log.
 No contabilizar el cambio de iteración como éxito sin revisar eventos.
 Para el salto consultar bypass.log y los índices 20/21/22. No hay despliegue.
+
+### Frenada entre tramos y pérdida de scan, 15/12
+
+Los casos 140942 y 141038 de /tmp/salus-clearance-suite corresponden a
+Smac original y adaptador con el cambio de odometría 60b788a. En ambos
+Nav2 notificó éxito antes de que el ejecutor pudiera confirmar la pose.
+Las advertencias de pose aparecieron 0,956 y 0,976 s después del inicio.
+El freno al 100 % comenzó a los 2,512 y 2,557 s respectivamente. El
+estado PENDING de la recuperación dura 1,5 s y no admitía nueva evidencia
+hasta después del freno. No se atribuye este fallo al tiempo de búsqueda.
+
+La corrección permite la misma confirmación terminal durante PENDING.
+Mantiene la validación de sello posterior al rechazo, la identidad del
+tramo, la frescura de pose, mapa y TF, la condición de salud de ruta y
+la ausencia de colisión. Sin evidencia válida persiste CANCEL_AND_BRAKE.
+El caso positivo falló antes del cambio. Tras el cambio, los seis casos
+pasaron, incluidos sello repetido, distancia excesiva, pose vencida,
+colisión y mapa vencido. En dos ensayos aislados checkpending-true y
+checkpending-false con la corrección temporal y PR #378, route_executor
+y navigation_profiles pasaron. El primer ensayo pasó de PENDING a CLEAR
+antes de los 2 s sin freno entre tramos. Se recompilaron navegación y
+percepción en /tmp/salus-clearance-final, acumulado de 571 pruebas locales
+incluyendo costmap, sin errores ni omisiones.
+
+La antigua simulación salus-clearance-polo-1215 perdió scan después de
+42 puntos acreditados. En cinco segundos se recibieron 37 nubes crudas y
+cero mensajes de scan_3d, obstacles_cloud, scan y scan_clean. Hubo eventos
+SAFETY_SCAN_STALE. Más tarde reapareció el scan pero el servicio de misión
+seguía sin responder. Se conservan runtime.log e incident-summary.log en
+la carpeta de esa simulación. No se sustituyó ni reprodujo el scan vencido.
+
+Se observaron errores de bloqueo de puertos Fast DDS. En la imagen Humble
+con ROS_LOCALHOST_ONLY=1 la prueba mínima siguió creando cuatro objetos
+de memoria compartida incluso con perfil UDP explícito. Con el XML de Polo,
+interfaz limitada a 127.0.0.1, ROS_LOCALHOST_ONLY=0 y Docker --network none
+se verificó envío y recepción entre procesos con cero objetos fastrtps en
+/dev/shm. Pasó smoke_lidar_sim en este entorno. El cambio solo aplica a
+contenedores aislados de Polo, nunca a la Jetson. Mitiga una fuente de
+fallos de transporte, no demuestra causalidad del incidente de larga duración.
+La corrida AivzMxen mantuvo su configuración inicial y registró la omisión
+del índice 20 a 467,499 s sin recolocar la caja durante la ejecución.
+
+Validación UDP a velocidad configurada 1× en salus-full-eizBgG3v, sin
+otra ventana de RViz. Carpeta /tmp/salus-full-eizBgG3v. Se verificaron
+cero objetos fastrtps, cuatro cajas confirmadas, navegación activa, flujo
+de scans y mapas y comienzo de la misión. No equivale a una vuelta validada.
+La prueba anterior 1zhW57YQ no despachó la misión por timeout del lifecycle
+y el interruptor de entorno solo no eliminó los objetos de memoria compartida.
+Se archivaron y cerraron las dos simulaciones sin progreso. La patrulla
+activa AivzMxen se mantuvo en ejecución.

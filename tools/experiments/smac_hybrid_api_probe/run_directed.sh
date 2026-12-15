@@ -24,7 +24,8 @@ EOF
 echo "$d"
 docker run -d --name "$(basename "$d")" --network none --shm-size=1g \
   -e SALUS_SIM_CONTINUITY=true -e SALUS_PLANNER_CLEARANCE="$enabled" \
-  -e ROS_DOMAIN_ID=118 -e ROS_LOCALHOST_ONLY=1 -e LIBGL_ALWAYS_SOFTWARE=1 \
+  -e FASTRTPS_DEFAULT_PROFILES_FILE=/ros2_ws/tools/polo/fastdds_udp.xml \
+  -e ROS_DOMAIN_ID=118 -e ROS_LOCALHOST_ONLY=0 -e LIBGL_ALWAYS_SOFTWARE=1 \
   -v "$PWD:/ros2_ws:ro" -v "$d:/polo:ro" -v "$d:/trial" \
   -v "$trial/install:/trial/install:ro" -v "$trial/build:/trial/build:ro" \
   salus-robot:humble-dev bash /trial/run.sh

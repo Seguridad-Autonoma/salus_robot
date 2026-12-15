@@ -15,7 +15,15 @@ def main():
     counts = dict(scan=0, maps=0, private_maps=0, plans=0)
     last = dict(ranges=0, lethal=0, length=0.)
 
+    previous_stamp = None
+    last['max_scan_gap_s'] = 0.
+
     def scan(msg):
+        nonlocal previous_stamp
+        stamp = msg.header.stamp.sec + msg.header.stamp.nanosec / 1e9
+        if previous_stamp is not None:
+            last['max_scan_gap_s'] = max(last['max_scan_gap_s'], round(stamp - previous_stamp, 3))
+        previous_stamp = stamp
         counts['scan'] += 1
         last['ranges'] = sum(math.isfinite(v) for v in msg.ranges)
 
