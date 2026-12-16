@@ -172,6 +172,11 @@ frenado físico son tres observaciones distintas.
 
 ## Salto supervisado de un checkpoint ocupado
 
+`SALUS_EARLY_OCCUPIED_BYPASS` habilita el salto anticipado y por defecto es
+`false`. Para conservar una habilitación de campo, establecerla explícitamente
+en la configuración persistente del servicio y verificar ambos parámetros en
+`/route_executor` después del reinicio autorizado.
+
 `SALUS_WAYPOINT_OCCUPANCY_BYPASS` acepta `true` o `false` y por defecto
 es `true`. El cambio se aplica en un reinicio autorizado con Rover detenido,
 misión cerrada y E-stop accesible. Esta política de checkpoints ocupados

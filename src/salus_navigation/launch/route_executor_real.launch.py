@@ -31,6 +31,8 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("require_route_preference_ack", default_value="false"),
         DeclareLaunchArgument("preview_patrol_entry", default_value="false"),
         DeclareLaunchArgument(
+            "early_occupied_bypass", default_value="false", choices=["false", "true"]),
+        DeclareLaunchArgument(
             "experimental_waypoint_occupancy_evidence", default_value="false", choices=["false", "true"]),
         Node(
             package="salus_navigation",
@@ -45,6 +47,7 @@ def generate_launch_description() -> LaunchDescription:
                     LaunchConfiguration("require_route_preference_ack"), value_type=bool),
                 "preview_patrol_entry": ParameterValue(
                     LaunchConfiguration("preview_patrol_entry"), value_type=bool),
+                "early_occupied_bypass": ParameterValue(LaunchConfiguration("early_occupied_bypass"), value_type=bool),
                 "experimental_waypoint_occupancy_evidence": ParameterValue(
                     LaunchConfiguration("experimental_waypoint_occupancy_evidence"), value_type=bool),
                 "adaptive_dense_leg_max_m": ParameterValue(
