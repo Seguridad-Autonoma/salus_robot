@@ -55,7 +55,7 @@ from .route_checkpoint_tracker import (
 )
 from .route_chunker import (
     build_chunk, forward_entry_preference, limit_chunk_to_horizon, next_start,
-    preference_waypoints, resolve_dispatch_start,
+    passed_guide_count, preference_waypoints, resolve_dispatch_start,
 )
 from .route_model import RouteChunk, RouteMission, RoutePhase, RouteWaypoint
 from .route_preparation import (
@@ -1202,6 +1202,19 @@ class RouteExecutorNode(Node):
                 and 0 <= age < 1.0
                 and self._waypoint_occupancy.cleared(job["key"], now=now))
 
+    def _restore_bypass_chunk(self, job):
+        chunk, start, iteration = job["original"]
+        if not chunk.waypoints[0].key and self._pose_sample_is_fresh():
+            cut = passed_guide_count(
+                chunk.waypoints, (self._pose_sample.x, self._pose_sample.y),
+                float(self.get_parameter("route_segment_start_tolerance_m").value))
+            if cut:
+                start = (start + cut) % len(self._mission.prepared.waypoints)
+                chunk = replace(chunk, start=start, waypoints=chunk.waypoints[cut:])
+                job["original"] = (chunk, start, iteration)
+                self._checkpoint_tracker_key = None
+        self._chunk, self._mission.target_index, self._mission.loop_iteration = job["original"]
+
     def _tick_waypoint_bypass(self):
         job = self._waypoint_bypass
         now = self._steady_now()
@@ -1249,11 +1262,7 @@ class RouteExecutorNode(Node):
             if not self._pose_sample_is_fresh() or self._retry_data_block(now):
                 self._fail_waypoint_bypass("WAYPOINT_BYPASS_STALE_INPUTS")
                 return
-            (
-                self._chunk,
-                self._mission.target_index,
-                self._mission.loop_iteration,
-            ) = job["original"]
+            RouteExecutorNode._restore_bypass_chunk(self, job)
             job.update(
                 stage="validating", reverted=True, hold_id=reply.message,
                 deadline=now + 20.0,
@@ -1303,11 +1312,7 @@ class RouteExecutorNode(Node):
                 # The active goal was cancelled, but no hold was requested.
                 # Re-evaluate that same goal when the obstacle clears during
                 # the cancellation handshake.
-                (
-                    self._chunk,
-                    self._mission.target_index,
-                    self._mission.loop_iteration,
-                ) = job["original"]
+                RouteExecutorNode._restore_bypass_chunk(self, job)
                 self._waypoint_bypass = None
                 self._prepare_checkpoint_tracker()
                 self._publish_paths()
@@ -1331,11 +1336,7 @@ class RouteExecutorNode(Node):
             # A hold is now active. Dispatch the original target through the
             # same validator so the collision hold is released only if that
             # route is currently safe.
-            (
-                self._chunk,
-                self._mission.target_index,
-                self._mission.loop_iteration,
-            ) = job["original"]
+            RouteExecutorNode._restore_bypass_chunk(self, job)
             job.update(
                 stage="validating", reverted=True, deadline=now + 20.0,
                 hold_id=reply.message,
@@ -1736,12 +1737,16 @@ class RouteExecutorNode(Node):
                 ),
             )
             self._last_dispatch_start = start
-            if start.index:
-                pending = replace(pending, waypoints=pending.waypoints[start.index:])
-        self._chunk = pending
+            passed = passed_guide_count(
+                pending.waypoints, (self._pose_sample.x, self._pose_sample.y),
+                float(self.get_parameter("route_segment_start_tolerance_m").value))
+            trim = max(start.index or 0, passed)
+            if trim:
+                pending = replace(pending, waypoints=pending.waypoints[trim:])
         cut = original_size - len(pending.waypoints)
         start = self._mission.target_index + cut
         self._mission.target_index = start % len(route.waypoints) if route.loop else start
+        self._chunk = replace(pending, start=self._mission.target_index)
         self._mission.loop_iteration = pending.iteration
         self._checkpoint_tracker_key = None
         self._publish_paths()

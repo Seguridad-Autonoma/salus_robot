@@ -3,6 +3,8 @@ from types import SimpleNamespace
 from pathlib import Path
 from xml.etree import ElementTree
 
+import yaml
+
 from geometry_msgs.msg import PoseStamped
 from nav2_msgs.action import NavigateThroughPoses, NavigateToPose
 from salus_interfaces.srv import SetNavGoalLL
@@ -196,8 +198,12 @@ def test_obstacle_replan_cadence_keeps_ahead_of_ackermann_turning_radius() -> No
         "nav2_core_sim.yaml", "nav2_core_no_obstacles_sim.yaml", "nav2_core_real.yaml"
     ):
         profile = (ROOT / "config" / profile_name).read_text(encoding="utf-8")
-        global_costmap = profile.split("\nglobal_costmap:", 1)[1]
-        assert "publish_frequency: 1.0" in global_costmap
+        config = yaml.safe_load(profile)
+        global_map = config["global_costmap"]["global_costmap"]["ros__parameters"]
+        local_map = config["local_costmap"]["local_costmap"]["ros__parameters"]
+        assert global_map["publish_frequency"] == global_map["update_frequency"] == 3.0
+        assert local_map["publish_frequency"] == 1.0
+        assert local_map["update_frequency"] == 5.0
 
 
 def test_navigation_launches_select_the_production_multi_pose_tree() -> None:
