@@ -315,3 +315,18 @@ Conservá el original para comparar. Las tres cajas se especifican en metros
 de Gazebo y permanecen fijas. Los tramos más próximos a sus centros siguen
 siendo 39→40, 17→18 y 18→19. La separación lateral cambia, por lo que
 hay que repetir la prueba de obstáculos para evaluar su comportamiento.
+
+### Transporte en el contenedor aislado de Polo
+
+El lanzador usa `--network none` y el perfil `tools/polo/fastdds_udp.xml`.
+El perfil limita UDPv4 a 127.0.0.1 dentro del contenedor. En esta imagen
+Humble, ROS_LOCALHOST_ONLY=1 vuelve a habilitar memoria compartida a pesar
+del perfil. Por eso el lanzador usa 0 dentro de este espacio de red aislado.
+No trasladar esta configuración a la red del Rover.
+
+Si la patrulla se detiene por SAFETY_SCAN_STALE, revisar la recepción real
+de /scan_3d_raw, /scan_3d, /obstacles_cloud, /scan y /scan_clean en ese
+orden. La presencia del publicador no garantiza flujo. No anular el freno
+ni reenviar muestras vencidas. En los ensayos con observe_sim.py, comparar
+el contador de scan y max_scan_gap_s en observer.log. Para comprobar el
+transporte, contar los archivos fastrtps en /dev/shm dentro del contenedor.

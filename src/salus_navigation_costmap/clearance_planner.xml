@@ -1,0 +1,5 @@
+<library path="salus_clearance_planner">
+  <class type="salus_navigation_costmap::ClearanceAwareSmacPlanner" base_class_type="nav2_core::GlobalPlanner">
+    <description>Smac Hybrid A* with a private planning cost grid.</description>
+  </class>
+</library>

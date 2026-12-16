@@ -40,3 +40,27 @@ profundidad 1). El ejecutor lo consume para liberar el primer plan del
 tramo. Una capa deshabilitada o una referencia sin al menos dos poses
 no produce confirmación.
 [Configuración y evidencia](../../docs/migration-evidence/intent/polo-route-preference-recovery.md).
+
+## Planificación experimental con separación adicional
+
+Los lanzamientos de navegación real y de simulación mantienen Smac oficial
+por defecto. En simulación aislada, `SALUS_PLANNER_CLEARANCE=true` selecciona
+`salus_navigation_costmap::ClearanceAwareSmacPlanner` para GridBased.
+DirectCandidate conserva el plugin original. No se recomienda activarlo en
+hardware sin la validación pendiente.
+
+El adaptador configura un Costmap2DROS privado inactivo con InflationLayer
+para reproducir el umbral de Smac. No ejecuta la actualización de capas.
+Añade un listener TF y anuncia endpoints ROS. Captura costos y geometría
+bajo el mutex del maestro y libera ese mutex antes de transformar o buscar.
+No admite cambios dinámicos de huella ni resolución sin reconfiguración.
+Está destinado a la huella fija de Polo con semiancho acolchado de 0,43 m.
+
+La preferencia exponencial usa `GridBased.planner_inflation_radius_m` (2 m)
+y `GridBased.planner_cost_scaling_factor` (0,9 por metro). Para no penalizar
+ambos bordes de un pasillo estrecho, conserva la inflación base en barreras
+cuya extensión por eje alcance el diámetro de giro. En el mapa derivado
+descuenta el costo no reservado del destino de las preferencias, siempre
+con el costo original como límite inferior. Los valores 253–255 se conservan.
+El verificador sigue usando el maestro. Ver las
+[pruebas y limitaciones](../../docs/migration-evidence/intent/planner-clearance-costs.md).

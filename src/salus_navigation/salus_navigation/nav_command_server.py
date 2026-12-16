@@ -315,7 +315,14 @@ class NavCommandServer(Node):
                 ValidateCollisionRestart, "/path_health/validate_collision_restart",
                 callback_group=self._client_group,
             )
-            self.create_subscription(Odometry, "/odometry/local", self._on_restart_odometry, 10)
+            # Only the latest velocity is useful. Avoid draining historical samples
+            # after a slow callback in the default group.
+            self._odometry_group = MutuallyExclusiveCallbackGroup()
+            self.create_subscription(
+                Odometry, "/odometry/local", self._on_restart_odometry,
+                QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE),
+                callback_group=self._odometry_group,
+            )
         keepout_qos = QoSProfile(
             depth=1,
             reliability=ReliabilityPolicy.RELIABLE,
@@ -688,9 +695,10 @@ class NavCommandServer(Node):
             if polo:
                 odom = self._restart_odometry
                 speed = None
-                if odom is not None and 0 <= (
-                        self.get_clock().now().nanoseconds
-                        - self._stamp_ns(odom.header.stamp)) <= 250_000_000:
+                age_ns = None
+                if odom is not None:
+                    age_ns = self.get_clock().now().nanoseconds - self._stamp_ns(odom.header.stamp)
+                if age_ns is not None and 0 <= age_ns <= 250_000_000:
                     speed = odom.twist.twist.linear.x
                 command, state = polo_motion_limit(
                     command, speed=speed, reason=self._arbiter.path_health_reason)
@@ -700,7 +708,7 @@ class NavCommandServer(Node):
                     self._motion_state = state
                     self.get_logger().info(
                         f"POLO_MOTION state={state or 'normal'} safe={message.linear.x:.3f} "
-                        f"reason={self._arbiter.path_health_reason}")
+                        f"reason={self._arbiter.path_health_reason} odom_age_ns={age_ns}")
             self._failure_code, self._failure_component = (("SAFETY_SCAN_STALE", "perception") if reason == "scan_stale" else ("COLLISION_STOP", "collision_monitor") if reason == "collision_stop" else ("", ""))
             if command is not None:
                 self._publish(command)

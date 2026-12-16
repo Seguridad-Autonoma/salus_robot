@@ -429,3 +429,13 @@ durante menos de 50 ms y con la misma curvatura. Las líneas BYPASS_RESTART
 identifican por qué se mantiene la retención. El ejecutor revisa nuevamente
 las entradas al recibir COLLISION_HOLD_RELEASED antes de registrar el salto.
 Consultar la [auditoría final](../../docs/migration-evidence/intent/polo-bypass-handoff.md).
+
+### Mayor separación en GridBased (experimental)
+
+En simulación aislada, `SALUS_PLANNER_CLEARANCE=true` activa el adaptador
+[ClearanceAwareSmacPlanner](../salus_navigation_costmap/README.md). La opción
+de lanzamiento `planner_clearance_enabled` es falsa por defecto. Para
+revertir, relanzar con la opción falsa. Con la prueba directa habilitada,
+registrar DirectCandidate antes de GridBased para que pluginlib cargue
+la fábrica de Smac antes de cargar el adaptador. El árbol sigue decidiendo
+el orden de búsqueda por identificador. No se cambia el verificador.
