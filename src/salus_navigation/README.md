@@ -71,6 +71,9 @@ autoridad de velocidad.
   campos `blocked_*`. El retry conserva el sufijo del chunk activo posterior a
   checkpoints acreditados consecutivamente, incluso al cruzar el cierre de
   un loop; la proximidad no acredita checkpoints originales.
+  Al reintentar o restaurar un tramo tras un desvío, una pose fresca
+  permite retirar guías sintéticas ya superadas sobre una recta, hasta
+  el primer checkpoint. Ver [casos del punto 38](../../docs/migration-evidence/intent/polo-point38-blockages.md).
   Ante `candidate_invalid:clearance_degraded`, un reintento con pose fresca
   puede omitir el primer subobjetivo generado si el siguiente es un checkpoint
   original. Conserva ese checkpoint y todas las metas posteriores. Usa el

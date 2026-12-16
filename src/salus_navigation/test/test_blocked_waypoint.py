@@ -197,7 +197,7 @@ def test_bypass_goal_keeps_resolved_route_tangent():
 def test_cleared_occupancy_after_hold_revalidates_original_goal():
     from salus_navigation.route_model import RoutePhase
 
-    original = object()
+    original = SimpleNamespace(waypoints=(SimpleNamespace(key=True),))
     future = SimpleNamespace(
         done=Mock(return_value=True),
         result=Mock(return_value=SimpleNamespace(
@@ -273,7 +273,7 @@ def test_cleared_occupancy_during_successor_validation_cancels_provisional_goal(
 
 
 def test_cleared_occupancy_reacquires_hold_before_original_goal_dispatch():
-    original = object()
+    original = SimpleNamespace(waypoints=(SimpleNamespace(key=True),))
     cancel_future = SimpleNamespace(
         done=Mock(return_value=True),
         result=Mock(return_value=SimpleNamespace(ok=True)),

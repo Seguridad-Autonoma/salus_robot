@@ -437,3 +437,37 @@ def limit_chunk_to_horizon(
         selected, chunk.start, end, chunk.iteration,
         chunk.checkpoint_iterations[:key_count],
     )
+
+
+def passed_guide_count(points, robot_xy, tolerance):
+    """Project only onto a straight, ordered prefix ending at the first checkpoint."""
+    end = next((i for i, p in enumerate(points) if p.key), 0)
+    if not end or not isfinite(tolerance) or tolerance <= 0:
+        return 0
+    if any(p.action_json or p.yaw_explicit or p.role != "normal" for p in points[:end]):
+        return 0
+    coords = [(p.map_x, p.map_y) for p in points[:end + 1]]
+    if any(v is None or not isfinite(v) for xy in [*coords, robot_xy] for v in xy):
+        return 0
+    x, y = coords[0]
+    dx, dy = coords[-1][0] - x, coords[-1][1] - y
+    length = hypot(dx, dy)
+    if length < 1e-6:
+        return 0
+
+    def project(xy):
+        a, b = xy[0] - x, xy[1] - y
+        return (a * dx + b * dy) / length, abs(a * dy - b * dx) / length
+
+    along, lateral = project(robot_xy)
+    if not 0 < along < length or lateral > tolerance:
+        return 0
+    previous = 0.
+    count = 1
+    for xy in coords[1:-1]:
+        offset, deviation = project(xy)
+        if not previous < offset < length or deviation > .05:
+            return 0
+        previous = offset
+        count += int(offset < along)
+    return count

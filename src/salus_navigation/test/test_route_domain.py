@@ -1710,3 +1710,53 @@ def test_pending_terminal_recheck_requires_new_valid_arrival(
         fake._steady_now = lambda: 2.6
         RouteExecutorNode._tick_recovery(fake)
         assert len(brakes) == 1
+
+
+@pytest.mark.parametrize("xs,x,y,expected", [
+    ((0, 35, 54), 47.7, .4, 2),
+    ((0, 25), 14.8, .6, 1),
+    ((0, 35, 54), 47.7, 6, 0),
+    ((0, 35, 54), -4, 0, 0),
+    ((0, 35, 54), 10, 0, 1),
+])
+def test_recovery_projection_on_current_leg(xs, x, y, expected):
+    from salus_navigation.route_chunker import passed_guide_count
+    points = tuple(RouteWaypoint(0, 0, 0, 38, key=False, map_x=v, map_y=0)
+                   for v in xs[:-1]) + (point(xs[-1], 39),)
+    assert passed_guide_count(points, (x, y), 5.) == expected
+
+
+def test_projection_preserves_boundaries_and_ambiguous_turns():
+    from dataclasses import replace
+    from salus_navigation.route_chunker import passed_guide_count
+    a = replace(point(0, 37), key=False)
+    b = replace(point(35, 37), key=False)
+    for middle in (replace(b, key=True), replace(b, action_json='hold'),
+                   replace(b, yaw_explicit=True), replace(b, map_y=12)):
+        assert passed_guide_count((a, middle, point(54, 38)), (48, 0), 5.) == 0
+
+
+@pytest.mark.parametrize("retry,fresh", [(True, True), (False, True), (False, False)])
+def test_polo_recovery_retains_checkpoint_and_hold_identity(retry, fresh):
+    from unittest.mock import Mock
+    coords = ([(47.57, -3.56), (12.69, -.66), (-6.31, .92)] if retry
+              else [(14.74, -1.09), (-10.16, .35)])
+    points = tuple(RouteWaypoint(0, 0, 175, 38 if retry else 37, key=False, map_x=x, map_y=y)
+                   for x, y in coords[:-1]) + (
+        RouteWaypoint(0, 0, 175, 39 if retry else 38, map_x=coords[-1][0], map_y=coords[-1][1]),)
+    chunk = RouteChunk(points, 0, len(points)-1, 2, (2,))
+    mission = RouteMission(prepared=PreparedRoute(points, True, 40, 35., 120., 5), loop_iteration=2)
+    node = SimpleNamespace(
+        _mission=mission, _pose_sample=SimpleNamespace(x=0., y=0.),
+        _pose_sample_is_fresh=lambda: fresh, _publish_paths=Mock(), _send_chunk=Mock(),
+        get_parameter=lambda name: SimpleNamespace(value=5. if 'segment' in name else 1.2))
+    if retry:
+        RouteExecutorNode._dispatch_retry(node, chunk, len(points))
+    else:
+        job = {"original": (chunk, 0, 2)}
+        RouteExecutorNode._restore_bypass_chunk(node, job)
+        assert job["original"][0] is node._chunk
+    assert node._chunk.waypoints == (points[-1:] if fresh else points)
+    assert node._chunk.start == mission.target_index == (chunk.end if fresh else 0)
+    assert node._chunk.checkpoint_iterations == (2,)
+    assert mission.reached == 0
