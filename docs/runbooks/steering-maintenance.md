@@ -167,7 +167,19 @@ El PI es el perfil de base existente y puede tener ganancias guardadas.
 
 La secuencia de 16 bits avanza desde 1. Tras aceptar 65535 se rota el token
 sin abandonar el modo y se continúa en 1. Los dos contadores de diagnóstico
-se saturan en 65535. La renovación nominal es de 280 ms. Sin renovación válida
+se saturan en 65535. La renovación nominal de patrulla es de 260 ms. Sin renovación válida
 por 400 ms la ESP32 cancela en el siguiente ciclo de control o consulta.
 La ventana del plan y la de UART son independientes. El apagado por UART
 depende del enlace y no equivale a una parada de emergencia.
+
+En patrulla la Jetson espera la respuesta anterior antes de renovar.
+Si la cola de transmisión todavía contiene la orden de movimiento, vuelve a
+consultarla una vez tras 2 ms dentro del mismo ciclo. Conserva al menos 8 ms
+antes del siguiente ciclo al decidir escribir. No duplica escrituras parciales.
+El límite de envío activo sigue en 80 ms y el de respuesta en 380 ms.
+
+Ante una interrupción, conservar el primer mensaje de error y el ticket.
+`not sent` indica falta de oportunidad para enviar. `write failed` indica
+escritura fallida o parcial. `no acknowledgement` indica escritura completa
+sin respuesta válida a tiempo. Verificar revisión y modo antes de un nuevo
+ensayo. No reactivar una sesión vencida automáticamente.

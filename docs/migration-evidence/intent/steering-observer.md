@@ -29,3 +29,18 @@ artificiales cada minuto. La prueba de transporte comprueba compatibilidad y
 la prueba de sesión recorre el límite de 65535 renovaciones. La ESP32 126332f5
 comprueba secuencia, vencimiento, parada e imposibilidad de convertir un ensayo
 en patrulla. No hay autorización persistente después de reiniciar.
+
+## Renovación de patrulla del 17 de diciembre de 2026
+
+Con fe141328 y ESP32 25a794a4 hubo siete confirmaciones de modo 5 y una
+octava solicitud sin confirmar. El motivo 3 confirma vencimiento. El registro
+de solicitudes ROS no identifica qué bytes llegaron a la placa. La transmisión
+de movimiento siguió a unos 50 Hz sin nuevos errores en el intervalo.
+
+El transporte introducido en 8c794fb y extendido en 277693d podía consultar
+una cola ocupada justo después de cada orden de movimiento y descartar toda
+la ventana. También marcaba una escritura parcial como enviada. Se reproduce
+con reloj y puerto simulados en test_steering_renewal.py. La causa exacta
+en campo queda abierta. Preservar prioridad del movimiento, ticket único,
+validación de sesión y cancelación local a los 400 ms. Validar en hardware la
+latencia y continuidad antes de concluir que se resolvió la interrupción.

@@ -1,5 +1,6 @@
 """Leased friction diagnostics over the existing serialized maintenance channel."""
 import struct
+import sys
 import time
 
 MODES = {"simple": 1, "doble": 2, "suave": 3}
@@ -37,6 +38,8 @@ def stop(request, token=None):
 
 def observe(client, mode, seconds, clock=time.monotonic):
     patrol = mode == "patrulla"
+    # Firmware replies at most every 250 ms. Keep one request in flight.
+    interval = 0.260 if patrol else 0.280 if mode == "adaptativa" else 0.750
     active = patrol or mode == "adaptativa"
     if patrol and seconds is not None:
         raise ValueError("patrol has no fixed duration")
@@ -83,13 +86,17 @@ def observe(client, mode, seconds, clock=time.monotonic):
             if (reply["token"] != token or reply["mode"] != profile
                     or reply["version"] != initial["version"]):
                 raise RuntimeError("unexpected observer acknowledgement")
-            client.wait(max(0, min(last + (0.28 if active else 0.75), deadline) - clock()))
+            client.wait(max(0, min(last + interval, deadline) - clock()))
     finally:
         if seq:
+            original = sys.exc_info()[1]
             try:
                 final = stop(client.request, token)
             except (RuntimeError, ValueError, OSError) as exc:
-                raise RuntimeError(f"observer stop unconfirmed, recheck status: {exc}") from exc
+                cause = f"{original}; " if original else ""
+                raise RuntimeError(
+                    f"{cause}observer stop unconfirmed, recheck status: {exc}"
+                ) from exc
     if (final["reason"] not in (2, 3)
             or (active and final["reason"] == 3 and (patrol or seconds < 60))):
         raise RuntimeError(f"observer interrupted, final state {final}")

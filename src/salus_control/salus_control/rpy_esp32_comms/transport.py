@@ -36,6 +36,7 @@ class SteeringTransaction:
     send_by: float
     sent: bool = False
     result: bytes | None = None
+    failure: str = ""
 
 
 class CommsClient:
@@ -256,10 +257,15 @@ class CommsClient:
                 if pending.result is not None:
                     self._steering_transaction = None
                     return ticket, pending.result
-                if now >= pending.deadline:
+                failure = pending.failure
+                if not failure and not pending.sent and now >= pending.send_by:
+                    failure = "not sent before dispatch deadline"
+                if not failure and now >= pending.deadline:
+                    failure = "no acknowledgement before timeout"
+                if failure:
                     self._steering_transaction = None
                     self._steering_compatible = False
-                    raise ValueError("steering UART transaction timed out")
+                    raise ValueError(f"steering UART ticket {ticket}: {failure}")
                 return ticket, None
             if pending is not None and now < pending.deadline:
                 raise ValueError("steering UART transaction already pending")
@@ -289,24 +295,40 @@ class CommsClient:
             return ticket, None
 
     def _send_steering_request(self, next_tick: float) -> None:
-        now = time.monotonic()
-        if next_tick - now < 0.008:
-            return
+        # The motion write may still be draining. Look once more *before*
+        # the next tick, without holding locks or retransmitting any bytes.
+        if self._try_steering_write(next_tick) and not self._stop_event.wait(0.002):
+            self._try_steering_write(next_tick)
+
+    def _try_steering_write(self, next_tick: float) -> bool:
+        """Return true only when the port was busy before any write was attempted."""
         with self._steering_lock:
             tx = self._steering_transaction
-            if tx is None or tx.sent or now >= tx.send_by:
-                return
+            if tx is None or tx.sent or tx.failure or time.monotonic() >= tx.send_by:
+                return False
             with self._serial_lock:
-                serial_port = self._serial
+                port = self._serial
                 try:
-                    if serial_port is None or not serial_port.is_open or serial_port.out_waiting:
-                        return
-                    # PySerial opens the POSIX device nonblocking. Do not change
-                    # termios or wait for a partial sideband write.
-                    os.write(serial_port.fileno(), tx.frame)
-                except (OSError, serial.SerialException):
-                    pass
-            tx.sent = True
+                    now = time.monotonic()
+                    if (port is None or not port.is_open or now >= tx.send_by
+                            or next_tick - now < 0.008 or self._stop_event.is_set()):
+                        return False
+                    if port.out_waiting:
+                        return next_tick - now >= 0.010 and tx.send_by - now > 0.002
+                    fd = port.fileno()
+                    now = time.monotonic()
+                    if now >= tx.send_by or next_tick - now < 0.008:
+                        return False
+                    # Keep the nonblocking descriptor. A short write may have
+                    # reached the device, so never replay it or its suffix.
+                    count = os.write(fd, tx.frame)
+                    if count == len(tx.frame):
+                        tx.sent = True
+                    else:
+                        tx.failure = f"write failed ({count}/{len(tx.frame)} bytes)"
+                except (OSError, serial.SerialException) as exc:
+                    tx.failure = f"write failed ({type(exc).__name__})"
+        return False
 
     def _read_steering_response(self, frame: bytes) -> None:
         try:
@@ -315,7 +337,8 @@ class CommsClient:
             return
         with self._steering_lock:
             tx = self._steering_transaction
-            if tx is not None and tx.sent and (tx.ticket, tx.operation) == (ticket, operation):
+            if (tx is not None and tx.sent and time.monotonic() < tx.deadline
+                    and (tx.ticket, tx.operation) == (ticket, operation)):
                 tx.result = payload
                 if operation in (STATUS, CONFIGURE, STOP):
                     self._observer_token = None
