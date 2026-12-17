@@ -107,6 +107,13 @@ def generate_launch_description() -> LaunchDescription:
             default_value=EnvironmentVariable("SALUS_STEERING_MAINTENANCE", default_value="false"),
             choices=["false", "true"],
         ),
+        DeclareLaunchArgument(
+            "allow_steering_friction_trial",
+            default_value=EnvironmentVariable(
+                "SALUS_ALLOW_STEERING_FRICTION_TRIAL", default_value="false"
+            ),
+            choices=["false", "true"],
+        ),
         DeclareLaunchArgument("enable_uart_remote_stop", default_value="false"),
         DeclareLaunchArgument("enable_remote_link_monitor", default_value="false"),
         DeclareLaunchArgument("operator_health_url", default_value=""),
@@ -168,6 +175,9 @@ def generate_launch_description() -> LaunchDescription:
                 "steering_firmware_revision": LaunchConfiguration("steering_firmware_revision"),
                 "steering_maintenance_enabled": LaunchConfiguration(
                     "steering_maintenance_enabled"
+                ),
+                "allow_steering_friction_trial": LaunchConfiguration(
+                    "allow_steering_friction_trial"
                 ),
                 "enable_uart_remote_stop": LaunchConfiguration("enable_uart_remote_stop"),
                 "remote_stop_state_file": LaunchConfiguration("remote_stop_state_file"),

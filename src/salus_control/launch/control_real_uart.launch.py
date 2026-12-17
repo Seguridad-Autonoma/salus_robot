@@ -18,6 +18,7 @@ def generate_launch_description() -> LaunchDescription:
     return LaunchDescription(
         [
             DeclareLaunchArgument("steering_firmware_revision", default_value=""),
+            DeclareLaunchArgument("allow_steering_friction_trial", default_value="false"),
             DeclareLaunchArgument("steering_maintenance_enabled", default_value="false"),
             DeclareLaunchArgument("serial_port", default_value="auto"),
             DeclareLaunchArgument("battery_source", default_value="external"),
@@ -34,6 +35,9 @@ def generate_launch_description() -> LaunchDescription:
                         "transport_backend": "uart",
                         "steering_firmware_revision": LaunchConfiguration(
                             "steering_firmware_revision"
+                        ),
+                        "allow_steering_friction_trial": ParameterValue(
+                            LaunchConfiguration("allow_steering_friction_trial"), value_type=bool
                         ),
                         "steering_maintenance_enabled": ParameterValue(
                             LaunchConfiguration("steering_maintenance_enabled"), value_type=bool

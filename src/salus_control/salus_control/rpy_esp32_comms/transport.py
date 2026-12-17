@@ -12,6 +12,7 @@ import serial
 from .controller import CommandState, DEFAULT_MAX_SPEED_MPS, DEFAULT_MAX_REVERSE_MPS
 from .protocol import EspFrameParser, decode_transport_frame, encode_pi_frame
 from .telemetry import BatteryTelemetry, Telemetry
+from ..steering_observer import CONFIGURE, STATUS, STOP, decode_state
 from .steering_wire import RESPONSE_HEADER, decode_response, encode_request
 
 
@@ -32,6 +33,7 @@ class SteeringTransaction:
     operation: int
     frame: bytes
     deadline: float
+    send_by: float
     sent: bool = False
     result: bytes | None = None
 
@@ -82,6 +84,8 @@ class CommsClient:
         self._steering_ticket = secrets.randbelow(65535)
         self._steering_transaction: SteeringTransaction | None = None
         self._steering_compatible = False
+        self._observer_version = 0
+        self._observer_token = None
 
     def start(self, *, preserve_estop: bool = False) -> None:
         if self._running:
@@ -104,6 +108,10 @@ class CommsClient:
         with self._serial_lock:
             self._serial = ser
 
+        with self._steering_lock:
+            self._steering_transaction = None
+            self._steering_compatible = False
+            self._observer_token = None
         self._stop_event.clear()
         self._tx_thread = threading.Thread(target=self._tx_loop, name="rpy-uart-tx", daemon=True)
         self._rx_thread = threading.Thread(target=self._rx_loop, name="rpy-uart-rx", daemon=True)
@@ -257,10 +265,27 @@ class CommsClient:
                 raise ValueError("steering UART transaction already pending")
             if operation not in (0, 11) and not self._steering_compatible:
                 raise ValueError("read steering status to verify firmware compatibility first")
+            if operation in (11, STATUS) or pending is not None:
+                self._observer_token = None
+            if operation in (CONFIGURE, STOP) and self._observer_token is None:
+                raise ValueError("read observer capability first")
+            if operation == CONFIGURE and (
+                len(payload) != 8 or int.from_bytes(payload[:4], "little") != self._observer_token
+            ):
+                raise ValueError("invalid observer session")
+            if operation == CONFIGURE and payload[6] in (4, 5) and (
+                self._observer_version < (4 if payload[6] == 5 else 2) or not (
+                    128 <= payload[7] <= 219 or (self._observer_version >= 3 and payload[7] == 255)
+                )
+            ):
+                raise ValueError("invalid active compensation request")
             self._steering_ticket = self._steering_ticket % 65535 + 1
             ticket = self._steering_ticket
             frame = encode_request(ticket, operation, payload)
-            self._steering_transaction = SteeringTransaction(ticket, operation, frame, now + 0.85)
+            active = operation == CONFIGURE and payload[6] in (4, 5)
+            timeout = 0.38 if active else 0.85
+            self._steering_transaction = SteeringTransaction(
+                ticket, operation, frame, now + timeout, now + (0.08 if active else timeout))
             return ticket, None
 
     def _send_steering_request(self, next_tick: float) -> None:
@@ -269,7 +294,7 @@ class CommsClient:
             return
         with self._steering_lock:
             tx = self._steering_transaction
-            if tx is None or tx.sent or now >= tx.deadline:
+            if tx is None or tx.sent or now >= tx.send_by:
                 return
             with self._serial_lock:
                 serial_port = self._serial
@@ -292,6 +317,15 @@ class CommsClient:
             tx = self._steering_transaction
             if tx is not None and tx.sent and (tx.ticket, tx.operation) == (ticket, operation):
                 tx.result = payload
+                if operation in (STATUS, CONFIGURE, STOP):
+                    self._observer_token = None
+                    if operation == CONFIGURE or tx.frame == encode_request(ticket, STATUS, b""):
+                        try:
+                            state = decode_state(payload)
+                            self._observer_token = state["token"]
+                            self._observer_version = state["version"]
+                        except ValueError:
+                            pass
                 if operation == 11:
                     self._steering_compatible = payload == self.steering_firmware_revision
 

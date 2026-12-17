@@ -47,6 +47,13 @@ class RealRuntimeExecEnvironmentTest(unittest.TestCase):
         self.assertIn('-e "ROS_DOMAIN_ID=${runtime_ros_domain_id}"', self.source)
         self.assertIn('-e "ROS_LOCALHOST_ONLY=0"', self.source)
 
+    def test_friction_trial_requires_explicit_opt_in(self) -> None:
+        key = "SALUS_ALLOW_STEERING_FRICTION_TRIAL"
+        self.assertIn('-e "' + key + '=${' + key + ':-false}"', self.source)
+        launch = (SOURCE_ROOT / "src/salus_bringup/launch/real_mvp.launch.py").read_text()
+        self.assertIn('"' + key + '", default_value="false"', launch)
+        self.assertIn('"allow_steering_friction_trial": LaunchConfiguration(', launch)
+
     def test_camera_configuration_is_forwarded_without_password_environment(self) -> None:
         self.assertIn(
             "for camera_variable in CAMERA_HOST CAMERA_USER CAMERA_PORT CAMERA_CHANNEL",

@@ -8,6 +8,14 @@ allowed_states:
   - parity_passed
   - hardware_validated
 components:
+  steering_observer:
+    source: ESP32_SALUS friction protocol v4 prototype
+    target: salus_control steering maintenance CLI
+    state: ported
+    evidence:
+      - docs/migration-evidence/intent/steering-observer.md
+      - src/salus_control/test/test_steering_observer.py
+    note: Active trials default off. Physical UART and timing validation pending.
   remote_stop:
     source: operator request for supervised remote operation
     target: salus_control and salus_web activation in simulation

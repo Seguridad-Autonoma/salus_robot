@@ -7,6 +7,10 @@ import struct
 import time
 
 import rclpy
+from nav_msgs.msg import Path as NavPath
+from rclpy.qos import qos_profile_sensor_data
+from salus_control.steering_curvature import PlanFilter, TrialPlan, WINDOWS_MS
+from salus_control import steering_observer
 from salus_interfaces.msg import CmdVelFinal, DriveTelemetry, NavTelemetry
 from salus_interfaces.srv import SteeringMaintenance
 from std_msgs.msg import String
@@ -30,6 +34,26 @@ class Observer:
             node.create_subscription(CmdVelFinal, "/cmd_vel_final", self.on_final, 10),
             node.create_subscription(String, "/controller/telemetry", self.on_controller, 10),
         ]
+
+    def subscribe_plan(self, window_ms, recover):
+        self.recover_plan = recover
+        self.plan = TrialPlan(window_ms) if recover else PlanFilter(window_ms)
+        self.subscriptions.append(self.node.create_subscription(
+            NavPath, "/received_global_plan", self.on_plan, qos_profile_sensor_data))
+
+    def on_plan(self, msg):
+        stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
+        age = (self.node.get_clock().now().nanoseconds - stamp) * 1e-9
+        points = ((p.pose.position.x, p.pose.position.y) for p in msg.poses)
+        self.plan.update(points, time.monotonic(), stamp, age, msg.header.frame_id)
+
+    def active_code(self):
+        if not self.final:
+            raise RuntimeError("no final command")
+        stamp, speed, _, brake, source = self.final[-1]
+        if not 0 <= time.time() - stamp <= 0.2 or source != 1 or brake or not speed > 0:
+            raise RuntimeError("autonomous forward command lost")
+        return self.plan.code(time.monotonic())
 
     def on_drive(self, message):
         self.drive = time.monotonic(), message
@@ -64,6 +88,10 @@ class Observer:
                 raise RuntimeError("controller steering service did not answer")
             response = future.result()
             if not response.ok:
+                if (getattr(self, "priority_stop", False) and not req.ticket
+                        and response.error == "steering UART transaction already pending"):
+                    self.wait(0.03)
+                    continue
                 raise RuntimeError(response.error)
             if not response.pending:
                 return bytes(response.payload)
@@ -200,6 +228,21 @@ def main():
     sub = parser.add_subparsers(dest="operation", required=True)
     for op in ("estado", "leer-perfil", "revertir", "guardar", "desarmar"):
         sub.add_parser(op)
+    sub.add_parser("estado-observador")
+    sub.add_parser("detener-observador")
+    passive = sub.add_parser("observar-friccion")
+    passive.add_argument("mode", choices=steering_observer.MODES)
+    passive.add_argument("--seconds", type=int, choices=range(1, 61), default=10)
+    sub.add_parser("pid-original")
+    patrol = sub.add_parser("compensar-patrulla")
+    patrol.add_argument("--plan-ms", type=int, choices=WINDOWS_MS, default=400)
+    patrol.set_defaults(mode="patrulla", seconds=None, reactivar=True)
+    active = sub.add_parser("compensar-curvatura")
+    active.add_argument("--seconds", type=int, choices=range(1, 61), required=True)
+    active.add_argument("--plan-ms", type=int, choices=WINDOWS_MS, default=150)
+    active.add_argument("--reactivar", action="store_true",
+                        help="Resume only after two new plans within the same trial")
+    active.set_defaults(mode="adaptativa")
     timing = sub.add_parser("medir-tiempo")
     timing.add_argument("action", choices=("inicio", "fin"))
     arm_only = sub.add_parser("armar")
@@ -226,11 +269,32 @@ def main():
         observer = Observer(node)
         if not observer.client.wait_for_service(timeout_sec=3):
             raise RuntimeError("steering maintenance service is unavailable")
+        observer.priority_stop = args.operation == "pid-original"
         revision = observer.request(11).decode("ascii")
         initial = status(observer.request(0))
         initial["firmware_revision"] = revision
         if args.operation == "estado":
             print(json.dumps(initial))
+        elif args.operation == "estado-observador":
+            print(json.dumps(steering_observer.state(observer.request)))
+        elif args.operation == "pid-original":
+            result = steering_observer.stop(observer.request)
+            if initial["temporary"]:
+                checked(observer.request(7))
+            gains = profile(observer.request(5))
+            if gains["temporary"] or steering_observer.state(observer.request)["mode"]:
+                raise RuntimeError("base PI not confirmed")
+            print(json.dumps(dict(state=result, gains=gains, firmware_revision=revision)))
+        elif args.operation == "detener-observador":
+            print(json.dumps(steering_observer.stop(observer.request)))
+        elif args.operation in (
+            "observar-friccion", "compensar-curvatura", "compensar-patrulla"
+        ):
+            if args.operation != "observar-friccion":
+                observer.subscribe_plan(args.plan_ms, args.reactivar)
+            if initial["temporary"]:
+                raise RuntimeError("temporary gain trial active")
+            print(json.dumps(steering_observer.observe(observer, args.mode, args.seconds)))
         elif args.operation == "medir-tiempo":
             raw = checked(observer.request(12, bytes([int(args.action == "fin")])))
             if args.action == "fin":
