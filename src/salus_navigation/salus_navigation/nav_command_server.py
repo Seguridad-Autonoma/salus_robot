@@ -17,7 +17,7 @@ from rcl_interfaces.msg import Log
 from nav_msgs.msg import Odometry
 from rclpy.action import ActionClient
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
-from rclpy.executors import MultiThreadedExecutor
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor, SingleThreadedExecutor
 from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
@@ -252,7 +252,11 @@ class NavCommandServer(Node):
         self._restart_wait_reason = ""
         self._restart_permission = None
         self._restart_pending = None
+        self._odom_lock = threading.Lock()
         self._restart_odometry = None
+        self._odom_receiver = None
+        self._odom_executor = None
+        self._odom_worker = None
         self._restart_scan_stamp_ns = 0
         self._restart_plan_sequence = 0
         self._last_safe: Twist | None = None
@@ -315,11 +319,19 @@ class NavCommandServer(Node):
                 ValidateCollisionRestart, "/path_health/validate_collision_restart",
                 callback_group=self._client_group,
             )
-            # Only the latest velocity is useful. Avoid draining historical samples
-            # after a slow callback in the default group.
+            # Keep the arbitration node's remaps, without inheriting its node name.
+            owner = self
+            topic = "/odometry/local"
+            if self._polo_motion:
+                topic = self.resolve_topic_name(topic)
+                self._odom_receiver = Node(
+                    "polo_odometry_receiver", namespace=self.get_namespace(),
+                    context=self.context, use_global_arguments=False,
+                    start_parameter_services=False, enable_rosout=False)
+                owner = self._odom_receiver
             self._odometry_group = MutuallyExclusiveCallbackGroup()
-            self.create_subscription(
-                Odometry, "/odometry/local", self._on_restart_odometry,
+            owner.create_subscription(
+                Odometry, topic, self._on_restart_odometry,
                 QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE),
                 callback_group=self._odometry_group,
             )
@@ -564,9 +576,38 @@ class NavCommandServer(Node):
             response.message = self._waypoint_hold_id
         return response
 
+    def start_odometry_receiver(self):
+        if self._odom_receiver is None or self._odom_worker is not None:
+            return
+        executor = SingleThreadedExecutor(context=self.context)
+        executor.add_node(self._odom_receiver)
+        self._odom_executor = executor
+
+        def receive():
+            try:
+                executor.spin()
+            except ExternalShutdownException:
+                pass
+
+        self._odom_worker = threading.Thread(target=receive, name="polo_odom")
+        self._odom_worker.start()
+
+    def destroy_node(self):
+        if self._odom_executor is not None:
+            self._odom_executor.shutdown()
+            self._odom_worker.join()
+        if self._odom_receiver is not None:
+            self._odom_receiver.destroy_node()
+        return super().destroy_node()
+
     def _on_restart_odometry(self, message):
-        with self._lock:
+        # Only swap the reference. No logging, services or arbitration under this lock.
+        with self._odom_lock:
             self._restart_odometry = message
+
+    def _latest_odometry(self):
+        with self._odom_lock:
+            return self._restart_odometry
 
     def _on_controller_path_event(self, message: ControllerPathEvent) -> None:
         with self._lock:
@@ -640,7 +681,7 @@ class NavCommandServer(Node):
         if getattr(self, "_localization_paused", False):
             return self._restart_wait("localization_pause")
         permission = self._restart_permission
-        odom = self._restart_odometry
+        odom = self._latest_odometry()
         if permission is None:
             return self._restart_wait("awaiting_arc_validation")
         if (odom is None or self._collision_event is None
@@ -693,7 +734,7 @@ class NavCommandServer(Node):
                 return
             command, reason = self._arbiter.automatic_output(message, now_s)
             if polo:
-                odom = self._restart_odometry
+                odom = self._latest_odometry()
                 speed = None
                 age_ns = None
                 if odom is not None:
@@ -1282,6 +1323,7 @@ def main(args=None) -> None:
     executor = MultiThreadedExecutor(num_threads=3)
     executor.add_node(node)
     try:
+        node.start_odometry_receiver()
         executor.spin()
     finally:
         executor.shutdown()

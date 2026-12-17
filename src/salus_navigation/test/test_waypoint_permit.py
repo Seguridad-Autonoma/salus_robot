@@ -44,6 +44,7 @@ def setup_transition():
     server._waypoint_permit = None
     server._restart_wait = Mock(return_value=False)
     server._restart_permission = (0., 9.96, 3, 12_200_000_000)
+    server._odom_lock = RLock()
     server._restart_odometry = Odometry()
     server._restart_odometry.header.stamp = stamp
     server._collision_event = Obj(stamp=Time(sec=11))
