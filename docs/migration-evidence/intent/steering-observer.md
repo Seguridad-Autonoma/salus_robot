@@ -23,3 +23,9 @@ La extensión 3 permite suspender pulsos manteniendo la misma sesión. Se
 probó contra ESP32_SALUS 7cfbf2a0. La prueba host intercambia tramas reales
 de diagnóstico con reloj simulado. La vuelta de Polo usa C++ nativo y entradas
 directas, sin UART. Los ensayos físicos siguen pendientes.
+
+El modo 5 de la extensión 4 se inicia explícitamente para eliminar los cortes
+artificiales cada minuto. La prueba de transporte comprueba compatibilidad y
+la prueba de sesión recorre el límite de 65535 renovaciones. La ESP32 126332f5
+comprueba secuencia, vencimiento, parada e imposibilidad de convertir un ensayo
+en patrulla. No hay autorización persistente después de reiniciar.

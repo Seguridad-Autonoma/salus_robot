@@ -9,7 +9,7 @@ allowed_states:
   - hardware_validated
 components:
   steering_observer:
-    source: ESP32_SALUS friction protocol v3 prototype
+    source: ESP32_SALUS friction protocol v4 prototype
     target: salus_control steering maintenance CLI
     state: ported
     evidence:

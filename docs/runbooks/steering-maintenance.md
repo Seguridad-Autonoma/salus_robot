@@ -138,3 +138,36 @@ Se mantiene el plazo total original, máximo 60 segundos. El estado en
 pausa sigue siendo 4, por lo que no equivale al apagado. La CLI informa
 pausas y recuperaciones confirmadas al finalizar. El comando pid-original
 debe confirmar modo 0, ganancias esperadas y temporary=false.
+
+### Patrulla continua bajo autorización renovable en v4
+
+El firmware 126332f5 de ESP32_SALUS añade el modo 5. La Jetson exige la
+revisión configurada y capacidad 4. El arranque continúa en modo 0. El permiso
+SALUS_ALLOW_STEERING_FRICTION_TRIAL (false por defecto) habilita solicitudes
+de ambos modos activos. Por sí solo no inicia ningún modo. Actualizar los dos
+extremos antes de usar patrulla continua. El modo 4 de compensar-curvatura
+conserva la duración obligatoria de 1 a 60 s.
+
+Con validación de banco previa y autonomía estable, la orden explícita para
+la sesión continua es `ros2 run salus_control steering_maintenance compensar-patrulla`.
+Mantener el cliente en ejecución. Usa ventana de plan de 400 ms por defecto,
+pausa ante pérdida del plan y dos mensajes nuevos para recuperar. No inicia
+la navegación. No reinicia sesiones. No programar reinicio automático del cliente.
+El ensayo conserva todas las restricciones de avance y telemetría.
+Freno, pérdida de avance, fin del objetivo, control manual, parada de emergencia,
+inhibición local, vencimiento o pérdida de conexión terminan la compensación.
+Una nueva patrulla necesita otra activación explícita. No se guarda en NVS.
+
+Para volver al PI durante la sesión se puede ejecutar desde otra terminal
+`ros2 run salus_control steering_maintenance pid-original`. Es la excepción
+al uso de un solo cliente. Espera si el canal tiene una solicitud en curso.
+Comprobar modo 0 y temporary=false. Al invalidarse el token el cliente que
+renovaba puede informar una interrupción. El modo 5 pausado sigue siendo 5.
+El PI es el perfil de base existente y puede tener ganancias guardadas.
+
+La secuencia de 16 bits avanza desde 1. Tras aceptar 65535 se rota el token
+sin abandonar el modo y se continúa en 1. Los dos contadores de diagnóstico
+se saturan en 65535. La renovación nominal es de 280 ms. Sin renovación válida
+por 400 ms la ESP32 cancela en el siguiente ciclo de control o consulta.
+La ventana del plan y la de UART son independientes. El apagado por UART
+depende del enlace y no equivale a una parada de emergencia.

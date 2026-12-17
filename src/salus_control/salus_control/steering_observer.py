@@ -10,8 +10,8 @@ def decode_state(raw):
     if len(raw) != 8:
         raise ValueError("truncated observer state")
     result, mode, reason, token, version = struct.unpack("<BBBIB", raw)
-    if (result or version not in (1, 2, 3) or not token
-            or mode > (4 if version >= 2 else 3) or reason > 4
+    if (result or version not in (1, 2, 3, 4) or not token
+            or mode > (5 if version == 4 else 4 if version >= 2 else 3) or reason > 4
             or bool(mode) != (reason == 1)):
         raise ValueError(f"unsupported or rejected observer state {raw.hex()}")
     return dict(mode=mode, reason=reason, token=token, version=version)
@@ -36,20 +36,25 @@ def stop(request, token=None):
 
 
 def observe(client, mode, seconds, clock=time.monotonic):
-    active = mode == "adaptativa"
-    if (not active and mode not in MODES) or not 1 <= seconds <= 60:
+    patrol = mode == "patrulla"
+    active = patrol or mode == "adaptativa"
+    if patrol and seconds is not None:
+        raise ValueError("patrol has no fixed duration")
+    if (not active and mode not in MODES) or (not patrol and not 1 <= seconds <= 60):
         raise ValueError("invalid observer mode or duration")
     client.wait(1.2)
     initial = state(client.request)
     if initial["mode"]:
         raise RuntimeError("observer already running")
+    if patrol and initial["version"] != 4:
+        raise RuntimeError("patrol requires capability v4")
     if active and initial["version"] < 2:
         raise RuntimeError("active compensation requires capability v2")
     if active and getattr(client, "recover_plan", False) and initial["version"] < 3:
         raise RuntimeError("plan recovery requires capability v3")
     token = initial["token"]
     start = clock()
-    deadline = start + seconds
+    deadline = float("inf") if patrol else start + seconds
     last = start
     seq = 0
     pauses = resumes = 0
@@ -69,11 +74,14 @@ def observe(client, mode, seconds, clock=time.monotonic):
             elif code != 255 and paused:
                 resumes += 1
                 paused = False
-            profile = 4 if active else MODES[mode]
-            seq += 1
+            profile = 5 if patrol else 4 if active else MODES[mode]
+            seq = seq % 65535 + 1
             payload = struct.pack("<IHBB", token, seq, profile, code)
             reply = decode_state(client.request(CONFIGURE, payload))
-            if reply["token"] != token or reply["mode"] != profile:
+            if patrol and seq == 65535:
+                token = (token + 1) & 0xffffffff or 1
+            if (reply["token"] != token or reply["mode"] != profile
+                    or reply["version"] != initial["version"]):
                 raise RuntimeError("unexpected observer acknowledgement")
             client.wait(max(0, min(last + (0.28 if active else 0.75), deadline) - clock()))
     finally:
@@ -82,7 +90,8 @@ def observe(client, mode, seconds, clock=time.monotonic):
                 final = stop(client.request, token)
             except (RuntimeError, ValueError, OSError) as exc:
                 raise RuntimeError(f"observer stop unconfirmed, recheck status: {exc}") from exc
-    if final["reason"] not in (2, 3) or (active and final["reason"] == 3 and seconds < 60):
+    if (final["reason"] not in (2, 3)
+            or (active and final["reason"] == 3 and (patrol or seconds < 60))):
         raise RuntimeError(f"observer interrupted, final state {final}")
     raw = client.request(STATUS, b"\x01")
     expected = bytes([0, 0, final["reason"]])

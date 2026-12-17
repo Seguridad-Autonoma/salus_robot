@@ -482,7 +482,7 @@ class ControllerServerNode(Node):
     def _steering_maintenance_request(self, request, response):
         try:
             if (request.operation == 14 and len(request.payload) >= 7
-                    and request.payload[6] == 4 and not self._allow_friction):
+                    and request.payload[6] in (4, 5) and not self._allow_friction):
                 raise ValueError("active friction trial disabled at controller startup")
             ticket, payload = self._client.steering_transaction(
                 request.ticket, request.operation, bytes(request.payload)

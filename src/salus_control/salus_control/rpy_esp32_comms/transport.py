@@ -273,16 +273,16 @@ class CommsClient:
                 len(payload) != 8 or int.from_bytes(payload[:4], "little") != self._observer_token
             ):
                 raise ValueError("invalid observer session")
-            if operation == CONFIGURE and payload[6] == 4 and (
-                self._observer_version < 2 or not (
-                    128 <= payload[7] <= 219 or (self._observer_version == 3 and payload[7] == 255)
+            if operation == CONFIGURE and payload[6] in (4, 5) and (
+                self._observer_version < (4 if payload[6] == 5 else 2) or not (
+                    128 <= payload[7] <= 219 or (self._observer_version >= 3 and payload[7] == 255)
                 )
             ):
                 raise ValueError("invalid active compensation request")
             self._steering_ticket = self._steering_ticket % 65535 + 1
             ticket = self._steering_ticket
             frame = encode_request(ticket, operation, payload)
-            active = operation == CONFIGURE and payload[6] == 4
+            active = operation == CONFIGURE and payload[6] in (4, 5)
             timeout = 0.38 if active else 0.85
             self._steering_transaction = SteeringTransaction(
                 ticket, operation, frame, now + timeout, now + (0.08 if active else timeout))

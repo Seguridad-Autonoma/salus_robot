@@ -88,6 +88,10 @@ class Observer:
                 raise RuntimeError("controller steering service did not answer")
             response = future.result()
             if not response.ok:
+                if (getattr(self, "priority_stop", False) and not req.ticket
+                        and response.error == "steering UART transaction already pending"):
+                    self.wait(0.03)
+                    continue
                 raise RuntimeError(response.error)
             if not response.pending:
                 return bytes(response.payload)
@@ -230,6 +234,9 @@ def main():
     passive.add_argument("mode", choices=steering_observer.MODES)
     passive.add_argument("--seconds", type=int, choices=range(1, 61), default=10)
     sub.add_parser("pid-original")
+    patrol = sub.add_parser("compensar-patrulla")
+    patrol.add_argument("--plan-ms", type=int, choices=WINDOWS_MS, default=400)
+    patrol.set_defaults(mode="patrulla", seconds=None, reactivar=True)
     active = sub.add_parser("compensar-curvatura")
     active.add_argument("--seconds", type=int, choices=range(1, 61), required=True)
     active.add_argument("--plan-ms", type=int, choices=WINDOWS_MS, default=150)
@@ -262,6 +269,7 @@ def main():
         observer = Observer(node)
         if not observer.client.wait_for_service(timeout_sec=3):
             raise RuntimeError("steering maintenance service is unavailable")
+        observer.priority_stop = args.operation == "pid-original"
         revision = observer.request(11).decode("ascii")
         initial = status(observer.request(0))
         initial["firmware_revision"] = revision
@@ -279,8 +287,10 @@ def main():
             print(json.dumps(dict(state=result, gains=gains, firmware_revision=revision)))
         elif args.operation == "detener-observador":
             print(json.dumps(steering_observer.stop(observer.request)))
-        elif args.operation in ("observar-friccion", "compensar-curvatura"):
-            if args.operation == "compensar-curvatura":
+        elif args.operation in (
+            "observar-friccion", "compensar-curvatura", "compensar-patrulla"
+        ):
+            if args.operation != "observar-friccion":
                 observer.subscribe_plan(args.plan_ms, args.reactivar)
             if initial["temporary"]:
                 raise RuntimeError("temporary gain trial active")

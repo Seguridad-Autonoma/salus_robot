@@ -59,7 +59,7 @@ def test_lost_eligibility_stops_without_renewing():
     assert [o for o, _ in d.calls] == [13, 14, 13, 15, 13]
 
 
-@pytest.mark.parametrize("raw", [b"", bytes(8), b"\1" + bytes(7), reply()[:-1] + b"\4",
+@pytest.mark.parametrize("raw", [b"", bytes(8), b"\1" + bytes(7), reply()[:-1] + b"\5",
                                  reply(1, 1), reply(token=0), reply(0, 1)])
 def test_unsupported_or_busy_never_sends_configuration(raw):
     d = Device()
@@ -108,6 +108,13 @@ def test_transport_requires_matching_revision_and_capability():
         uart.steering_transaction(0, 14, bytes(8))
     exchange(14, reply(2, 1), struct.pack("<IHBB", 42, 1, 2, 0))
     exchange(15, reply(0, 2, 43))
+    patrol = struct.pack("<IHBB", 43, 1, 5, 128)
+    exchange(13, reply(0, 2, 43)[:-1] + b"\3")
+    with pytest.raises(ValueError, match="active compensation"):
+        uart.steering_transaction(0, 14, patrol)
+    exchange(13, reply(0, 2, 43)[:-1] + b"\4")
+    exchange(14, reply(5, 1, 43)[:-1] + b"\4", patrol)
+    exchange(15, reply(0, 2, 44)[:-1] + b"\4")
     with pytest.raises(ValueError):
         encode_request(1, 16, b"")
 
@@ -165,3 +172,50 @@ def test_no_automatic_recovery_with_old_firmware():
     with pytest.raises(RuntimeError, match="v3"):
         observer.observe(d, "adaptativa", 1, lambda: d.now)
     assert d.calls == [(13, b"")]
+
+
+def test_patrol_is_separate_and_requires_v4():
+    d = Device()
+    d.status = reply()[:-1] + b"\3"
+    with pytest.raises(RuntimeError, match="v4"):
+        observer.observe(d, "patrulla", None, lambda: d.now)
+    assert d.calls == [(13, b"")]
+    with pytest.raises(ValueError):
+        observer.observe(d, "patrulla", 60)
+    with pytest.raises(ValueError):
+        observer.observe(d, "adaptativa", 61)
+
+
+def test_patrol_survives_counter_rollover_then_stops():
+    class Patrol(Device):
+        token = 0xffffffff
+        renewals = 0
+        mode = 0
+        reason = 0
+
+        def active_code(self):
+            return 128
+
+        def check_autonomous(self, *, start):
+            if self.renewals >= 65537:
+                raise RuntimeError("brake")
+
+        def request(self, op, data=b""):
+            if op == 14:
+                key, seq, mode, code = struct.unpack("<IHBB", data)
+                assert (mode, code, key) == (5, 128, self.token)
+                assert seq == self.renewals % 65535 + 1
+                self.renewals += 1
+                self.mode, self.reason = 5, 1
+                if seq == 65535:
+                    self.token = 1
+            elif op == 15:
+                self.mode, self.reason, self.token = 0, 2, 2
+            else:
+                assert op == 13
+            return struct.pack("<BBBIB", 0, self.mode, self.reason, self.token, 4)
+
+    d = Patrol()
+    with pytest.raises(RuntimeError, match="brake"):
+        observer.observe(d, "patrulla", None, lambda: d.now)
+    assert d.now > 18000 and d.mode == 0 and d.reason == 2
