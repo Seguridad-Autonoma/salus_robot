@@ -31,3 +31,110 @@ nominal y el intervalo de solicitud y respuesta guardado en la traza.
 Antes de usar en patrulla, verificar en banco RC, freno, parada remota, pérdida
 de enlace y centro vigente. Exigir cero nuevos vencimientos y menos de 1 ms de
 aumento de p99. Instalar preservando particiones, NVS y configuración de campo.
+
+## Observador de fricción v1 en desarrollo
+
+Solo para banco con firmware compatible y mantenimiento habilitado explícitamente.
+El PI sigue a cargo del motor. La Jetson solicita un perfil fijo de diagnóstico.
+No hay activación automática, cambio de ganancias ni escritura en NVS.
+Usar un solo cliente de mantenimiento a la vez. La operación 15 detiene
+globalmente la observación. El token identifica una sesión y carece de
+funciones de autenticación.
+
+```bash
+ros2 run salus_control steering_maintenance estado-observador
+ros2 run salus_control steering_maintenance observar-friccion simple --seconds 10
+ros2 run salus_control steering_maintenance detener-observador
+ros2 run salus_control steering_maintenance estado-observador
+```
+
+Para iniciar se exigen las comprobaciones de autonomía y recta estable de
+probar-perfil. Para detener se requieren enlace, revisión y capacidad válidos.
+Verificar mode=0. Las razones son 0 arranque, 1 observando, 2 detenido,
+3 caducado y 4 pérdida de elegibilidad. Ante falta de confirmación consultar
+de nuevo cuando vuelva el enlace. El firmware vence la sesión a los 2 s
+sin renovación o al alcanzar 60 s. No reinicia el ensayo al reconectar.
+
+Los perfiles simple, doble y suave solo cuentan propuestas hipotéticas.
+El apagado pone la propuesta instantánea en cero y conserva los contadores.
+Una muestra propuesta no mide el efecto físico. La operación revertir
+continúa reservada a ensayos de ganancias temporales. Ninguna de estas
+operaciones deshace una escritura persistente ni recupera un binario averiado.
+
+## Ensayo activo v2 y vuelta al PI de base
+
+Prototipo para validación en banco. La versión 2 conserva los modos pasivos
+y añade el modo 4. El arranque del controlador UART requiere el parámetro
+booleano adicional `allow_steering_friction_trial` para autorizar ese modo.
+Su valor predeterminado es false. El permiso se lee al iniciar el controlador.
+No se necesita para desactivar. Una nueva sesión exige solicitud explícita.
+Mantener restringido el acceso a DDS y al puerto serie. El token y CRC no
+autentican al cliente. No ejecutar clientes de mantenimiento en paralelo.
+
+Para volver al PI de base desde una Jetson emparejada con mantenimiento
+habilitado, interrumpir el cliente de ensayo y verificar con la CLI.
+
+```bash
+ros2 run salus_control steering_maintenance pid-original
+ros2 run salus_control steering_maintenance estado-observador
+```
+
+Confirmar mode=0, temporary=false y ganancias esperadas. La CLI detiene
+la sesión (15), consulta con ticket nuevo (13), revierte un ensayo de
+ganancias temporal si lo detectó (7), lee el perfil (5) y comprueba de nuevo
+el modo. Si el canal está ocupado o falla, esperar el vencimiento local y
+volver a verificar. El PI conserva su integrador. Las ganancias persistidas
+siguen siendo la base. No hay actualización ni restauración del binario.
+
+El subcomando de ensayo `compensar-curvatura --seconds N` exige N entre
+1 y 60, recta inicial, autonomía, avance y plan local reciente. Usa
+/received_global_plan (nav_msgs/Path, Nav2 a CLI, QoS sensor_data,
+base_footprint). Estima curvatura en 1/m con muestras a 0,5, 2, 3,5 y 5 m
+por longitud de arco. Usa al menos tres puntos y filtro de 180 ms. Rechaza
+planes vencidos al renovar (150 ms por defecto). Verificar marco, sellos de tiempo y
+frecuencia reales antes de cualquier ensayo. La cadencia de la Jetson y
+el detector de reposo por AS5600 difieren del modelo de Gazebo.
+
+La operación 14 lleva token, secuencia, modo 4 y código 128 a 219.
+La Jetson calcula la transición suave del segundo pulso entre 0,012 y
+0,05 1/m y la del umbral entre 0,065 y 0,13 1/m. Renueva cada 280 ms.
+La ESP32 cancela después de 400 ms sin renovación al evaluar el siguiente
+ciclo o consulta, a los 60 s totales o al perder elegibilidad. La fecha del
+plan no viaja por UART. El vencimiento se mide desde la recepción.
+No usar la simulación como evidencia de tiempos, carga o distancia real.
+Validar sensor, centro, límites, freno, RC, parada remota, pérdida de enlace,
+arranque, p99 y vencimientos en banco antes de evaluar en movimiento.
+
+### Ventana de validez del plan
+
+El cliente de ensayo admite `--plan-ms` con 150 (predeterminado), 250, 350
+o 400 ms. Los valores ampliados son experimentales para simulación.
+Un sello repetido, anterior, futuro o vencido no sustituye el plan aceptado
+ni reinicia su plazo. Se suma la edad al recibirlo y el tiempo monotónico
+transcurrido. Un marco incorrecto o una geometría nueva inválida descartan
+la estimación. Por defecto, si falta una estimación vigente al renovar, se cierra la
+sesión sin reactivación automática. El vencimiento local de la ESP32 sigue
+siendo de 400 ms desde la última configuración recibida. Es independiente de
+la edad del plan, por lo que la ventana no limita por sí sola la antigüedad
+del ajuste que se está aplicando. Verificar en banco antes de uso real.
+
+### Pausa de plan opcional en v3
+
+La versión de diagnóstico del candidato ESP32_SALUS 7cfbf2a0 es 3. Verificar
+primero la revisión efectiva, el estado y las ganancias persistidas. En
+real_mvp el permiso adicional se llama SALUS_ALLOW_STEERING_FRICTION_TRIAL.
+Su valor por defecto es false. Dejarlo deshabilitado para comprobar arranque
+y control de base. No hay inicio automático. No implementar una renovación
+desatendida desde systemd.
+
+Solo tras validar en banco y autorizar un ensayo supervisado, la CLI admite
+`compensar-curvatura --plan-ms 400 --reactivar --seconds 30`. Requiere
+revisión emparejada, capacidad 3, permiso explícito, plan y telemetría válidos.
+Al perder el plan, cada renovación transmite 255 para dejar solo al PI.
+Para volver a compensar exige dos planes válidos con sellos distintos y
+posteriores al inicio de la pausa. No reabre sesiones tras freno,
+pérdida de elegibilidad, apagado, reinicio o vencimiento de UART.
+Se mantiene el plazo total original, máximo 60 segundos. El estado en
+pausa sigue siendo 4, por lo que no equivale al apagado. La CLI informa
+pausas y recuperaciones confirmadas al finalizar. El comando pid-original
+debe confirmar modo 0, ganancias esperadas y temporary=false.

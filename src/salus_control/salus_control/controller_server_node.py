@@ -322,6 +322,8 @@ class ControllerServerNode(Node):
                 )
             )
 
+        self._allow_friction = self.declare_parameter(
+            "allow_steering_friction_trial", False).value
         self.declare_parameter("steering_maintenance_enabled", False)
         self.declare_parameter("steering_firmware_revision", "")
         self._client = create_transport_backend(
@@ -479,6 +481,9 @@ class ControllerServerNode(Node):
 
     def _steering_maintenance_request(self, request, response):
         try:
+            if (request.operation == 14 and len(request.payload) >= 7
+                    and request.payload[6] == 4 and not self._allow_friction):
+                raise ValueError("active friction trial disabled at controller startup")
             ticket, payload = self._client.steering_transaction(
                 request.ticket, request.operation, bytes(request.payload)
             )

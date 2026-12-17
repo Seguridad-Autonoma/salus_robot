@@ -8,7 +8,7 @@ VERSION = 0x10
 
 
 def encode_request(ticket: int, operation: int, payload: bytes) -> bytes:
-    if not 0 < ticket <= 0xFFFF or not 0 <= operation <= 12 or len(payload) > 8:
+    if not 0 < ticket <= 0xFFFF or not 0 <= operation <= 15 or len(payload) > 8:
         raise ValueError("invalid steering maintenance request")
     raw = bytes([VERSION | operation]) + ticket.to_bytes(2, "little") + payload.ljust(8, b"\0")
     encoded = bytearray([0xAA, REQUEST_HEADER])

@@ -147,3 +147,7 @@ todavía requieren integración con navegación.
 de servicios por defecto) se usa desde el puente web para autorizar
 la recuperación o volver a enclavar la pausa ante un fallo. La
 recuperación exige una nueva respuesta HTTP 204 del endpoint.
+
+El [diagnóstico de fricción](../../docs/runbooks/steering-maintenance.md)
+reutiliza SteeringMaintenance y el único propietario de UART. Permanece
+inactivo al arrancar. Solo el modo 4 de la extensión v2 puede modificar el PWM durante un ensayo explícito.
