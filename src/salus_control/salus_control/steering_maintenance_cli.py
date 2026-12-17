@@ -11,6 +11,7 @@ from nav_msgs.msg import Path as NavPath
 from rclpy.qos import qos_profile_sensor_data
 from salus_control.steering_curvature import PlanFilter, TrialPlan, WINDOWS_MS
 from salus_control import steering_observer
+from salus_control.steering_recovery import PatrolRecovery
 from salus_interfaces.msg import CmdVelFinal, DriveTelemetry, NavTelemetry
 from salus_interfaces.srv import SteeringMaintenance
 from std_msgs.msg import String
@@ -20,6 +21,7 @@ class Observer:
     def __init__(self, node):
         self.node = node
         self.client = node.create_client(SteeringMaintenance, "/controller/steering_maintenance")
+        self.recovery = None
         self.drive = None
         self.navigation = None
         self.commands = deque(maxlen=1400)
@@ -45,7 +47,10 @@ class Observer:
         stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
         age = (self.node.get_clock().now().nanoseconds - stamp) * 1e-9
         points = ((p.pose.position.x, p.pose.position.y) for p in msg.poses)
-        self.plan.update(points, time.monotonic(), stamp, age, msg.header.frame_id)
+        now = time.monotonic()
+        result = self.plan.update(points, now, stamp, age, msg.header.frame_id)
+        if self.recovery:
+            self.recovery.plan(result, now - age)
 
     def active_code(self):
         if not self.final:
@@ -56,12 +61,18 @@ class Observer:
         return self.plan.code(time.monotonic())
 
     def on_drive(self, message):
+        if self.recovery:
+            self.recovery.drive(time.monotonic(), message)
         self.drive = time.monotonic(), message
 
     def on_navigation(self, message):
+        if self.recovery:
+            self.recovery.navigation(time.monotonic(), message)
         self.navigation = time.monotonic(), message
 
     def on_final(self, message):
+        if self.recovery:
+            self.recovery.command(time.monotonic(), message)
         self.final.append((time.time(), message.twist.linear.x, message.twist.angular.z,
                            message.brake_pct, message.source))
 
@@ -236,6 +247,8 @@ def main():
     sub.add_parser("pid-original")
     patrol = sub.add_parser("compensar-patrulla")
     patrol.add_argument("--plan-ms", type=int, choices=WINDOWS_MS, default=400)
+    patrol.add_argument("--recuperar-vencimiento", action="store_true",
+                        help="Allow supervised recovery after isolated v4 expiry")
     patrol.set_defaults(mode="patrulla", seconds=None, reactivar=True)
     active = sub.add_parser("compensar-curvatura")
     active.add_argument("--seconds", type=int, choices=range(1, 61), required=True)
@@ -294,6 +307,9 @@ def main():
                 observer.subscribe_plan(args.plan_ms, args.reactivar)
             if initial["temporary"]:
                 raise RuntimeError("temporary gain trial active")
+            if getattr(args, "recuperar_vencimiento", False):
+                observer.recovery = PatrolRecovery()
+                observer.initial_revision = revision.encode("ascii")
             print(json.dumps(steering_observer.observe(observer, args.mode, args.seconds)))
         elif args.operation == "medir-tiempo":
             raw = checked(observer.request(12, bytes([int(args.action == "fin")])))

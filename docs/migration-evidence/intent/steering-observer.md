@@ -44,3 +44,16 @@ con reloj y puerto simulados en test_steering_renewal.py. La causa exacta
 en campo queda abierta. Preservar prioridad del movimiento, ticket único,
 validación de sesión y cancelación local a los 400 ms. Validar en hardware la
 latencia y continuidad antes de concluir que se resolvió la interrupción.
+
+En 827364a6 se registraron 42 respuestas de modo 5 antes de un rechazo
+0100031f5f6ca904. La última separación entre solicitudes del cliente fue de
+343,84 ms. El evento ROS precede a la escritura física. No permite atribuir
+la latencia a un componente concreto. No hubo cambio de objetivo, freno
+ni errores de CRC en las muestras del intervalo examinado.
+
+Para el ensayo opcional se simularon retrasos de 160 ms añadidos a un ciclo
+de 260 ms con el C++ de 25a794a4 y reloj sintético. Hubo tres recuperaciones
+ante eventos en los segundos 8, 80 y 145. Con eventos en 8 y 20 el segundo
+dejó modo 0. El umbral de 60 segundos es provisional. La continuidad de la
+telemetría se infiere de los mensajes observados. No se detectan necesariamente
+transitorios entre muestras. Pendiente de ensayo supervisado en campo.

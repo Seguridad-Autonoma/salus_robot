@@ -152,7 +152,7 @@ Con validación de banco previa y autonomía estable, la orden explícita para
 la sesión continua es `ros2 run salus_control steering_maintenance compensar-patrulla`.
 Mantener el cliente en ejecución. Usa ventana de plan de 400 ms por defecto,
 pausa ante pérdida del plan y dos mensajes nuevos para recuperar. No inicia
-la navegación. No reinicia sesiones. No programar reinicio automático del cliente.
+la navegación. Por defecto no reinicia sesiones. No reiniciar el proceso automáticamente.
 El ensayo conserva todas las restricciones de avance y telemetría.
 Freno, pérdida de avance, fin del objetivo, control manual, parada de emergencia,
 inhibición local, vencimiento o pérdida de conexión terminan la compensación.
@@ -183,3 +183,22 @@ Ante una interrupción, conservar el primer mensaje de error y el ticket.
 escritura fallida o parcial. `no acknowledgement` indica escritura completa
 sin respuesta válida a tiempo. Verificar revisión y modo antes de un nuevo
 ensayo. No reactivar una sesión vencida automáticamente.
+
+### Recuperación supervisada de un vencimiento aislado (experimental)
+
+La opción de Jetson `--recuperar-vencimiento` de `compensar-patrulla` está
+desactivada por defecto. No cambia los 400 ms en la ESP32. Al vencer se
+pierde la autorización y vuelve el PID base. Solo se considera una nueva
+sesión tras rechazo explícito v4 de una renovación activa, modo cero,
+motivo 3 y token sucesor exacto. No se recupera una solicitud inicial,
+una pausa, un rechazo distinto, un silencio ni un corte del cliente.
+
+El cliente exige continuidad de la acción y del contador de resultados de
+Nav2, avance automático, telemetría válida, sin freno ni parada. Los vetos
+observados quedan registrados durante el proceso. Exige recta estable,
+dos planes nuevos, revisión idéntica, ausencia de perfil temporal y una
+segunda confirmación del estado de la ESP32. La comprobación dura entre
+1,2 y 3 segundos. Con el nuevo token se empieza en secuencia 1.
+Un segundo vencimiento antes de 60 segundos desde la última recuperación
+confirmada cancela el ensayo. Este intervalo experimental limita reintentos,
+no limita la duración de la patrulla. No habilitar sin supervisión.

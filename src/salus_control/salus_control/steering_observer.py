@@ -3,6 +3,8 @@ import struct
 import sys
 import time
 
+from .steering_recovery import expired_reply
+
 MODES = {"simple": 1, "doble": 2, "suave": 3}
 STATUS, CONFIGURE, STOP = 13, 14, 15
 
@@ -36,6 +38,27 @@ def stop(request, token=None):
     return after
 
 
+def _recover(client, token, clock):
+    guard = client.recovery
+    guard.begin(clock())
+    client.wait(1.25)
+    client.check_autonomous(start=True)
+    guard.verify(clock())
+    if client.request(11) != client.initial_revision:
+        raise RuntimeError("firmware changed during patrol")
+    status = client.request(0)
+    if len(status) != 8 or status[0] or status[7]:
+        raise RuntimeError("cannot verify base profile")
+    successor = (token + 1) & 0xffffffff or 1
+    if state(client.request) != dict(mode=0, reason=3, token=successor, version=4):
+        raise RuntimeError("expiry no longer confirmed")
+    guard.verify(clock())
+    client.check_autonomous(start=True)
+    if client.active_code() == 255:
+        raise RuntimeError("no valid plan after expiry")
+    return successor
+
+
 def observe(client, mode, seconds, clock=time.monotonic):
     patrol = mode == "patrulla"
     # Firmware replies at most every 250 ms. Keep one request in flight.
@@ -55,6 +78,7 @@ def observe(client, mode, seconds, clock=time.monotonic):
         raise RuntimeError("active compensation requires capability v2")
     if active and getattr(client, "recover_plan", False) and initial["version"] < 3:
         raise RuntimeError("plan recovery requires capability v3")
+    recovery = getattr(client, "recovery", None) if patrol else None
     token = initial["token"]
     start = clock()
     deadline = float("inf") if patrol else start + seconds
@@ -80,12 +104,22 @@ def observe(client, mode, seconds, clock=time.monotonic):
             profile = 5 if patrol else 4 if active else MODES[mode]
             seq = seq % 65535 + 1
             payload = struct.pack("<IHBB", token, seq, profile, code)
-            reply = decode_state(client.request(CONFIGURE, payload))
+            raw = client.request(CONFIGURE, payload)
+            if (recovery and seq > 1 and not paused
+                    and expired_reply(raw, token)):
+                token = _recover(client, token, clock)
+                seq = 0
+                last = clock()
+                continue
+            reply = decode_state(raw)
             if patrol and seq == 65535:
                 token = (token + 1) & 0xffffffff or 1
             if (reply["token"] != token or reply["mode"] != profile
                     or reply["version"] != initial["version"]):
                 raise RuntimeError("unexpected observer acknowledgement")
+            if recovery and recovery.start is not None and seq == 1:
+                recovery.confirmed(clock())
+                print("Patrol recovery acknowledged", file=sys.stderr, flush=True)
             client.wait(max(0, min(last + interval, deadline) - clock()))
     finally:
         if seq:
