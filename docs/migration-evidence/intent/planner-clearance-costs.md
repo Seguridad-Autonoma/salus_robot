@@ -163,3 +163,26 @@ y route_executor.
   salto de WP22 es compatible con una pausa, sin determinar por sí solo la
   duración de frenado. No hubo eventos SAFETY_SCAN_STALE. El mayor intervalo
   de scan registrado fue 0,102 s y se recibieron cero mapas privados.
+
+## WP36 · 17 de diciembre de 2026
+
+En el ensayo bloqueado, los tres mapas maestros de GridBased coincidieron
+celda por celda con los del verificador. El centro de la ruta costaba 96,
+pero las esquinas alcanzaban costos de 105 a 111 durante tres muestras
+consecutivas. Se descartó dilatar todos los bordes porque perjudicaba
+pasillos estrechos. La [preferencia acotada](../../../src/salus_navigation_costmap/README.md)
+se aplica únicamente a la copia privada. Mantiene el umbral de admisión,
+los intentos y el costo original como mínimo.
+
+En Gazebo, con penalización 3,50, las cinco navegaciones válidas desde
+reposo llegaron a WP37 al primer intento de GridBased. Costo máximo 96.
+Dos arranques del entorno se repitieron por pérdida de la respuesta
+GetState antes de enviar la misión. El cliente de ensayo reintenta solo
+esa lectura durante la inicialización.
+
+Esta evidencia usa un entorno experimental con modelo de resistencia
+estática de 350 ms, arranque sostenido y reducción en curva. En ese entorno
+la zona de reducción normal se evalúa en el servidor de comandos simulado.
+Esas modificaciones experimentales no se integran al servicio con este
+cambio. La prueba dirigida no demuestra equivalencia con el rover ni
+sustituye la patrulla completa o la validación de tiempos en hardware.

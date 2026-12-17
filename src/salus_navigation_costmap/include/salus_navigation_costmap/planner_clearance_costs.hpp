@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace salus_navigation_costmap
@@ -28,7 +29,8 @@ public:
   void transform(
     const std::vector<std::uint8_t> & source, std::size_t width, std::size_t height,
     double resolution_m, double radius_m, double scaling_per_m, double reference_m,
-    std::uint8_t * output, std::size_t output_size);
+    std::uint8_t * output, std::size_t output_size,
+    std::optional<std::size_t> goal = std::nullopt);
 
   // Remove only the additional preference unavoidable at the destination.
   static void normalize_goal(
@@ -36,6 +38,10 @@ public:
     std::size_t size, std::size_t goal);
 
 private:
+  void prefer_corner_clearance(
+    const std::vector<std::uint8_t> & source, std::uint8_t * output, std::size_t goal);
+  std::vector<std::size_t> corner_obstacles_;
+  std::vector<std::uint8_t> marked_;
   double extent_limit_m_;
   std::vector<std::size_t> component_;
   std::vector<std::size_t> visited_;

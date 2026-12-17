@@ -8,6 +8,11 @@
 
 namespace salus_navigation_costmap
 {
+namespace
+{
+// Circumscribed radius of the unpadded corners sampled by PathHealthPolicy.
+const double corner_reach = std::hypot(1.05, .38);
+}  // namespace
 
 void PlannerClearanceCosts::transform(
   const std::vector<std::uint8_t> & source, std::size_t width, std::size_t height,
@@ -25,7 +30,7 @@ void PlannerClearanceCosts::transform(
 void PlannerClearanceCosts::transform(
   const std::vector<std::uint8_t> & source, std::size_t width, std::size_t height,
   double resolution_m, double radius_m, double scaling_per_m, double reference_m,
-  std::uint8_t * output, std::size_t output_size)
+  std::uint8_t * output, std::size_t output_size, std::optional<std::size_t> goal)
 {
   constexpr std::uint8_t lethal = 254;
   constexpr double max_preference = 252.0;
@@ -78,6 +83,7 @@ void PlannerClearanceCosts::transform(
       output[index] = std::max(output[index], offset.cost);
     }
   };
+  corner_obstacles_.clear();
   visited_.clear();
   for (std::size_t cursor = 0; cursor < source.size();) {
     const auto * hit = static_cast<const std::uint8_t *>(
@@ -114,11 +120,52 @@ void PlannerClearanceCosts::transform(
       }
     }
     visited_.insert(visited_.end(), component_.begin(), component_.end());
-    if (std::max(xmax - xmin, ymax - ymin) * resolution_m < extent_limit_m_) {
+    const double extent = std::max(xmax - xmin, ymax - ymin) * resolution_m;
+    // Allow corner room on both ends of a turn, without filling long corridors.
+    if (goal && extent < extent_limit_m_ + 2 * corner_reach) {
+      corner_obstacles_.insert(corner_obstacles_.end(), component_.begin(), component_.end());
+    }
+    if (extent < extent_limit_m_) {
       for (auto cell : component_) {inflate(cell);}
     }
   }
   for (auto cell : visited_) {output[cell] = lethal;}
+  if (goal) {
+    normalize_goal(source, output, output_size, *goal);
+    prefer_corner_clearance(source, output, *goal);
+  }
+}
+
+void PlannerClearanceCosts::prefer_corner_clearance(
+  const std::vector<std::uint8_t> & source, std::uint8_t * output, std::size_t goal)
+{
+  if (corner_obstacles_.empty()) {return;}
+  // Use only master costs as seeds. Never propagate the planning preference.
+  constexpr std::uint8_t high_cost = 100;
+  marked_.assign(source.size(), 0);
+  const auto reach = std::min<double>(
+    std::max(width_, height_), std::ceil(corner_reach / resolution_));
+  const auto visit = [&](std::size_t index, const auto & fn) {
+      const auto x = index % width_, y = index / width_;
+      const auto n = static_cast<std::size_t>(reach);
+      for (auto row = y > n ? y - n : 0; row <= std::min(y + n, height_ - 1); ++row) {
+        for (auto col = x > n ? x - n : 0; col <= std::min(x + n, width_ - 1); ++col) {
+          fn(row * width_ + col, static_cast<double>(col) - x, static_cast<double>(row) - y);
+        }
+      }
+    };
+  for (auto obstacle : corner_obstacles_) {
+    visit(obstacle, [&](std::size_t cell, double, double) {
+        if (marked_[cell] || source[cell] < high_cost || source[cell] >= 253) {return;}
+        marked_[cell] = 1;
+        visit(cell, [&](std::size_t target, double dx, double dy) {
+            const double distance = std::hypot(dx, dy) * resolution_;
+            if (target != goal && distance <= corner_reach) {
+              output[target] = std::max(output[target], source[cell]);
+            }
+          });
+      });
+  }
 }
 
 void PlannerClearanceCosts::normalize_goal(

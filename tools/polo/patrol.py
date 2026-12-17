@@ -19,21 +19,35 @@ def client(typ, name):
     return c
 
 
-def call(c, request):
+def call(c, request, timeout=20):
     f = c.call_async(request)
-    rclpy.spin_until_future_complete(node, f, timeout_sec=20)
+    rclpy.spin_until_future_complete(node, f, timeout_sec=timeout)
     if not f.done():
+        f.cancel()
         raise TimeoutError(c.srv_name)
     return f.result()
 
 
-for name in ("planner_server", "bt_navigator", "controller_server"):
+def wait_active(name):
     lifecycle = client(GetState, f"/{name}/get_state")
     until = time.monotonic() + 120
-    while call(lifecycle, GetState.Request()).current_state.label != "active":
-        if time.monotonic() >= until:
-            raise TimeoutError(name)
-        time.sleep(1)
+    # Only retry read-only lifecycle queries, never mission submission.
+    while rclpy.ok():
+        remaining = until - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(lifecycle.srv_name)
+        try:
+            reply = call(lifecycle, GetState.Request(), timeout=min(5., remaining))
+            if reply.current_state.label == "active":
+                return
+        except TimeoutError:
+            print(f"Sin respuesta de {lifecycle.srv_name}, se volverá a consultar", flush=True)
+        time.sleep(min(1., max(0., until - time.monotonic())))
+    raise RuntimeError("ROS se cerró durante la inicialización")
+
+
+for name in ("planner_server", "bt_navigator", "controller_server"):
+    wait_active(name)
 
 start = client(SetRouteMissionLL, "/route_executor/set_route_mission_ll")
 patrol = client(GetPatrolMissionState, "/route_executor/get_patrol_mission_state")
