@@ -11,7 +11,7 @@ from nav_msgs.msg import Path as NavPath
 from rclpy.qos import qos_profile_sensor_data
 from salus_control.steering_curvature import PlanFilter, TrialPlan, WINDOWS_MS
 from salus_control import steering_observer
-from salus_control.steering_recovery import PatrolRecovery
+from salus_control.steering_recovery import PatrolRecovery, SensorPause
 from salus_interfaces.msg import CmdVelFinal, DriveTelemetry, NavTelemetry
 from salus_interfaces.srv import SteeringMaintenance
 from std_msgs.msg import String
@@ -22,6 +22,7 @@ class Observer:
         self.node = node
         self.client = node.create_client(SteeringMaintenance, "/controller/steering_maintenance")
         self.recovery = None
+        self.sensor_pause = None
         self.drive = None
         self.navigation = None
         self.commands = deque(maxlen=1400)
@@ -61,16 +62,22 @@ class Observer:
         return self.plan.code(time.monotonic())
 
     def on_drive(self, message):
+        if self.sensor_pause:
+            self.sensor_pause.drive(time.monotonic(), message)
         if self.recovery:
             self.recovery.drive(time.monotonic(), message)
         self.drive = time.monotonic(), message
 
     def on_navigation(self, message):
+        if self.sensor_pause:
+            self.sensor_pause.navigation(message)
         if self.recovery:
             self.recovery.navigation(time.monotonic(), message)
         self.navigation = time.monotonic(), message
 
     def on_final(self, message):
+        if self.sensor_pause:
+            self.sensor_pause.command(message)
         if self.recovery:
             self.recovery.command(time.monotonic(), message)
         self.final.append((time.time(), message.twist.linear.x, message.twist.angular.z,
@@ -117,7 +124,8 @@ class Observer:
         drive_stamp, drive = self.drive
         nav_stamp, nav = self.navigation
         if (now - drive_stamp > 0.4 or now - nav_stamp > 0.5 or not drive.fresh
-                or not drive.steer_valid or not drive.drive_enabled or drive.estop
+                or (not drive.steer_valid and (start or self.sensor_pause is None))
+                or not drive.drive_enabled or drive.estop
                 or not nav.goal_active or nav.manual_enabled or nav.collision_stop_active):
             raise RuntimeError("autonomous steering trial eligibility lost")
         if start:
@@ -249,6 +257,8 @@ def main():
     patrol.add_argument("--plan-ms", type=int, choices=WINDOWS_MS, default=400)
     patrol.add_argument("--recuperar-vencimiento", action="store_true",
                         help="Allow supervised recovery after isolated v4 expiry")
+    patrol.add_argument("--recuperar-sensor", action="store_true",
+                        help="Pause for an isolated sensor dropout on compatible firmware")
     patrol.set_defaults(mode="patrulla", seconds=None, reactivar=True)
     active = sub.add_parser("compensar-curvatura")
     active.add_argument("--seconds", type=int, choices=range(1, 61), required=True)
@@ -307,6 +317,8 @@ def main():
                 observer.subscribe_plan(args.plan_ms, args.reactivar)
             if initial["temporary"]:
                 raise RuntimeError("temporary gain trial active")
+            if getattr(args, "recuperar_sensor", False):
+                observer.sensor_pause = SensorPause()
             if getattr(args, "recuperar_vencimiento", False):
                 observer.recovery = PatrolRecovery()
                 observer.initial_revision = revision.encode("ascii")

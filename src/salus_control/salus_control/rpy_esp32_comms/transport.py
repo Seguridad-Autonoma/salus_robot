@@ -282,6 +282,7 @@ class CommsClient:
             if operation == CONFIGURE and payload[6] in (4, 5) and (
                 self._observer_version < (4 if payload[6] == 5 else 2) or not (
                     128 <= payload[7] <= 219 or (self._observer_version >= 3 and payload[7] == 255)
+                    or (payload[6] == 5 and payload[7] == 254 and payload[4:6] == b"\x01\x00")
                 )
             ):
                 raise ValueError("invalid active compensation request")

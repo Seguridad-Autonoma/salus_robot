@@ -57,3 +57,12 @@ ante eventos en los segundos 8, 80 y 145. Con eventos en 8 y 20 el segundo
 dejó modo 0. El umbral de 60 segundos es provisional. La continuidad de la
 telemetría se infiere de los mensajes observados. No se detectan necesariamente
 transitorios entre muestras. Pendiente de ensayo supervisado en campo.
+
+Con 9709171 y ESP32 25a794a4 se registró 2048 y raw 65535 en modo 5.
+En los primeros 360 s hubo cuatro muestras de ángulo inválido entre 3593
+mensajes. La primera coincidió con pérdida de elegibilidad, no con el plazo
+UART. El lector de diagnóstico competía por el búfer de Wire, una causa
+posible que requiere contrastar con los contadores pid.i2c del nuevo firmware.
+El ensayo host tools/test_sensor_pause.sh de ESP32_SALUS usa dos eventos
+sintéticos separados por 61,402 s y las primeras dos secuencias de freno del
+registro, sin abrir dispositivos. Validar en banco antes de uso en marcha.

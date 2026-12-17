@@ -202,3 +202,21 @@ segunda confirmación del estado de la ESP32. La comprobación dura entre
 Un segundo vencimiento antes de 60 segundos desde la última recuperación
 confirmada cancela el ensayo. Este intervalo experimental limita reintentos,
 no limita la duración de la patrulla. No habilitar sin supervisión.
+
+### Pausa supervisada por lectura AS5600 aislada
+
+`compensar-patrulla --recuperar-sensor` requiere firmware compatible
+(ESP32_SALUS b878776) y emparejamiento de revisión. Es opcional. Código
+254 en el primer ObserveSet de perfil 5 y secuencia 1 arranca sin pulsos.
+Una placa anterior rechaza la activación. No hay reintento degradado.
+
+Si la Jetson observa dirección inválida durante la sesión solicita pausa
+255 hasta recibir tres muestras distintas válidas, sin freno aplicado y
+separadas en conjunto por al menos 200 ms. Si el intervalo alcanza 2 s se
+cancela. Una orden de freno, cambio de misión, pérdida de autoridad o parada
+no permite reanudar. La ESP32 aplica su propio filtro a frecuencia de PID y
+exige un segundo desde la falla y una renovación nueva. La ventana UART
+sigue en 400 ms. Una segunda anomalía en menos de 60 s cancela la sesión.
+El bloqueo de tracción por falla persistente sigue siendo independiente.
+La opción de vencimiento es separada y puede quedar vetada tras datos
+inválidos. No se vuelve a abrir una sesión por pérdida del sensor.

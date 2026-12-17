@@ -79,6 +79,7 @@ def observe(client, mode, seconds, clock=time.monotonic):
     if active and getattr(client, "recover_plan", False) and initial["version"] < 3:
         raise RuntimeError("plan recovery requires capability v3")
     recovery = getattr(client, "recovery", None) if patrol else None
+    sensor = getattr(client, "sensor_pause", None) if patrol else None
     token = initial["token"]
     start = clock()
     deadline = float("inf") if patrol else start + seconds
@@ -95,6 +96,14 @@ def observe(client, mode, seconds, clock=time.monotonic):
                 raise RuntimeError("observer renewal late")
             last = clock()
             code = client.active_code() if active else 0
+            if sensor is not None:
+                holding = sensor.paused(clock())
+                if not seq:
+                    if holding or code == 255:
+                        raise RuntimeError("cannot arm sensor recovery while paused")
+                    code = 254
+                elif holding:
+                    code = 255
             if code == 255 and not paused:
                 pauses += 1
                 paused = True

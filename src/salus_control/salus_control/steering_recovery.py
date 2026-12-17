@@ -80,3 +80,61 @@ class PatrolRecovery:
         self.check(now)
         if self.start is None or not 1.2 <= now - self.start <= 3 or self.plans < 2:
             raise RuntimeError("fresh patrol plan or recovery window not confirmed")
+
+
+class SensorPause:
+    """Hold pulses during an isolated dropout without authorizing a new session."""
+
+    def __init__(self):
+        self.since = None
+        self.good_since = None
+        self.last_stamp = None
+        self.goal = None
+        self.samples = 0
+        self.failed = False
+
+    def drive(self, now, msg):
+        safe = (msg.ready and msg.fresh and msg.drive_enabled and not msg.estop
+                and not msg.reverse_requested and msg.control_source == "PI"
+                and msg.speed_valid and math.isfinite(msg.speed_mps_measured)
+                and msg.speed_mps_measured > 0)
+        if not safe:
+            self.failed = True
+        if self.since is None:
+            if msg.steer_valid:
+                return
+            self.since = now
+        if now - self.since >= 2:
+            self.failed = True
+        if not msg.steer_valid or msg.brake_applied_pct or not math.isfinite(
+                msg.steer_deg_measured):
+            self.good_since = None
+            self.samples = 0
+            return
+        stamp = msg.stamp.sec * 10**9 + msg.stamp.nanosec
+        if self.last_stamp is not None and stamp <= self.last_stamp:
+            return
+        self.last_stamp = stamp
+        if self.good_since is None:
+            self.good_since = now
+        self.samples += 1
+        if self.samples >= 3 and now - self.good_since >= .2:
+            self.since = None
+
+    def navigation(self, msg):
+        key = (msg.active_action, msg.nav_result_event_id)
+        if self.goal is None:
+            self.goal = key
+        if (key != self.goal or not msg.goal_active or msg.manual_enabled
+                or msg.collision_stop_active or msg.failure_code):
+            self.failed = True
+
+    def command(self, msg):
+        if (msg.source != 1 or msg.brake_pct or not math.isfinite(msg.twist.linear.x)
+                or msg.twist.linear.x <= 0 or not math.isfinite(msg.twist.angular.z)):
+            self.failed = True
+
+    def paused(self, now):
+        if self.failed or (self.since is not None and now - self.since >= 2):
+            raise RuntimeError("sensor recovery unavailable")
+        return self.since is not None
