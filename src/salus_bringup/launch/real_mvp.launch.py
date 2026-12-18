@@ -41,15 +41,19 @@ def generate_launch_description() -> LaunchDescription:
     return LaunchDescription([
         DeclareLaunchArgument("incident_recording", default_value="false"),
         DeclareLaunchArgument("gnss_guard_mode", default_value="off"),
+        DeclareLaunchArgument("incident_active_queries", default_value="false"),
         DeclareLaunchArgument("incident_root", default_value="runtime/incidents"),
         DeclareLaunchArgument("incident_context_json", default_value=""),
         DeclareLaunchArgument("incident_costmap_max_hz", default_value="0.5"),
         Node(
             package="salus_incident", executable="incident_recorder",
             condition=IfCondition(LaunchConfiguration("incident_recording")),
-            output="screen", prefix="ionice -c 3",
+            output="screen", prefix="nice -n 10 ionice -c 3",
             parameters=[{
                 "root": LaunchConfiguration("incident_root"),
+                "active_queries": ParameterValue(
+                    LaunchConfiguration("incident_active_queries"), value_type=bool,
+                ),
                 "context_json": LaunchConfiguration("incident_context_json"),
                 "costmap_max_hz": ParameterValue(
                     LaunchConfiguration("incident_costmap_max_hz"), value_type=float,
