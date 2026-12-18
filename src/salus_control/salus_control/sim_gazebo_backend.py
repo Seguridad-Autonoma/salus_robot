@@ -24,6 +24,7 @@ from salus_control.control_logic import DesiredCommand
 
 class Breakaway:
     """Static resistance in the consolidated Gazebo profile only."""
+
     def __init__(self, dwell=.35):
         self.dwell = dwell
         self.since = None
@@ -422,7 +423,9 @@ class SimGazeboBackend:
         max_joint_odom_delta_rad: float = DEFAULT_MAX_JOINT_ODOM_STEER_DELTA_RAD,
     ) -> None:
         self._node = node
-        self._breakaway = Breakaway() if os.environ.get("SALUS_POLO_CONSOLIDATED") == "true" else None
+        self._breakaway = (
+            Breakaway() if os.environ.get("SALUS_POLO_CONSOLIDATED") == "true" else None
+        )
         self._tx_period_s = 1.0 / max(1.0, float(tx_hz))
         self._telemetry_timeout_s = max(0.05, float(telemetry_timeout_s))
         self._front_left_steer_joint = str(front_left_steer_joint)
