@@ -310,3 +310,10 @@ En transiciones POLO_MOTION contrastar odom_stamp_ns con el sello de
 /odometry/local. callback_age_ns incluye desde el sello hasta la entrada al
 callback. held_ns cubre desde la entrada al callback hasta consultar el dato.
 Su suma es odom_age_ns. El umbral de 250 ms y la frenada siguen intactos.
+
+Para una ruta en bucle independiente, seleccionar explícitamente
+`compensar-patrulla --continuo --ruta-bucle ID` con el campo `mission_id`
+de `/route_executor/get_route_mission_state`. Se exige el mismo identificador
+al entrar y al recuperar tras cada parada. Se rechazan rutas pausadas, con
+acción en curso, bloqueadas, con error, con retorno a HOME, batería baja o
+con una patrulla padre. No hay selección automática de otra misión.

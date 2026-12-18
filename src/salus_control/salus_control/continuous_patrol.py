@@ -103,3 +103,13 @@ class ContinuousPatrol:
         expected = dict(mode=0, reason=5, token=(token + 1) & 0xffffffff or 1, version=4)
         if self.failed or mission != self.mission or state != expected:
             raise RuntimeError("normal stop or patrol identity not confirmed")
+
+
+def loop_identity(m, expected):
+    """Never switch from a supervised standalone loop to a different mission."""
+    if (not expected or not m or not m.ok or m.error or not m.active or not m.loop
+            or m.paused or m.parent_patrol_id or m.status != "ACTIVE" or m.action_active
+            or m.blocked_reason_code or m.low_battery_active or m.return_home_requested
+            or m.return_home_active or m.mission_id != expected):
+        raise RuntimeError("active standalone loop not confirmed")
+    return "loop:" + m.mission_id

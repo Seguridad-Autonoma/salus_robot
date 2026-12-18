@@ -84,3 +84,28 @@ def test_idle_only_between_segments_with_live_link():
     p.link(.38, dict(pi_fresh=False, estop_active=False, failsafe_active=False))
     with pytest.raises(RuntimeError):
         p.check(.38)
+
+
+def loop_state(**changes):
+    state = dict(ok=True, error="", active=True, loop=True, paused=False,
+                 parent_patrol_id="", status="ACTIVE", mission_id="test",
+                 action_active=False, blocked_reason_code="", low_battery_active=False,
+                 return_home_requested=False, return_home_active=False)
+    return Msg(**{**state, **changes})
+
+
+def test_loop_identity_is_pinned_and_namespaced():
+    from salus_control.continuous_patrol import loop_identity
+    assert loop_identity(loop_state(), "test") == "loop:test"
+
+
+@pytest.mark.parametrize("field,value", [
+    ("mission_id", "other"), ("active", False), ("ok", False), ("parent_patrol_id", "p"),
+    ("loop", False), ("paused", True), ("action_active", True), ("status", "IDLE"),
+    ("error", "fault"), ("blocked_reason_code", "blocked"), ("low_battery_active", True),
+    ("return_home_requested", True), ("return_home_active", True),
+])
+def test_loop_must_be_active_and_unblocked(field, value):
+    from salus_control.continuous_patrol import loop_identity
+    with pytest.raises(RuntimeError):
+        loop_identity(loop_state(**{field: value}), "test")

@@ -11,7 +11,7 @@ from nav_msgs.msg import Path as NavPath
 from rclpy.qos import qos_profile_sensor_data
 from salus_control.steering_curvature import PlanFilter, TrialPlan, WINDOWS_MS
 from salus_control import steering_observer
-from salus_control.continuous_patrol import ContinuousPatrol
+from salus_control.continuous_patrol import ContinuousPatrol, loop_identity
 from salus_control.steering_recovery import PatrolRecovery, SensorPause
 from salus_interfaces.msg import CmdVelFinal, DriveTelemetry, NavTelemetry
 from salus_interfaces.srv import SteeringMaintenance
@@ -23,6 +23,7 @@ class Observer:
         self.node = node
         self.client = node.create_client(SteeringMaintenance, "/controller/steering_maintenance")
         self.continuous = None
+        self.loop_id = None
         self.recovery = None
         self.sensor_pause = None
         self.drive = None
@@ -41,18 +42,22 @@ class Observer:
         ]
 
     def patrol_identity(self):
-        from salus_interfaces.srv import GetPatrolMissionState
+        from salus_interfaces.srv import GetPatrolMissionState, GetRouteMissionState
+        service = GetRouteMissionState if self.loop_id else GetPatrolMissionState
+        kind = "route" if self.loop_id else "patrol"
         if not hasattr(self, "patrol_client"):
             self.patrol_client = self.node.create_client(
-                GetPatrolMissionState, "/route_executor/get_patrol_mission_state")
+                service, f"/route_executor/get_{kind}_mission_state")
         if not self.patrol_client.wait_for_service(timeout_sec=1):
             raise RuntimeError("patrol state unavailable")
-        future = self.patrol_client.call_async(GetPatrolMissionState.Request())
+        future = self.patrol_client.call_async(service.Request())
         rclpy.spin_until_future_complete(self.node, future, timeout_sec=1)
         if not future.done():
             self.patrol_client.remove_pending_request(future)
             raise RuntimeError("patrol query timed out")
         m = future.result()
+        if self.loop_id:
+            return loop_identity(m, self.loop_id)
         if (not m or not m.ok or not m.active or m.low_battery_active
                 or m.return_home_requested or m.return_home_active or not m.mission_id):
             raise RuntimeError("active patrol not confirmed")
@@ -305,6 +310,8 @@ def main():
                         help="Pause for an isolated sensor dropout on compatible firmware")
     patrol.add_argument("--continuo", action="store_true",
                         help="Keep supervised mode across verified normal patrol stops")
+    patrol.add_argument("--ruta-bucle", metavar="ID",
+                        help="Pin continuous mode to a standalone route loop mission ID")
     patrol.set_defaults(mode="patrulla", seconds=None, reactivar=True)
     active = sub.add_parser("compensar-curvatura")
     active.add_argument("--seconds", type=int, choices=range(1, 61), required=True)
@@ -332,6 +339,9 @@ def main():
     if getattr(args, "percent", None) == 0:
         parser.error("profile delta must be nonzero")
 
+    if getattr(args, "ruta_bucle", None) is not None and (
+            not args.continuo or not args.ruta_bucle.strip()):
+        parser.error("--ruta-bucle requires --continuo and a nonempty mission ID")
     rclpy.init(args=[])
     node = rclpy.create_node("steering_maintenance_cli")
     try:
@@ -364,6 +374,7 @@ def main():
             if initial["temporary"]:
                 raise RuntimeError("temporary gain trial active")
             if getattr(args, "continuo", False):
+                observer.loop_id = args.ruta_bucle
                 observer.continuous = ContinuousPatrol(observer.patrol_identity())
                 args.recuperar_sensor = args.recuperar_vencimiento = True
             if getattr(args, "recuperar_sensor", False):
