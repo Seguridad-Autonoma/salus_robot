@@ -6,6 +6,7 @@ ROS_DOMAIN_ID. This harness publishes no robot command or TF.
 """
 import argparse
 import csv
+from contextlib import contextmanager
 import math
 import os
 from pathlib import Path
@@ -171,21 +172,10 @@ class Fixture(Node):
                                   state=self.corrected.state.value if k == 'corrected' else ''))
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--yaw-error', type=float, default=180.)
-    parser.add_argument('--output', required=True, type=Path)
-    parser.add_argument('--outage-start', type=float, default=1000.)
-    parser.add_argument('--outage-duration', type=float, default=0.)
-    parser.add_argument('--projected-gap', type=float, default=0.)
-    parser.add_argument('--speed', type=float, default=1.2)
-    parser.add_argument('--heading-delay', type=float, default=0.,
-                        help='Suppress course output until this many seconds after starting motion')
-    parser.add_argument('--curve-duration', type=float, default=0.,
-                        help='Initial curve duration in seconds; synthetic curvature 0.15 1/m')
-    args = parser.parse_args()
-    if not math.isfinite(args.speed) or args.speed < 1.2 or not math.isfinite(args.heading_delay) or args.heading_delay < 0 or not math.isfinite(args.curve_duration) or args.curve_duration < 0:
-        parser.error('speed must be >= 1.2 m/s and heading delay must be nonnegative')
+@contextmanager
+def isolated_filters(initial_yaw):
+    if os.getenv('ROS_LOCALHOST_ONLY') != '1' or not os.getenv('ROS_DOMAIN_ID'):
+        raise SystemExit('Set ROS_LOCALHOST_ONLY=1 and a dedicated ROS_DOMAIN_ID')
     config = yaml.safe_load(Path('src/salus_localization/config/localization_global_real.yaml').read_text())['salus_global_ekf']['ros__parameters']
     processes, logs = [], []
     rclpy.init()
@@ -203,37 +193,8 @@ def main():
                 processes.append(subprocess.Popen(['ros2', 'run', 'robot_localization', 'ekf_node', '--ros-args',
                     '-r', f'__node:=ekf_{kind}', '-r', f'odometry/filtered:=/scenario/{kind}/estimate',
                     '-r', f'set_pose:=/scenario/{kind}/set_pose', '--params-file', str(path)], stdout=log, stderr=subprocess.STDOUT))
-            fixture.initialize(args.yaw_error)
-            started, next_sample = time.monotonic(), time.monotonic()
-            motion_end = 10.0 + 15.0/args.speed
-            while time.monotonic()-started < motion_end + 3.5:
-                elapsed = time.monotonic()-started
-                if time.monotonic() >= next_sample:
-                    fixture.step(elapsed, args.speed if 10 <= elapsed < motion_end else 0.,
-                                 speed=args.speed, heading_delay=args.heading_delay, curve_duration=args.curve_duration,
-                                 outage_start=args.outage_start, outage_duration=args.outage_duration,
-                                 projected_gap=args.projected_gap)
-                    next_sample += .1
-                rclpy.spin_once(fixture, timeout_sec=.01)
-                if any(p.poll() is not None for p in processes):
-                    raise RuntimeError('EKF process exited early')
-            for kind in KINDS:
-                baseline = [r for r in fixture.rows if r['mode'] == kind
-                            and 2 <= r['t'] < 10 and r['yaw_deg'] != '']
-                if len(baseline) < 10 or any(
-                        abs(angle_delta(math.radians(r['yaw_deg']), math.radians(args.yaw_error)))
-                        > math.radians(1) for r in baseline):
-                    raise RuntimeError(f'{kind}: initial yaw not confirmed before motion')
-            args.output.parent.mkdir(parents=True, exist_ok=True)
-            with args.output.open('w', newline='') as stream:
-                writer = csv.DictWriter(stream, fieldnames=list(fixture.rows[0]))
-                writer.writeheader()
-                writer.writerows(fixture.rows)
-            for k in KINDS:
-                rows = [r for r in fixture.rows if r['mode'] == k and r['estimated_x'] != '']
-                last = rows[-1]
-                print(k, 'last x/y/yaw', last['estimated_x'], last['estimated_y'], last['yaw_deg'],
-                      'position rejects', sum(not r['position_accepted'] for r in rows), 'state', last['state'])
+            fixture.initialize(initial_yaw)
+            yield fixture, processes
     finally:
         for process in processes:
             process.terminate()
@@ -249,7 +210,53 @@ def main():
         rclpy.shutdown()
 
 
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--yaw-error', type=float, default=180.)
+    parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--outage-start', type=float, default=1000.)
+    parser.add_argument('--outage-duration', type=float, default=0.)
+    parser.add_argument('--projected-gap', type=float, default=0.)
+    parser.add_argument('--speed', type=float, default=1.2)
+    parser.add_argument('--heading-delay', type=float, default=0.,
+                        help='Suppress course output until this many seconds after starting motion')
+    parser.add_argument('--curve-duration', type=float, default=0.,
+                        help='Initial curve duration in seconds; synthetic curvature 0.15 1/m')
+    args = parser.parse_args()
+    if not math.isfinite(args.speed) or args.speed < 1.2 or not math.isfinite(args.heading_delay) or args.heading_delay < 0 or not math.isfinite(args.curve_duration) or args.curve_duration < 0:
+        parser.error('speed must be >= 1.2 m/s and heading delay must be nonnegative')
+    with isolated_filters(args.yaw_error) as (fixture, processes):
+        started, next_sample = time.monotonic(), time.monotonic()
+        motion_end = 10.0 + 15.0/args.speed
+        while time.monotonic()-started < motion_end + 3.5:
+            elapsed = time.monotonic()-started
+            if time.monotonic() >= next_sample:
+                fixture.step(elapsed, args.speed if 10 <= elapsed < motion_end else 0.,
+                             speed=args.speed, heading_delay=args.heading_delay, curve_duration=args.curve_duration,
+                             outage_start=args.outage_start, outage_duration=args.outage_duration,
+                             projected_gap=args.projected_gap)
+                next_sample += .1
+            rclpy.spin_once(fixture, timeout_sec=.01)
+            if any(p.poll() is not None for p in processes):
+                raise RuntimeError('EKF process exited early')
+        for kind in KINDS:
+            baseline = [r for r in fixture.rows if r['mode'] == kind
+                        and 2 <= r['t'] < 10 and r['yaw_deg'] != '']
+            if len(baseline) < 10 or any(
+                    abs(angle_delta(math.radians(r['yaw_deg']), math.radians(args.yaw_error)))
+                    > math.radians(1) for r in baseline):
+                raise RuntimeError(f'{kind}: initial yaw not confirmed before motion')
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        with args.output.open('w', newline='') as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(fixture.rows[0]))
+            writer.writeheader()
+            writer.writerows(fixture.rows)
+        for k in KINDS:
+            rows = [r for r in fixture.rows if r['mode'] == k and r['estimated_x'] != '']
+            last = rows[-1]
+            print(k, 'last x/y/yaw', last['estimated_x'], last['estimated_y'], last['yaw_deg'],
+                  'position rejects', sum(not r['position_accepted'] for r in rows), 'state', last['state'])
+
+
 if __name__ == '__main__':
-    if os.getenv('ROS_LOCALHOST_ONLY') != '1' or not os.getenv('ROS_DOMAIN_ID'):
-        raise SystemExit('Set ROS_LOCALHOST_ONLY=1 and a dedicated ROS_DOMAIN_ID')
     main()

@@ -909,6 +909,7 @@ def main():
                 if not release.ok:
                     raise RuntimeError(f"manual takeover release was rejected: {release.error}")
             elif scenario == "cancel":
+                cancel_index = len(node.final)
                 result = call(node, node.cancel, CancelRouteMission.Request())
                 if not result.ok:
                     raise RuntimeError(f"pair cancellation failed: {result.error}")
@@ -1002,6 +1003,14 @@ def main():
                     "status": getattr(state_poller.latest, "status", "unavailable"),
                 },
             )
+        if scenario_cancelled:
+            until = time.monotonic() + .6
+            wait(node, lambda: time.monotonic() >= until, 2., "cancel observation timed out")
+            window = node.final[cancel_index:]
+            first = next((i for i, m in enumerate(window)
+                          if m.source == CmdVelFinal.SOURCE_SAFETY and m.brake_pct == 100), None)
+            if first is None or any(m.source == CmdVelFinal.SOURCE_AUTO for m in window[first:]):
+                raise RuntimeError("route cancellation lacked a sustained brake boundary")
         print("Route executor simulation smoke test passed")
         success = True
         return 0

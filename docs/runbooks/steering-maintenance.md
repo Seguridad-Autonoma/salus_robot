@@ -317,3 +317,180 @@ de `/route_executor/get_route_mission_state`. Se exige el mismo identificador
 al entrar y al recuperar tras cada parada. Se rechazan rutas pausadas, con
 acción en curso, bloqueadas, con error, con retorno a HOME, batería baja o
 con una patrulla padre. No hay selección automática de otra misión.
+
+### Renovación local de la patrulla continua
+
+Ejecutar la misma CLI con `--continuo` dentro del contenedor del controlador,
+con el mismo UID y dominio ROS. Mantenerla abierta. El socket Unix local
+comprueba el UID y recibe supervisión cada 75 ms. No transporta órdenes
+de movimiento ni ajustes de PWM. Cerrar la consola o perder la supervisión
+durante 380 ms cancela la sesión. Para volver al perfil base ejecutar
+`pid-original` allí mismo y verificar modo 0 y perfil sin cambios temporales.
+Durante la sesión el canal de mantenimiento queda reservado. La consola
+muestra ACTIVA y FIN entre confirmaciones y el registro del controlador
+conserva los motivos de salida y las esperas entre segmentos.
+
+El controlador usa un ejecutor ROS separado para telemetría, planes y
+misión. Lee el ticket directamente del transporte UART cada 5 ms mientras
+espera respuesta. Se mantiene un solo envío emparejado por secuencia,
+80 ms para enviarlo, 380 ms para la respuesta y 400 ms desde la última
+renovación válida en la ESP32. Los tiempos de supervisión y de la ESP32
+se cuentan desde eventos distintos. La pérdida de supervisión no implica
+una parada de emergencia. No hay renovación automática con datos viejos.
+Los demás ensayos conservan el servicio ROS de mantenimiento.
+
+Probar en aislamiento con `test_local_patrol.py` y las pruebas de firmware
+de patrulla continua. En hardware comparar los intervalos de confirmación,
+los motivos de salida y los retornos tras paradas normales. La prueba con
+reloj simulado no mide la latencia real del planificador de la Jetson.
+
+### Diagnóstico del primer veto de patrulla
+
+En la Jetson con el controlador instrumentado, buscar la línea de la sesión
+en el diario de la unidad y en el tópico de registros ROS.
+
+```bash
+journalctl -u salus-robot-real.service -o short-unix --since today | grep -E 'PATROL_VETO|Continuous patrol ended'
+```
+
+La línea `PATROL_VETO` contiene un objeto JSON con la primera condición
+detectada por ContinuousPatrol. Se conserva aunque entren datos sanos o
+aparezcan otras fallas antes de la salida. La escritura se hace al salir
+del observador, tras el intento de desactivación cuando corresponde.
+Usar `wall_s` para cruzar con rosbag. La hora del diario puede ser posterior.
+No hay escrituras a disco por muestra ni tráfico UART adicional.
+
+* `cause` distingue canal y condición. Por ejemplo, `drive.gap` marca un
+  intervalo excesivo o negativo **entre callbacks**. Se guarda la edad
+  anterior antes de actualizarla. `drive.stale` indica datos vencidos al
+  evaluar y `drive.missing` que no llegó ninguna muestra. Para enlace y
+  navegación se usan los prefijos `link` y `nav`. Consultar `limit_ms`.
+* `monotonic_s` y `age_ms` usan el reloj monotónico de la Jetson. El
+  instante de recepción es el de procesamiento en el ejecutor privado.
+  No indica cuándo el middleware recibió el mensaje. Las demoras de
+  publicación a callback de tracción y enlace aparecen en
+  `timing.drive_dispatch_ms` y `timing.link_dispatch_ms`. Se calculan con
+  reloj de sistema en hardware real y no gobiernan el veto.
+* `timing` también guarda duración de la última consulta de misión,
+  operación y duración de la última transacción UART completada y el
+  último spin de más de 75 ms si ocurrió. Comparar su inicio monotónico
+  con el del fallo. Son indicios, no una atribución causal.
+* `stopping`, `completed`, `zero`, `event`, `plans` y `window_ms`
+  contextualizan la espera de una nueva recta. Los cambios de misión y
+  las discrepancias del estado de parada se registran sin exponer el token.
+
+Si la sesión termina por otra excepción, consultar también la línea
+`Continuous patrol ended`. El diagnóstico no modifica el veto, los tiempos
+de elegibilidad ni la protección de 400 ms de la ESP32.
+
+### Adquisición de PWM para el modelo de dirección
+
+El script independiente `tools/capture_steering_pwm.py` usa el servicio de la
+Jetson. No requiere reinstalar ROS ni cambiar firmware en la pareja probada
+con ESP32 7f0766ab. No mueve el vehículo ni activa la compensación.
+Operar únicamente bajo supervisión, con E-stop físico accesible, tras las
+comprobaciones de banco de esta guía. Confirmar servicio, pareja, misión,
+estado, ausencia de otro cliente y espacio libre antes de iniciar.
+Conservar el comando y la salida del supervisor continuo junto al diario
+de la unidad. Los mensajes ACTIVA/FIN se imprimen en stderr y no se debe
+suponer que se encuentran en /rosout.
+
+Ejemplo desde el checkout local, en Bash. Usar el mismo directorio D en
+ambas terminales. Iniciar bag una sola vez en la primera y mantenerla abierta.
+
+```bash
+D=/ros2_ws/state/pwm-$(date +%s)
+echo "$D"
+pwm_campo() {
+  local op=$1
+  shift
+  [[ $D =~ ^/ros2_ws/state/pwm-[0-9]+$ ]] || return 2
+  local args
+  printf -v args ' %q' "$op" "$D" "$@"
+  ssh jetson "docker exec -i salus-robot-real-runtime bash -c 'source /ros2_ws/install/setup.bash && python3 -$args'" <tools/capture_steering_pwm.py
+}
+pwm_campo bag
+```
+
+Esperar las suscripciones y comprobar que crecen los archivos de registro.
+Ejecutar solamente la opción correspondiente en la segunda terminal tras
+definir allí la función y el mismo D. El parámetro de supervisión expresa
+una confirmación actual del operador. No programar su ejecución al arranque.
+
+* **PI original.** En una recta estable, `pwm_campo base --count 2 --estop-accessible`.
+  El disparo manual es del registro, no del mando. Captura 64 ciclos previos
+  y 64 posteriores, con descarga por índice a continuación. Reservar unos
+  40 segundos por ventana. Si deja de cumplirse la condición de recta antes
+  de otra toma, la secuencia termina. El último bloque permanece en RAM.
+* **Adaptativo.** Empezar con búfer libre. En una recta supervisada ejecutar
+  `pwm_campo arm --estop-accessible` inmediatamente antes de iniciar la sesión
+  continua autorizada por separado. Solo arma el disparo por inversión
+  directa del signo de dirección. No detecta un paso intermedio por cero.
+  No consultar ni descargar durante la sesión. Tras su salida confirmar
+  modo 0 y ejecutar `pwm_campo fetch --estop-accessible` si quedó congelada.
+  Si no hubo disparo, no existe una ventana completa. No dar por activa la
+  compensación por el mero hecho de haber armado la captura.
+* **Conservación.** La herramienta no inicia una serie sobre un búfer ocupado.
+  Ante un fallo de descarga, conservar el bloque y repetir fetch tras verificar
+  estado. Antes de liberar la última ventana para otra serie, verificar el
+  JSON con `python3 tools/capture_steering_pwm.py verify archivo.json`, guardar
+  copia y usar el subcomando desarmar de steering_maintenance. No borrar un
+  bloque pendiente. Al finalizar, enviar SIGINT solo al PID identificado
+  en bag.pid dentro del contenedor tras verificar su comando y directorio.
+  Comprobar metadata.yaml. Guardar el diario de salus-robot-real en formato
+  short-unix desde el inicio hasta el cierre y conservar el conjunto en privado.
+
+Cruzar los tiempos de cada JSON con los eventos del controlador y los datos
+de la bolsa. Las listas de comandos de fetch se obtienen al descargar y
+pueden ser posteriores a la captura. Usar la bolsa para esa alineación.
+Los ciclos ESP32 son de 16 bits y su período nominal es 30 ms. A los 32,8 min
+puede confundirse una vuelta del contador. Descargar pronto y contrastar
+anchors.jsonl y la correlación de ángulos con la telemetría. Excluir intervalos
+ambiguos, pausas, maniobras manuales, límites y datos inválidos. Los valores
+de PWM son porcentajes ordenados al puente, no mediciones eléctricas. El
+formato no distingue por sí solo una propuesta de compensación del PI.
+
+### Perfil experimental de anticipación variable para la próxima sesión
+
+La Jetson separa la geometría del seguimiento y la fricción. Se conservan las
+ganancias PI, el mapa global de 25 cm, el protocolo UART y el firmware v4.
+La anticipación se calcula en ObservedRpp, dentro de Nav2. Sigue disponible
+cuando termina una sesión de compensación. La renovación de la fricción sigue
+en el controlador UART local y requiere supervisión.
+
+- Con el vehículo detenido, configurar `SALUS_ADAPTIVE_LOOKAHEAD=true` en el
+  entorno del proceso de lanzamiento de navegación real. Verificar después
+  del arranque con `ros2 param get /controller_server FollowPath.adaptive_lookahead`.
+  El valor predeterminado es falso. Se lee durante la configuración del plugin.
+  En simulación se requiere ObservedRpp y la clave `adaptive_lookahead: true`
+  dentro de `controller_server.ros__parameters.FollowPath`.
+- El tiempo nominal sigue siendo 2,2 s. Sobre el plan podado se estiman dos
+  curvaturas mediante ternas de puntos a 0,5, 2, 3,5 y 5 m de arco. Se toma
+  el máximo absoluto. Hasta 0,012 m⁻¹ se buscan 3 s y desde 0,050 m⁻¹ se
+  buscan 2,2 s. Entre ambos se interpola con 3x² − 2x³. Se aplica al ciclo
+  siguiente, con una bajada máxima de 2 s/s y subida de 1 s/s en marcha.
+  Una recta recalculada conserva la rampa. Un plan nuevo curvo, geometría
+  insuficiente, falta de avance, excepción de planificación o pausa de
+  control de al menos 400 ms restablecen directamente 2,2 s.
+- Registrar velocidad y punto de anticipación efectivo de RPP. El parámetro
+  nominal no refleja la rampa. RPP limita la distancia a 2,3–4,5 m. A 2,1 m/s
+  ambas configuraciones alcanzan 4,5 m. Separar esos tramos en el análisis.
+- Comparar primero PI base a 2,2 s con PI base y anticipación variable.
+  Luego sumar la compensación con el procedimiento supervisado de esta guía.
+  Medir dispersión y cambios de sentido del volante en rectas, error lateral
+  RMS y p95 en curvas y transiciones, tiempo confirmado activo sobre tiempo
+  elegible, duración de cortes y primer veto. Controlar ruta y velocidad.
+- Si el supervisor local llega tarde tras una renovación confirmada y todavía
+  no emitió otra, descarta el ajuste pendiente. Para recuperar exige la misma
+  misión, continuidad, perfil y revisión correctos, planes nuevos y dos
+  lecturas de vencimiento v4 con el token sucesor. Se conserva el límite de
+  una recuperación por vencimiento en 60 s. Un veto, una operación incierta
+  o pérdida de supervisión siguen cerrando la sesión. La espera de disponibilidad
+  del servicio de misión procesa telemetría en intervalos de hasta 50 ms.
+- Para revertir, usar `pid-original` y verificar modo 0. Para volver además a
+  la anticipación fija, retirar la variable o darle valor false y reiniciar
+  navegación con el Rover detenido siguiendo el procedimiento de operación.
+
+Pruebas locales en `test_adaptive_lookahead.cpp`, `test_steering_recovery.py`
+y `test_local_patrol.py`. Validan transiciones y decisiones con entradas
+sintéticas. Quedan por medir la respuesta física y la continuidad en patrulla.

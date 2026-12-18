@@ -41,6 +41,7 @@ def generate_launch_description() -> LaunchDescription:
         package_share, "launch", "navigation_snapshot_real.launch.py",
     ])
     return LaunchDescription([
+        DeclareLaunchArgument("gnss_guard_mode", default_value="off", choices=["off", "shadow", "active"]),
         DeclareLaunchArgument("use_keepout", default_value="true"),
         DeclareLaunchArgument("patrol_turn_profile", default_value="r3",
                               choices=["standard", "r3"]),
@@ -105,6 +106,9 @@ def generate_launch_description() -> LaunchDescription:
                 "use_sim_time": "false",
                 "route_execution_mode": route_execution_mode,
                 "early_occupied_bypass": LaunchConfiguration("early_occupied_bypass"),
+                "require_gnss_route_ready": PythonExpression([
+                    "'", LaunchConfiguration("gnss_guard_mode"), "' == 'active'",
+                ]),
                 "experimental_waypoint_occupancy_evidence": LaunchConfiguration(
                     "experimental_waypoint_occupancy_evidence"),
                 "require_route_preference_ack": LaunchConfiguration("route_preference"),

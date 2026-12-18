@@ -39,6 +39,8 @@ class Future:
 
 def make_server(*, handle=None, pending=False, manual=False, timeout_s=0.01):
     server = object.__new__(NavCommandServer)
+    server._cancelled_epoch = None
+    server._brake_until = 0.0
     server._lock = threading.Lock()
     server._experimental_collision_hold = False
     server._goal_epoch = 3
@@ -295,3 +297,142 @@ def test_deadline_expiring_during_path_reset_prevents_action_dispatch(monkeypatc
     assert error == "navigation goal dispatch deadline expired"
     assert not server._goal_active_locked()
     assert server._goal_terminal_event.is_set()
+
+
+def moving_server(*, polo=False):
+    from geometry_msgs.msg import Twist
+    from salus_navigation.nav_command_server import CommandArbiter
+
+    node = make_server(handle=FakeHandle())
+    node._arbiter = CommandArbiter(manual_timeout_s=.4, monitor_timeout_s=1.)
+    node._arbiter.set_scan_received(10., source_age_s=0.)
+    node._now_s = lambda: 10.
+    node._polo_motion = polo
+    node._experimental_collision_hold = polo
+    node._waypoint_hold_id = ""
+    node._restart_permission = None
+    node._restart_wait_reason = ""
+    node._motion_state = ""
+    node._odom_lock = threading.Lock()
+    node._restart_odometry = SimpleNamespace(
+        header=SimpleNamespace(stamp=SimpleNamespace(sec=10, nanosec=0)),
+        twist=SimpleNamespace(twist=SimpleNamespace(linear=SimpleNamespace(x=1.26))))
+    node._odom_received_ns = 10_000_000_000
+    node.get_clock = lambda: SimpleNamespace(now=lambda: SimpleNamespace(nanoseconds=10_000_000_000))
+    node._brake_cancel = None
+    node._brake_hold_hz = 10.
+    commands = []
+    node._publish = commands.append
+    request = Twist()
+    request.linear.x = 1.6
+    request.angular.z = -.1
+    return node, commands, request
+
+
+def test_cancel_prevents_late_auto_before_and_after_terminal_even_with_fresh_polo_odom(monkeypatch):
+    monkeypatch.setattr(threading.Thread, "start", lambda self: None)
+    for polo in (False, True):
+        node, commands, request = moving_server(polo=polo)
+        node._on_safe(request)
+        assert commands.pop().twist.linear.x == 1.6
+        node._goal_handle.on_cancel = lambda: node._on_safe(request)
+        assert node._cancel_goal("service", apply_brake=True, wait_terminal=True) == (True, False)
+        node._on_safe(request)
+        node._on_goal_result(terminal_future(GoalStatus.STATUS_CANCELED), 3)
+        node._on_safe(request)
+        assert commands and all(c.brake_pct == 100 and c.twist.linear.x == 0. for c in commands)
+
+
+def test_only_fresh_accepted_goal_reopens_auto_after_cancel():
+    node, commands, request = moving_server()
+    node._cancel_goal("replace", apply_brake=False)
+    node._on_goal_result(terminal_future(GoalStatus.STATUS_SUCCEEDED), 3)
+    node._goal_epoch = 4
+    node._goal_pending = True
+    node._on_safe(request)
+    node._on_goal_response(Future(FakeHandle()), 3)
+    node._on_safe(request)
+    node._on_goal_response(Future(SimpleNamespace(accepted=False)), 4)
+    node._on_safe(request)
+    assert not commands
+    node._goal_epoch = 5
+    node._goal_pending = True
+    node._on_goal_response(Future(FakeHandle()), 5)
+    node._on_safe(request)
+    assert commands.pop().twist.linear.x == 1.6
+
+
+def test_cancel_pending_goal_cannot_rearm_on_late_acceptance_or_manual_release():
+    node, commands, request = moving_server()
+    node._goal_handle, node._goal_pending = None, True
+    node._cancel_goal("takeover", apply_brake=False)
+    node._on_goal_response(Future(FakeHandle()), 3)
+    node._on_safe(request)
+    node._arbiter.set_manual_mode(True)
+    node._on_goal_result(terminal_future(GoalStatus.STATUS_CANCELED), 3)
+    node._arbiter.set_manual_mode(False)
+    node._on_safe(request)
+    assert not commands
+
+
+def test_brake_service_precedes_cancel_as_on_recorded_route(monkeypatch):
+    from salus_interfaces.srv import BrakeNav, CancelNavGoal
+
+    node, commands, request = moving_server(polo=True)
+    del node._start_brake_hold
+    now = [10.]
+    node._now_s = lambda: now[0]
+    # Freeze only the repeating worker. Admission must not depend on its scheduling.
+    monkeypatch.setattr(threading.Thread, "start", lambda self: None)
+    node._on_safe(request)
+    assert commands.pop().twist.linear.x == 1.6
+    node._on_brake(BrakeNav.Request(duration_s=.25, brake_pct=100), BrakeNav.Response())
+    now[0] += .027
+    node._on_safe(request)
+    assert len(commands) == 1 and commands.pop().brake_pct == 100
+    node._goal_handle.on_cancel = lambda: node._on_safe(request)
+    response = node._on_cancel_goal(CancelNavGoal.Request(), CancelNavGoal.Response())
+    assert not response.ok
+    assert len(commands) == 1 and commands[0].brake_pct == 100
+    now[0] = 10.099
+    node._on_safe(request)
+    node._on_goal_result(terminal_future(GoalStatus.STATUS_CANCELED), 3)
+    now[0] = 10.157
+    node._on_safe(request)
+    now[0] = 11.
+    node._arbiter.set_scan_received(now[0], source_age_s=0.)
+    node._on_safe(request)
+    assert len(commands) == 1 and node._last_safe is None
+
+
+def test_external_cancellation_and_idle_service_cannot_be_undone_by_late_auto():
+    from salus_interfaces.srv import CancelNavGoal
+
+    node, commands, request = moving_server()
+    node._on_goal_result(terminal_future(GoalStatus.STATUS_CANCELED), 3)
+    node._on_safe(request)
+    assert not commands
+    node, commands, request = moving_server()
+    node._goal_handle = None
+    assert node._on_cancel_goal(CancelNavGoal.Request(), CancelNavGoal.Response()).ok
+    node._on_safe(request)
+    assert not commands
+
+
+def test_new_goal_waits_for_brake_expiry_and_requires_new_safe_sample(monkeypatch):
+    from salus_interfaces.msg import CmdVelFinal
+
+    node, commands, request = moving_server()
+    monkeypatch.setattr(threading.Thread, "start", lambda self: None)
+    node._cancel_goal("service", apply_brake=True)
+    node._on_goal_result(terminal_future(GoalStatus.STATUS_CANCELED), 3)
+    node._goal_epoch = 4
+    node._goal_pending = True
+    node._on_goal_response(Future(FakeHandle()), 4)
+    node._on_safe(request)
+    assert node._last_safe is None
+    assert all(c.source == CmdVelFinal.SOURCE_SAFETY for c in commands)
+    node._now_s = lambda: 10.41
+    request.linear.x = .25
+    node._on_safe(request)
+    assert commands[-1].twist.linear.x == .25

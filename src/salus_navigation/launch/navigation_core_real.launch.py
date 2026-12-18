@@ -94,6 +94,10 @@ def generate_launch_description() -> LaunchDescription:
                 package=package, executable=executable, name=name, output="screen",
                 parameters=params + (
                     [{
+                        "FollowPath.adaptive_lookahead": ParameterValue(
+                            EnvironmentVariable("SALUS_ADAPTIVE_LOOKAHEAD", default_value="false"),
+                            value_type=bool,
+                        ),
                         "FollowPath.plugin": "salus_navigation_bt::ObservedRpp",
                         "general_goal_checker.plugin": "salus_navigation_bt::WaypointGoalChecker",
                     }]

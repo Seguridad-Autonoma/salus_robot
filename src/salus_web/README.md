@@ -19,7 +19,10 @@ fix GPS o el cuaternión es inválido, no se fabrica una pose u orientación.
 - `telemetry_profile:=compact` es el default operativo: agrega estado
   reemplazable a 2 Hz, pero mantiene eventos, acks y transiciones inmediatos.
   `full` conserva los deltas de diagnóstico. `/scan_preview` es un
-  `LaserScan` reducido y reemplazable; no transporta nube 3D.
+  `LaserScan` reducido y reemplazable. El bridge solo prepara la vista con
+  clientes de telemetría conectados. Nav Live recibe sus capturas por solicitud.
+  Los clientes comparten la codificación de cada vista LiDAR. El estado del
+  mando sigue siendo específico de cada conexión.
 - Migración: la intención, superficie compatible y separación obligatoria están
   definidas en
   [web-cockpit-bridge.md](../../docs/migration-evidence/intent/web-cockpit-bridge.md).
@@ -110,3 +113,32 @@ Con `enable_remote_link_resume` se publica `state.remote_link_status`
 (`idle`, `paused`, `resume_available` o `resuming`). La operación
 `resume_remote_link` solo admite al dueño de la sesión de mando y
 requiere el monitor, el servidor Nav2 y los ejecutores de ruta y patrulla.
+
+### Diagnóstico de localización de solo lectura
+
+El puente escucha /localization/gnss_guard/status (DiagnosticArray, reliable,
+profundidad 1). En state y nav_telemetry, gnss_guard contiene state,
+route_ready, pause_latched y reverse_pending cuando el guard está activo
+y el informe tiene como máximo 0,5 s de antigüedad. Sin informe aplicable
+el campo se omite o se envía null. El temporizador de telemetría borra el
+último valor tras 0,5 s sin datos, también si se detiene el reloj simulado.
+Los cambios se publican de inmediato. El ejecutor de rutas conserva la
+decisión de admitir o rechazar una misión.
+
+## Medición local de telemetría y LiDAR
+
+Con ROS Humble y el workspace compilado, ejecutar desde la raíz del
+repositorio dentro del contenedor de desarrollo.
+
+```bash
+source install/setup.bash
+python3 tools/benchmark_web_bridge.py
+```
+
+El ensayo usa un reloj simulado y no abre conexiones. Reproduce 3000 cambios
+de estado con transiciones de E-stop sintéticas y mide por separado la
+proyección de un barrido de 720 rayos. Informa la mediana de cinco corridas en
+microsegundos de CPU por entrada, el número de salidas y un hash de los
+mensajes JSON. Para comparar revisiones, usar el mismo script con ambos
+entornos y verificar primero que los hashes coinciden. El resultado excluye
+el transporte ROS, el envío por WebSocket y el resto del nodo.

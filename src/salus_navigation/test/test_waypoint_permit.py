@@ -16,6 +16,9 @@ from salus_navigation.route_model import RoutePhase
 def setup_transition():
     route = object.__new__(RouteExecutorNode)
     server = object.__new__(NavCommandServer)
+    server._early_restart_timer = Mock()
+    server._cancelled_epoch = None
+    server._brake_until = 0.0
     stamp = Time(sec=12)
     for node in (route, server):
         node._lock = RLock()
@@ -180,3 +183,137 @@ def test_localization_pause_prevents_consuming_restart_permission():
     assert not server._try_restart_locked(cmd, 10.)
     assert server._arbiter.predicted_collision_latched
     server._publish.assert_not_called()
+
+
+def test_release_stops_renewal_and_queued_callback_cannot_publish():
+    route, _, _ = setup_transition()
+    route._permit_timer = Mock(is_canceled=Mock(return_value=False))
+    route._permit_pub = Mock()
+    event = Obj(component="nav_command_server", code="COLLISION_HOLD_RELEASED",
+                stamp=Time(sec=12), details=[Obj(key="waypoint_hold_id", value="old")])
+    route._on_bypass_event(event)
+    route._permit_timer.cancel.assert_not_called()
+    event.details[0].value = "early-1"
+    route._on_bypass_event(event)
+    route._permit_timer.cancel.assert_called_once_with()
+    assert route._waypoint_bypass is None
+    route._publish_bypass_permit()
+    route._permit_pub.publish.assert_not_called()
+
+
+def test_real_permit_timer_starts_idle_and_can_rearm_after_revocation():
+    import rclpy
+    from rclpy.clock import ClockType
+
+    rclpy.init(args=["--ros-args", "-p", "experimental_waypoint_occupancy_evidence:=true",
+                      "-p", "early_occupied_bypass:=true"])
+    node = None
+    try:
+        node = RouteExecutorNode()
+        timer = node._permit_timer
+        assert timer.clock.clock_type == ClockType.STEADY_TIME
+        assert timer.timer_period_ns == 25_000_000
+        assert timer.is_canceled()
+        node._permit_pub = Mock()
+        for hold in ("early-1", "early-2"):
+            node._waypoint_bypass = {"early": True}
+            timer.reset()
+            assert not timer.is_canceled()
+            node._publish_bypass_permit()
+            node._permit_pub.publish.assert_not_called()
+            node._waypoint_bypass["hold_id"] = hold
+            node._revoke_bypass_permit()
+            assert timer.is_canceled()
+            revoked = node._permit_pub.publish.call_args.args[0]
+            assert revoked.hold_id == hold and revoked.reason == "revoked"
+            assert revoked.valid_until == revoked.stamp
+            node._permit_pub.reset_mock()
+    finally:
+        if node is not None:
+            node.destroy_node()
+        rclpy.shutdown()
+
+
+@pytest.mark.parametrize("fault", [
+    "cancel", "manual", "changed", "terminal", "replaced", "pause", "revoked",
+])
+def test_late_clearance_cannot_release_invalid_hold(fault):
+    route, server, cmd = setup_transition()
+    route._publish_bypass_permit()
+    server._last_safe, server._last_safe_stamp_s = cmd, 9.99
+    server._arbiter.path_health_reason = "path_healthy"
+    server._event = Mock()
+    server._restart_permission = None
+    future = Mock()
+    future.done.return_value = True
+    future.cancelled.return_value = False
+    future.exception.return_value = None
+    future.result.return_value = Obj(clear=True, valid_until=Time(sec=13))
+    server._restart_pending = (future, 9.96)
+    server._restart_plan_sequence = 5
+    preview = Obj(curvature=0., plan_sequence=5)
+    server._restart_request = (preview, server._collision_event, 3)
+    if fault == "cancel":
+        server._block_cancelled_goal_locked()
+        server._goal_cancel_requested = True
+    elif fault == "manual":
+        server._arbiter.manual_enabled = True
+    elif fault == "changed":
+        server._goal_epoch += 1
+    elif fault == "terminal":
+        server._goal_active_locked = lambda: False
+    elif fault == "replaced":
+        server._waypoint_hold_id = "ordinary"
+    elif fault == "pause":
+        server._localization_paused = True
+    else:
+        route._revoke_bypass_permit()
+    server._check_early_restart()
+    if fault not in ("pause", "revoked"):
+        server._early_restart_timer.cancel.assert_called_once_with()
+    server._publish.assert_not_called()
+    server._event.assert_not_called()
+    assert server._arbiter.predicted_collision_latched
+
+
+def test_steady_timer_only_arms_for_eligible_request_and_rearms_after_release():
+    import rclpy
+    from rclpy.clock import ClockType
+    from salus_interfaces.msg import ControllerPathEvent
+
+    rclpy.init(args=["--ros-args", "-p", "experimental_collision_hold:=true",
+                      "-p", "experimental_collision_restart:=true"])
+    node = None
+    try:
+        node = NavCommandServer()
+        timer = node._early_restart_timer
+        assert timer.clock.clock_type == ClockType.STEADY_TIME
+        assert timer.timer_period_ns == 10_000_000 and timer.is_canceled()
+        _, server, _ = setup_transition()
+        server._early_restart_timer = timer
+        server._restart_client = Mock()
+        server._restart_pending = None
+        server._restart_plan_sequence = 5
+        server._collision_event.plan_sequence = 4
+        preview = ControllerPathEvent(stamp=Time(sec=12), plan_sequence=5)
+        preview.path_header.stamp = Time(sec=12)
+        server._waypoint_hold_id = "ordinary"
+        server._request_restart_validation_locked(preview)
+        assert timer.is_canceled()
+        server._event = Mock()
+        for hold in ("early-1", "early-2"):
+            server._waypoint_hold_id = hold
+            server._restart_pending = None
+            server._restart_client.service_is_ready.return_value = False
+            server._request_restart_validation_locked(preview)
+            assert timer.is_canceled()
+            server._restart_client.service_is_ready.return_value = True
+            server._request_restart_validation_locked(preview)
+            assert not timer.is_canceled()
+            server._report_restart_locked()
+            server._check_early_restart()
+            assert timer.is_canceled()
+    finally:
+        if node is not None:
+            node.destroy_node()
+        rclpy.shutdown()

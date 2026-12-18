@@ -50,23 +50,6 @@ def test_successful_waypoint_requires_new_forward_window():
     p.validate("route", 42, dict(mode=0, reason=5, version=4, token=43))
 
 
-@pytest.mark.parametrize("bad", ["estop", "manual", "brake", "reverse", "cancel", "gap"])
-def test_veto_latches(bad):
-    p = segment()
-    if bad == "estop":
-        p.drive(.4, drive(stop=True))
-    elif bad == "manual":
-        p.navigation(.4, nav(manual=True))
-    elif bad == "cancel":
-        p.navigation(.4, nav(False, 2, 5))
-    elif bad == "gap":
-        p.drive(1., drive())
-    else:
-        p.command(.4, cmd(-1.) if bad == "reverse" else cmd(0., 3, 100))
-    with pytest.raises(RuntimeError):
-        p.check(.41)
-
-
 @pytest.mark.parametrize("reason,token,mission", [(2, 43, "route"), (4, 43, "route"),
                          (3, 43, "route"), (5, 44, "route"), (5, 43, "other")])
 def test_no_restart_without_exact_authorization(reason, token, mission):
@@ -109,3 +92,72 @@ def test_loop_must_be_active_and_unblocked(field, value):
     from salus_control.continuous_patrol import loop_identity
     with pytest.raises(RuntimeError):
         loop_identity(loop_state(**{field: value}), "test")
+
+
+def test_first_gap_survives_fresh_callbacks_and_later_faults():
+    p = segment()
+    p.timing["mission_ms"] = 214
+    p.drive(.741, drive())
+    p.timing["mission_ms"] = 2
+    p.drive(.8, drive(stop=True))
+    with pytest.raises(RuntimeError, match="safety veto"):
+        p.check(.81)
+    assert p.veto["cause"] == "drive.gap"
+    assert p.veto["age_ms"]["drive"] == pytest.approx(421)
+    assert p.veto["limit_ms"] == 400
+    assert p.veto["timing"]["mission_ms"] == 214
+    assert p.veto["stopping"]
+
+
+@pytest.mark.parametrize("name,limit", [("drive", .4), ("link", .4), ("nav", .5)])
+def test_stale_and_missing_are_distinct_from_callback_gap(name, limit):
+    p = segment()
+    p.last.update(drive=1., link=1., nav=1.)
+    p.last[name] = 1. - limit
+    p.check(1.)
+    with pytest.raises(RuntimeError):
+        p.check(1.001)
+    assert p.veto["cause"] == name + ".stale"
+    assert p.veto["age_ms"][name] == pytest.approx(limit * 1000 + 1)
+    q = segment()
+    del q.last[name]
+    with pytest.raises(RuntimeError):
+        q.check(.35)
+    assert q.veto["cause"] == name + ".missing"
+
+
+def test_failed_validation_keeps_original_cause():
+    p = segment()
+    p.command(.4, cmd(1., brake=42))
+    with pytest.raises(RuntimeError):
+        p.validate("other", 42, {})
+    assert p.veto["cause"] == "command.brake"
+    assert p.veto["value"] == 42
+
+
+@pytest.mark.parametrize('bad,expected', [
+    ('estop', 'drive.estop'), ('manual', 'nav.manual'), ('brake', 'command.brake'),
+    ('reverse', 'command.reverse'), ('cancel', 'nav.termination'), ('gap', 'drive.gap'),
+    ('event', 'nav.event_changed'), ('steering', 'drive.steer_invalid'),
+])
+def test_classification(bad, expected):
+    p = segment()
+    if bad == 'event':
+        p.navigation(.4, nav(event=3))
+    elif bad == 'steering':
+        msg = drive()
+        msg.steer_valid = False
+        p.drive(.4, msg)
+    elif bad == 'estop':
+        p.drive(.4, drive(stop=True))
+    elif bad == 'manual':
+        p.navigation(.4, nav(manual=True))
+    elif bad == 'cancel':
+        p.navigation(.4, nav(False, 2, 5))
+    elif bad == 'gap':
+        p.drive(1., drive())
+    else:
+        p.command(.4, cmd(-1.) if bad == 'reverse' else cmd(0., 3, 100))
+    with pytest.raises(RuntimeError, match='safety veto'):
+        p.check(1.01)
+    assert p.veto['cause'] == expected

@@ -332,3 +332,28 @@ def test_turn_motion_threshold_does_not_replace_heading_speed_threshold():
     finally:
         node.destroy_node()
         rclpy.shutdown()
+
+
+def test_reverse_course_preserves_body_heading_and_discards_mixed_window():
+    from salus_localization.gps_course_heading import CourseHeadingEstimator
+
+    estimator = CourseHeadingEstimator()
+
+    def sample(t, east, speed, reverse):
+        estimator.update_motion(stamp_s=t, now_s=t, speed_mps=speed, steer_deg=0.,
+                                yaw_rate_rps=0., valid=True, reverse_requested=reverse)
+        estimator.add_fix(0., east / 111320., t)
+        return estimator.estimate(now_s=t, speed_mps=speed, steer_deg=0.,
+                                  steer_valid=True, yaw_rate_rps=0.)
+
+    for i in range(6):
+        result = sample(1+i*.5, i*.5, 1., False)
+    assert result.valid and result.yaw_rad == pytest.approx(0.)
+    assert not sample(4., 2.5, 1., True).valid
+    for i in range(6):
+        result = sample(4.5+i*.5, 2.5-i*.5, -1., True)
+        if i < 4:
+            assert not result.valid
+    assert result.valid and result.yaw_rad == pytest.approx(0.)
+    assert not sample(7.5, 0., -1., False).valid
+    assert not sample(8., .5, 1., False).valid

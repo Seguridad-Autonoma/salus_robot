@@ -15,6 +15,7 @@ from std_srvs.srv import Trigger
 from .gnss_initialization_policy import GnssInitializationPolicy, State
 from .gnss_recapture_guard import stamp_s, yaw
 from .gnss_recapture_policy import good_fix
+from .reverse_heading import ReverseHeading
 
 
 class GnssInitializationGuard(Node):
@@ -32,6 +33,9 @@ class GnssInitializationGuard(Node):
         self.estimate = self.fix = self.rtk = self.drive = None
         self.rtk_received_at = None
         self.last_clock = None
+        self.reverse_coasting = False
+        self.imu_stamp = None
+        self.reverse = None
         self.last_estimate_stamp = None
         self.last_correction = None
         self.pause_latched = False
@@ -45,6 +49,8 @@ class GnssInitializationGuard(Node):
         durable = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                              durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pause_pub = self.create_publisher(Bool, '/localization/gnss_guard/pause_due', durable)
+        self.create_subscription(Imu, '/salus/imu/data', self.on_imu, qos_profile_sensor_data)
+        self.create_subscription(Odometry, '/odometry/local_global', self.on_local, 10)
         self.create_subscription(Odometry, '/odometry/global', self.on_estimate, 10)
         self.create_subscription(NavSatFix, '/salus/gps/fix', self.on_fix, qos_profile_sensor_data)
         rtk_type = GnssRtkStatus if self.rtk_wire == 'gnss_rtk_status' else String
@@ -60,6 +66,9 @@ class GnssInitializationGuard(Node):
         if self.last_clock is not None and now < self.last_clock - 0.05:
             established = self.policy.position_established and self.policy.heading_established
             self.policy.reset()
+            self.reverse_coasting = False
+            self.imu_stamp = None
+            self.reverse = None
             self.estimate = self.fix = self.rtk = self.drive = None
             self.rtk_received_at = None
             self.last_estimate_stamp = None
@@ -101,10 +110,68 @@ class GnssInitializationGuard(Node):
         self.rtk_received_at = self.now()
 
     def on_drive(self, msg):
+        now = self.now()
         self.drive = msg
-        self.policy.check_standstill(self.stationary(self.now()))
+        stamp = msg.stamp.sec + msg.stamp.nanosec / 1e9
+        if msg.fresh and msg.reverse_requested and self.fresh(stamp, now, .5):
+            self.policy.observe_reverse(stamp)
+            self.reverse_coasting = True
+            if self.reverse is None:
+                self.reverse = ReverseHeading()
+        elif msg.fresh and not msg.reverse_requested and self.fresh(stamp, now, .5):
+            self.reverse = None
+            if self.stationary(now):
+                self.reverse_coasting = False
+        self.policy.check_standstill(self.stationary(now))
 
-    def quality(self, stamp, now):
+    def on_imu(self, msg):
+        now, stamp = self.now(), stamp_s(msg)
+        if not self.fresh(stamp, now, .5) or (self.imu_stamp is not None and stamp <= self.imu_stamp):
+            return
+        if self.imu_stamp is None or stamp - self.imu_stamp > 1.:
+            self.policy.lose_heading_confirmation()
+        if not (math.isfinite(msg.angular_velocity.z) and msg.angular_velocity_covariance[0] >= 0):
+            self.policy.lose_heading_confirmation()
+            self.imu_stamp = None
+            return
+        self.imu_stamp = stamp
+
+    def on_local(self, msg):
+        """Propagate heading without treating wheel/IMU turns as GNSS evidence."""
+        if self.reverse is None:
+            return
+        now = self.now()
+        stamp = stamp_s(msg)
+        drive = self.drive
+        if (drive is None or not drive.fresh or not drive.reverse_requested
+                or not drive.speed_valid or self.pause_latched
+                or self.policy.state not in (State.TRACKING, State.RECOVERING)
+                or not self.fresh(drive.stamp.sec + drive.stamp.nanosec / 1e9, now, .5)
+                or not self.fresh(stamp, now, .25)
+                or msg.header.frame_id != 'odom' or msg.child_frame_id != 'base_footprint'
+                or not math.isfinite(msg.twist.twist.linear.x) or msg.twist.twist.linear.x > .03):
+            return
+        q = msg.pose.pose.orientation
+        if not math.isclose(q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w, 1., abs_tol=1e-3):
+            return
+        pose = self.prediction(stamp, now)
+        if pose is None:
+            return
+        angle = self.reverse.update(stamp, yaw(q), yaw(pose.orientation))
+        if angle is None:
+            return
+        out = Imu()
+        out.header.stamp = msg.header.stamp
+        out.header.frame_id = 'base_footprint'
+        out.orientation.z = math.sin(angle/2)
+        out.orientation.w = math.cos(angle/2)
+        out.orientation_covariance[8] = .01
+        self.heading_pub.publish(out)
+
+    def quality(self, stamp, now, *, watchdog=False):
+        # At 2 Hz a delayed callback can exceed 600 ms between fixes.
+        # Only the periodic liveness check shares the 1 s position timeout.
+        fix_limit = 1.0 if watchdog else .6
         fix, rtk = self.fix, self.rtk
         rtk_stamp = (stamp_s(rtk) if rtk is not None and self.rtk_wire == 'gnss_rtk_status'
                      else self.rtk_received_at)
@@ -113,8 +180,8 @@ class GnssInitializationGuard(Node):
                       else rtk.data.strip().lower().replace('-', '_') in ('rtk_fixed', 'rtk_fix')))
         return bool(fix is not None and rtk is not None
                     and self.fresh(stamp, now, .6)
-                    and self.fresh(stamp_s(fix), now, .6)
-                    and -0.05 <= stamp-stamp_s(fix) <= .6
+                    and self.fresh(stamp_s(fix), now, fix_limit)
+                    and -0.05 <= stamp-stamp_s(fix) <= fix_limit
                     and rtk_stamp is not None and self.fresh(rtk_stamp, now, 2.5)
                     and rtk_fixed
                     and fix.status.status >= NavSatStatus.STATUS_FIX
@@ -158,6 +225,10 @@ class GnssInitializationGuard(Node):
 
     def on_heading(self, message):
         now = self.now()
+        if self.reverse is not None:
+            self.policy.reject_input('headings', 'reverse_local_heading')
+            self.publish_state(now)
+            return
         stamp = stamp_s(message)
         if not self.fresh(stamp, now, .6):
             self.policy.reject_input('headings', 'stale_or_future_measurement')
@@ -198,7 +269,8 @@ class GnssInitializationGuard(Node):
         estimate_fresh = (self.last_estimate_stamp is not None
                           and self.fresh(self.last_estimate_stamp, now, 1.0))
         self.policy.observe_health(now, stationary=self.stationary(now),
-                                   quality=self.quality(now, now), estimate_fresh=estimate_fresh)
+                                   quality=self.quality(now, now, watchdog=not self.policy.relocalizing),
+                                   estimate_fresh=estimate_fresh)
         if not estimate_fresh:
             self.estimate = None
         self.publish_state(now)
@@ -223,6 +295,15 @@ class GnssInitializationGuard(Node):
             self.pause_pub.publish(Bool(data=self.pause_latched))
         values = {
             'mode': self.mode, 'state': p.state.value,
+            'route_ready': (p.route_ready(now) and self.quality(now, now)
+                            and self.estimate is not None and not self.pause_latched
+                            and self.fresh(stamp_s(self.estimate), now, .5)
+                            and self.imu_stamp is not None and self.fresh(self.imu_stamp, now, .5)
+                            and not self.reverse_coasting),
+            'reverse_requested': self.reverse is not None,
+            'waiting_for_reverse_stop': self.reverse_coasting and self.reverse is None,
+            'heading_age_s': (now - p.last_accepted_heading
+                              if p.last_accepted_heading is not None else None),
             'position_established': p.position_established, 'heading_established': p.heading_established,
             'position_error_m': p.last_position_error,
             'heading_error_deg': math.degrees(p.last_heading_error) if p.last_heading_error is not None else None,

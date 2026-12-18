@@ -11,7 +11,7 @@ from nav_msgs.msg import Path as NavPath
 from rclpy.qos import qos_profile_sensor_data
 from salus_control.steering_curvature import PlanFilter, TrialPlan, WINDOWS_MS
 from salus_control import steering_observer
-from salus_control.continuous_patrol import ContinuousPatrol, loop_identity
+from salus_control.continuous_patrol import loop_identity
 from salus_control.steering_recovery import PatrolRecovery, SensorPause
 from salus_interfaces.msg import CmdVelFinal, DriveTelemetry, NavTelemetry
 from salus_interfaces.srv import SteeringMaintenance
@@ -19,9 +19,12 @@ from std_msgs.msg import String
 
 
 class Observer:
-    def __init__(self, node):
+    def __init__(self, node, executor=None):
+        self.executor = executor
         self.node = node
-        self.client = node.create_client(SteeringMaintenance, "/controller/steering_maintenance")
+        if executor is None:
+            self.client = node.create_client(
+                SteeringMaintenance, "/controller/steering_maintenance")
         self.continuous = None
         self.loop_id = None
         self.recovery = None
@@ -41,6 +44,15 @@ class Observer:
             node.create_subscription(String, "/controller/telemetry", self.on_controller, 10),
         ]
 
+    def wait_for_mission_service(self):
+        # Discovery must not starve telemetry on the private executor.
+        deadline = time.monotonic() + 1
+        while not self.patrol_client.service_is_ready():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError("patrol state unavailable")
+            self.wait(min(.05, remaining))
+
     def patrol_identity(self):
         from salus_interfaces.srv import GetPatrolMissionState, GetRouteMissionState
         service = GetRouteMissionState if self.loop_id else GetPatrolMissionState
@@ -48,10 +60,9 @@ class Observer:
         if not hasattr(self, "patrol_client"):
             self.patrol_client = self.node.create_client(
                 service, f"/route_executor/get_{kind}_mission_state")
-        if not self.patrol_client.wait_for_service(timeout_sec=1):
-            raise RuntimeError("patrol state unavailable")
+        self.wait_for_mission_service()
         future = self.patrol_client.call_async(service.Request())
-        rclpy.spin_until_future_complete(self.node, future, timeout_sec=1)
+        self.executor.spin_until_future_complete(future, timeout_sec=1)
         if not future.done():
             self.patrol_client.remove_pending_request(future)
             raise RuntimeError("patrol query timed out")
@@ -95,7 +106,10 @@ class Observer:
 
     def on_drive(self, message):
         if self.continuous:
-            self.continuous.drive(time.monotonic(), message)
+            now = time.monotonic()
+            stamp = message.stamp.sec + message.stamp.nanosec * 1e-9
+            self.continuous.timing["drive_dispatch_ms"] = (time.time() - stamp) * 1000
+            self.continuous.drive(now, message)
         if self.sensor_pause:
             self.sensor_pause.drive(time.monotonic(), message)
         if self.recovery:
@@ -124,14 +138,27 @@ class Observer:
     def on_controller(self, message):
         data = json.loads(message.data)
         if self.continuous:
-            self.continuous.link(time.monotonic(), data.get("telemetry"))
+            now = time.monotonic()
+            published = data.get("timestamp")
+            if isinstance(published, (int, float)):
+                self.continuous.timing["link_dispatch_ms"] = (time.time() - published) * 1000
+            self.continuous.link(now, data.get("telemetry"))
         stamp = data.get("timestamp", time.time())
         self.commands.append((stamp, data.get("requested_auto_command")))
 
     def wait(self, seconds):
         until = time.monotonic() + seconds
         while time.monotonic() < until:
-            rclpy.spin_once(self.node, timeout_sec=min(0.05, max(0.0, until - time.monotonic())))
+            timeout = min(0.05, max(0.0, until - time.monotonic()))
+            if self.executor is None:
+                rclpy.spin_once(self.node, timeout_sec=timeout)
+            else:
+                started = time.monotonic()
+                self.executor.spin_once(timeout_sec=timeout)
+                elapsed = time.monotonic() - started
+                if self.continuous and elapsed > .075:
+                    self.continuous.timing.update(
+                        slow_spin_start_s=started, slow_spin_ms=elapsed * 1000)
 
     def request(self, operation, payload=b""):
         req = SteeringMaintenance.Request()
@@ -342,6 +369,14 @@ def main():
     if getattr(args, "ruta_bucle", None) is not None and (
             not args.continuo or not args.ruta_bucle.strip()):
         parser.error("--ruta-bucle requires --continuo and a nonempty mission ID")
+    from .local_patrol import supervise
+    try:
+        if getattr(args, "continuo", False):
+            return supervise(args.plan_ms, args.ruta_bucle)
+        if args.operation in ("pid-original", "detener-observador"):
+            supervise()
+    except (RuntimeError, OSError, ValueError) as exc:
+        parser.exit(1, f"{exc}\n")
     rclpy.init(args=[])
     node = rclpy.create_node("steering_maintenance_cli")
     try:
@@ -373,10 +408,6 @@ def main():
                 observer.subscribe_plan(args.plan_ms, args.reactivar)
             if initial["temporary"]:
                 raise RuntimeError("temporary gain trial active")
-            if getattr(args, "continuo", False):
-                observer.loop_id = args.ruta_bucle
-                observer.continuous = ContinuousPatrol(observer.patrol_identity())
-                args.recuperar_sensor = args.recuperar_vencimiento = True
             if getattr(args, "recuperar_sensor", False):
                 observer.sensor_pause = SensorPause()
             if getattr(args, "recuperar_vencimiento", False):

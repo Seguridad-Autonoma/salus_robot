@@ -272,6 +272,8 @@ class NavCommandServer(Node):
         self._navigation_failure_component = ""
         self._planner_failure = PlannerFailureEvidence()
         self._brake_cancel: threading.Event | None = None
+        self._brake_until = 0.0
+        self._cancelled_epoch: int | None = None
         self._goal_epoch = 0
         self._goal_pending = False
         self._goal_handle = None
@@ -381,8 +383,9 @@ class NavCommandServer(Node):
         )
         self.create_timer(1.0 / max(1.0, float(p("manual_watchdog_hz"))), self._manual_watchdog)
         if self._experimental_collision_hold:
-            self.create_timer(.01, self._check_early_restart,
-                              clock=Clock(clock_type=ClockType.STEADY_TIME))
+            self._early_restart_timer = self.create_timer(
+                .01, self._check_early_restart, clock=Clock(clock_type=ClockType.STEADY_TIME))
+            self._early_restart_timer.cancel()
             self.create_timer(
                 1.0 / max(1.0, float(p("brake_hold_publish_hz"))),
                 self._publish_collision_hold, clock=Clock(clock_type=ClockType.STEADY_TIME),
@@ -484,12 +487,20 @@ class NavCommandServer(Node):
                 self._publish(self._arbiter.collision_hold_output() or self._arbiter.stop(
                     CmdVelFinal.SOURCE_SAFETY, 100 if message.reason.startswith("maneuver:") else 0))
 
+    def _early_restart_active_locked(self):
+        return (self._waypoint_hold_id.startswith("early-")
+                and self._hold_goal_epoch == self._goal_epoch
+                and not self._goal_cancel_requested and self._goal_active_locked()
+                and not self._arbiter.manual_enabled)
+
     def _check_early_restart(self):
         # A validated preview belongs to one curvature. The next controller
         # sample may already describe a different arc. Consume only the latest
         # matching safe sample from this request, for at most one control cycle.
         with self._lock:
-            if not self._waypoint_hold_id.startswith("early-"):
+            # A queued tick can outlive a cancellation or a release via _on_safe.
+            if not self._early_restart_active_locked():
+                self._early_restart_timer.cancel()
                 return
             self._collect_restart_validation_locked()
             now = self._now_s()
@@ -661,6 +672,10 @@ class NavCommandServer(Node):
         # Consume the completed future from the existing steady timer. That
         # keeps callback and command publication ordering under the same lock.
         self._restart_request = (message, collision, self._goal_epoch)
+        # Hold the 10 ms cadence across consecutive previews. Repeated resets
+        # would postpone a tick while a matching command is still fresh.
+        if self._early_restart_active_locked() and self._early_restart_timer.is_canceled():
+            self._early_restart_timer.reset()
 
     def _collect_restart_validation_locked(self):
         if self._restart_pending is None:
@@ -680,7 +695,12 @@ class NavCommandServer(Node):
             preview.curvature, started, goal_epoch, self._stamp_ns(future.result().valid_until),
         )
 
+    def _auto_blocked_locked(self, now_s):
+        return self._cancelled_epoch is not None or now_s < self._brake_until
+
     def _try_restart_locked(self, message, now_s):
+        if self._auto_blocked_locked(now_s):
+            return False
         if getattr(self, "_localization_paused", False):
             return self._restart_wait("localization_pause")
         permission = self._restart_permission
@@ -728,6 +748,10 @@ class NavCommandServer(Node):
     def _on_safe(self, message: Twist) -> None:
         with self._lock:
             now_s = self._now_s()
+            # A Twist carries no goal identity. Never cache or replay samples
+            # received during cancellation, including the gap after its result.
+            if self._auto_blocked_locked(now_s):
+                return
             self._last_safe, self._last_safe_stamp_s = message, now_s
             polo = getattr(self, "_polo_motion", False)
             pending = polo and self._arbiter.path_health_reason in OBSTACLE_REPLAN_REASONS
@@ -785,31 +809,54 @@ class NavCommandServer(Node):
             self._event(DiagnosticStatus.WARN, "MANUAL_WATCHDOG_STOP", "manual command watchdog stopped the robot")
 
     def _start_brake_hold(self, duration_s: float, brake_pct: int) -> None:
-        cancel = threading.Event()
         with self._lock:
-            if self._brake_cancel is not None:
-                self._brake_cancel.set()
-            self._brake_cancel = cancel
+            self._start_brake_hold_locked(duration_s, brake_pct)
+
+    def _start_brake_hold_locked(self, duration_s: float, brake_pct: int) -> None:
+        cancel = threading.Event()
+        if self._brake_cancel is not None:
+            self._brake_cancel.set()
+        self._brake_cancel = cancel
+        deadline = self._now_s() + max(0.0, duration_s)
+        self._brake_until = deadline if brake_pct else 0.0
+
+        if duration_s <= 0.0:
+            return
+        self._last_safe = self._last_safe_stamp_s = None
+
+        def brake() -> None:
+            self._publish(self._arbiter.collision_hold_output()
+                          or CommandArbiter.stop(CmdVelFinal.SOURCE_SAFETY, brake_pct))
+
         def publish_hold() -> None:
-            deadline = time.monotonic() + max(0.0, duration_s)
-            while not cancel.is_set() and time.monotonic() < deadline:
+            while not cancel.wait(1.0 / self._brake_hold_hz):
                 with self._lock:
-                    if cancel.is_set():
+                    if cancel.is_set() or self._now_s() >= deadline:
                         break
-                    self._publish(self._arbiter.collision_hold_output()
-                                  or CommandArbiter.stop(CmdVelFinal.SOURCE_SAFETY, brake_pct))
-                cancel.wait(1.0 / self._brake_hold_hz)
+                    brake()
+
+        # Order the first brake against _on_safe before returning to the caller.
+        brake()
         threading.Thread(target=publish_hold, daemon=True, name="nav_brake_hold").start()
 
     def _goal_active_locked(self) -> bool:
         return self._goal_pending or self._goal_handle is not None
 
+    def _block_cancelled_goal_locked(self):
+        self._cancelled_epoch = self._goal_epoch
+        self._last_safe = self._last_safe_stamp_s = None
+        self._restart_permission = None
+        self._waypoint_permit = None
+
     def _cancel_goal(
         self, reason: str, *, apply_brake: bool, wait_terminal: bool = False,
+        block_idle: bool = False,
     ) -> tuple[bool, bool]:
         """Request cancellation without declaring the goal terminal early."""
         with self._lock:
             was_active = self._goal_active_locked()
+            if was_active or block_idle:
+                self._block_cancelled_goal_locked()
             if not was_active:
                 return False, True
             first_request = not self._goal_cancel_requested
@@ -818,11 +865,10 @@ class NavCommandServer(Node):
             self._goal_result_text = f"cancelling: {reason}"
             handle = self._goal_handle
             terminal_event = self._goal_terminal_event
+            if apply_brake:
+                self._start_brake_hold_locked(0.4, 100)
         if handle is not None and first_request:
             handle.cancel_goal_async()
-        if apply_brake:
-            self._publish(CommandArbiter.stop(CmdVelFinal.SOURCE_SAFETY, 100))
-            self._start_brake_hold(0.4, 100)
         completed = (
             terminal_event.wait(self._cancel_result_timeout_s)
             if wait_terminal else terminal_event.is_set()
@@ -851,6 +897,7 @@ class NavCommandServer(Node):
             if self._brake_cancel is not None:
                 self._brake_cancel.set()
                 self._brake_cancel = None
+                self._brake_until = 0.0
             if self._experimental_collision_hold:
                 self._restart_permission = None
                 self._restart_pending = None
@@ -1186,6 +1233,9 @@ class NavCommandServer(Node):
                     cancel_after_accept = (
                         self._goal_cancel_requested or self._arbiter.manual_enabled
                     )
+                    if (not cancel_after_accept and self._cancelled_epoch is not None
+                            and epoch > self._cancelled_epoch):
+                        self._cancelled_epoch = None
         if not accepted:
             return
         if stale:
@@ -1211,6 +1261,8 @@ class NavCommandServer(Node):
         with self._lock:
             if epoch != self._goal_epoch:
                 return
+            if status == GoalStatus.STATUS_CANCELED:
+                self._block_cancelled_goal_locked()
             self._goal_handle = None
             self._goal_pending = False
             self._goal_cancel_requested = False
@@ -1267,7 +1319,7 @@ class NavCommandServer(Node):
 
     def _on_cancel_goal(self, _request: CancelNavGoal.Request, response: CancelNavGoal.Response) -> CancelNavGoal.Response:
         was_active, completed = self._cancel_goal(
-            "cancelled by service", apply_brake=True, wait_terminal=True
+            "cancelled by service", apply_brake=True, wait_terminal=True, block_idle=True
         )
         if was_active and not completed:
             response.ok = False

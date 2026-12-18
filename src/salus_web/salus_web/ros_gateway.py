@@ -22,6 +22,7 @@ from typing import Any, Callable, Iterable, Mapping
 
 import yaml
 
+from diagnostic_msgs.msg import DiagnosticArray
 from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.qos import (
@@ -275,6 +276,29 @@ def rtk_source_state_payload(
     }
 
 
+def gnss_guard_payload(message: DiagnosticArray, now: float) -> dict[str, Any] | None:
+    """Project only live, active diagnostics. The route executor owns admission."""
+    stamp = message.header.stamp.sec + message.header.stamp.nanosec * 1e-9
+    if stamp <= 0 or not -.05 <= now - stamp <= .5:
+        return None
+    for report in message.status:
+        if report.name != "salus/gnss_guard":
+            continue
+        fields = {item.key: item.value for item in report.values}
+        if (fields.get("mode") != "active" or not fields.get("state")
+                or fields.get("route_ready") not in ("True", "False")
+                or fields.get("pause_latched") not in ("True", "False")):
+            return None
+        return {
+            "state": fields["state"],
+            "route_ready": fields["route_ready"] == "True",
+            "pause_latched": fields["pause_latched"] == "True",
+            "reverse_pending": (fields.get("reverse_requested") == "True"
+                                or fields.get("waiting_for_reverse_stop") == "True"),
+        }
+    return None
+
+
 class CockpitRosGateway(Node):
     def __init__(self) -> None:
         super().__init__("salus_web_gateway")
@@ -345,6 +369,7 @@ class CockpitRosGateway(Node):
         )
         self._rtk_status_sequence = 0
         self._lock = Lock()
+        self._guard_deadline = 0.0
         self._cache: dict[str, Any] = {
             "connected": True,
             "mode": "connected",
@@ -385,6 +410,7 @@ class CockpitRosGateway(Node):
         self._drive_telemetry_received_at = float("-inf")
         self._remote_stop_cancel_task: asyncio.Task[None] | None = None
         self._remote_stop_cancellation: dict[str, Any] | None = None
+        self._has_listeners: Callable[[], bool] = lambda: True
         self._broadcast: Callable[[dict[str, Any]], None] | None = None
 
         history_path = str(self.get_parameter("history_path").value)
@@ -465,6 +491,9 @@ class CockpitRosGateway(Node):
                 self._on_scan_preview,
                 qos_profile_sensor_data,
             )
+        self.create_subscription(
+            DiagnosticArray, "/localization/gnss_guard/status", self._on_gnss_guard, 1
+        )
         # Use steady time: telemetry must continue to flush when Gazebo's
         # `/clock` is paused or temporarily unavailable.
         self.create_timer(
@@ -613,8 +642,10 @@ class CockpitRosGateway(Node):
             }, initial=owner, details={"reason_code": reason})
 
     def set_broadcast_callback(
-        self, callback: Callable[[dict[str, Any]], None]
+        self, callback: Callable[[dict[str, Any]], None], *,
+        has_listeners: Callable[[], bool] = lambda: True,
     ) -> None:
+        self._has_listeners = has_listeners
         self._broadcast = callback
 
     async def initial_state(self) -> dict[str, Any]:
@@ -1157,6 +1188,17 @@ class CockpitRosGateway(Node):
                 ros_stamp_ns=message.stamp.sec * 10**9 + message.stamp.nanosec,
             )
 
+    def _on_gnss_guard(self, message: DiagnosticArray) -> None:
+        now = self.get_clock().now().nanoseconds * 1e-9
+        projected = gnss_guard_payload(message, now)
+        with self._lock:
+            if projected is not None:
+                self._guard_deadline = time.monotonic() + .5
+            if self._cache.get("gnss_guard") == projected:
+                return
+            self._cache["gnss_guard"] = projected
+        self._on_cached_telemetry_change()
+
     def _on_nav_telemetry(self, message: NavTelemetry) -> None:
         if self._history:
             causes = set()
@@ -1362,6 +1404,8 @@ class CockpitRosGateway(Node):
             self._on_cached_telemetry_change()
 
     def _on_scan_preview(self, message: LaserScan) -> None:
+        if not self._has_listeners():
+            return
         payload = scan_preview_payload(message)
         if payload is not None:
             self._emit(payload)
@@ -1369,21 +1413,32 @@ class CockpitRosGateway(Node):
     def _on_cached_telemetry_change(self) -> None:
         """Emit full telemetry immediately or compact transitions immediately."""
         if self._telemetry_profile == "full":
-            self._emit(self._cached_payload("nav_telemetry"))
+            if self._has_listeners():
+                self._emit(self._cached_payload("nav_telemetry"))
             return
         with self._lock:
+            # Only the immutable signature is retained between observations.
+            # Freeze outgoing state under the same lock, then emit outside it.
+            if not self._compact_policy.observe(self._cache) or not self._has_listeners():
+                return
             snapshot = self._compact_policy.snapshot(self._cache)
-            immediate = self._compact_policy.observe(snapshot)
-        if immediate:
-            self._emit({"op": "nav_telemetry", **snapshot})
+        self._emit({"op": "nav_telemetry", **snapshot})
 
     def _on_compact_telemetry_timer(self) -> None:
+        with self._lock:
+            expired = self._cache.get("gnss_guard") is not None and time.monotonic() > self._guard_deadline
+            if expired:
+                self._cache["gnss_guard"] = None
+        if expired:
+            self._on_cached_telemetry_change()
         if self._telemetry_profile != "compact":
             return
         with self._lock:
             if not self._compact_policy.due():
                 return
             self._compact_policy.mark_emitted()
+            if not self._has_listeners():
+                return
             snapshot = self._compact_policy.snapshot(self._cache)
         self._emit({"op": "nav_telemetry", **snapshot})
 
@@ -1639,9 +1694,11 @@ def scan_preview_payload(message: LaserScan) -> dict[str, Any] | None:
         or message.range_max <= message.range_min
     ):
         return None
-    ranges = [float(value) for value in message.ranges]
+    # LaserScan.ranges is a float32 array. Read the ROS bounds once per scan.
+    ranges = list(message.ranges)
+    lower, upper = message.range_min, message.range_max
     valid_count = sum(
-        math.isfinite(value) and message.range_min <= value <= message.range_max
+        lower <= value <= upper
         for value in ranges
     )
     stamp = message.header.stamp

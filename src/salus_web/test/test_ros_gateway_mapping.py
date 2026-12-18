@@ -424,3 +424,46 @@ def test_reconnect_only_releases_idle_missions(route_paused, patrol_phase):
             ]
 
     asyncio.run(scenario())
+
+
+def test_guard_projection_excludes_stale_shadow_and_incomplete_reports():
+    from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
+    from salus_web.ros_gateway import gnss_guard_payload
+
+    report = DiagnosticArray()
+    report.header.stamp.sec = 10
+    values = {"mode": "active", "state": "WAIT_HEADING", "route_ready": "False",
+              "pause_latched": "False", "unrelated": "hidden"}
+    entry = DiagnosticStatus(name="salus/gnss_guard")
+    report.status = [DiagnosticStatus(name="other"), entry]
+    for mode in ("shadow", "active"):
+        values["mode"] = mode
+        entry.values = [KeyValue(key=k, value=v) for k, v in values.items()]
+        if mode == "shadow":
+            assert gnss_guard_payload(report, 10.1) is None
+    assert gnss_guard_payload(report, 10.1) == {
+        "state": "WAIT_HEADING", "route_ready": False, "pause_latched": False,
+        "reverse_pending": False,
+    }
+    assert gnss_guard_payload(report, 10.51) is None
+    assert gnss_guard_payload(report, 9.) is None
+    entry.values = entry.values[:2]
+    assert gnss_guard_payload(report, 10.) is None
+
+
+@pytest.mark.parametrize("profile", ["compact", "full"])
+def test_silent_guard_explicitly_clears_cached_readiness(profile):
+    from threading import Lock
+    from types import SimpleNamespace
+    from salus_web.ros_gateway import CockpitRosGateway
+
+    updates = []
+    gateway = SimpleNamespace(
+        _cache={"gnss_guard": {"route_ready": True}}, _lock=Lock(),
+        _telemetry_profile=profile, _guard_deadline=-1.,
+        _compact_policy=SimpleNamespace(due=lambda: False),
+        _on_cached_telemetry_change=lambda: updates.append(gateway._cache.copy()),
+    )
+    CockpitRosGateway._on_compact_telemetry_timer(gateway)
+    CockpitRosGateway._on_compact_telemetry_timer(gateway)
+    assert updates == [{"gnss_guard": None}]

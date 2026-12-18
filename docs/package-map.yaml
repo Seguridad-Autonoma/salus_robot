@@ -53,6 +53,7 @@ packages:
     may_depend_on: [interfaces, salus_interfaces]
     status: external_bms_source_and_48v_battery_policy_and_explicit_uart_mvp_profile_ported_hardware_cutover_pending
   salus_navigation:
+    cancellation: block_auto_until_new_goal_acceptance_and_brake_expiry
     route_guides: check_remaining_generated_prefix_and_preserve_checkpoint_credit
     owner: autonomy
     maneuver_admission: pure_geometry_bounded_wait_and_latched_operator_block_pc_only

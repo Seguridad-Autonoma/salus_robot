@@ -27,6 +27,7 @@ def main():
             rclpy.spin_once(node, timeout_sec=.2)
             status = node.latest or {}
             if (status.get('mode') == 'active' and status.get('state') == 'TRACKING'
+                    and status.get('route_ready') == 'True'
                     and int(status.get('accepted_positions', 0)) >= 3
                     and int(status.get('accepted_headings', 0)) >= 3):
                 print('Guard active and tracking:', status)

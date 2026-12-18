@@ -17,6 +17,7 @@ def generate_launch_description() -> LaunchDescription:
     route_progress_pose_max_age_s = LaunchConfiguration(
         "route_progress_pose_max_age_s")
     return LaunchDescription([
+        DeclareLaunchArgument("require_gnss_route_ready", default_value="false"),
         DeclareLaunchArgument("use_sim_time", default_value="false"),
         DeclareLaunchArgument(
             "route_execution_mode",
@@ -43,6 +44,8 @@ def generate_launch_description() -> LaunchDescription:
                 "use_sim_time": ParameterValue(use_sim_time, value_type=bool),
                 "route_execution_mode": route_execution_mode,
                 "require_fresh_route_start_pose": True,
+                "require_gnss_route_ready": ParameterValue(
+                    LaunchConfiguration("require_gnss_route_ready"), value_type=bool),
                 "require_route_preference_ack": ParameterValue(
                     LaunchConfiguration("require_route_preference_ack"), value_type=bool),
                 "preview_patrol_entry": ParameterValue(

@@ -452,6 +452,14 @@ class ControllerServerNode(Node):
                 "(/sim_battery/set_preset, /sim_battery/set_state)"
             )
 
+        self._patrol = None
+        if self._allow_friction and hasattr(self, "_steering_maintenance_service"):
+            from .local_patrol import ControllerPatrol
+            try:
+                self._patrol = ControllerPatrol(self)
+            except OSError as exc:
+                self.get_logger().error(f"Local patrol unavailable: {exc}")
+
     @staticmethod
     def _abs_float(value: object) -> float:
         try:
@@ -481,6 +489,11 @@ class ControllerServerNode(Node):
 
     def _steering_maintenance_request(self, request, response):
         try:
+            patrol = getattr(self, "_patrol", None)
+            if patrol and patrol.busy():
+                if request.operation == 15:
+                    patrol.cancel.set()
+                raise ValueError("steering UART transaction already pending")
             if (request.operation == 14 and len(request.payload) >= 7
                     and request.payload[6] in (4, 5) and not self._allow_friction):
                 raise ValueError("active friction trial disabled at controller startup")
@@ -639,6 +652,8 @@ class ControllerServerNode(Node):
         self, _request: Trigger.Request, response: Trigger.Response,
     ) -> Trigger.Response:
         self._remote_stop_active = True
+        if getattr(self, "_patrol", None):
+            self._patrol.cancel.set()
         self._control_tick()
         try:
             self._remote_stop_store.save(True)
@@ -1050,6 +1065,8 @@ class ControllerServerNode(Node):
             self._battery_guard_pub.publish(battery_guard_msg)
 
     def destroy_node(self) -> bool:
+        if getattr(self, "_patrol", None):
+            self._patrol.close()
         self._client.stop()
         return super().destroy_node()
 
