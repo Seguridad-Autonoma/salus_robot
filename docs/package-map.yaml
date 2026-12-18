@@ -57,6 +57,7 @@ packages:
     cancellation: block_auto_until_new_goal_acceptance_and_brake_expiry
     route_guides: check_remaining_generated_prefix_and_preserve_checkpoint_credit
     straight_route_pairs: complete_synthetic_led_windows_with_ordered_odometry_credit
+    rolling_horizon_sim: opt_in_open_straight_itinerary_with_bounded_planner_requests
     owner: autonomy
     maneuver_admission: pure_geometry_bounded_wait_and_latched_operator_block_pc_only
     route_recovery: candidate_rejection_retry_with_independent_tf_and_costmap_freshness
@@ -68,6 +69,7 @@ packages:
   salus_navigation_bt:
     owner: autonomy_bt
     simulation_controller_evidence: observed_rpp_publishes_plan_receipt_and_predicted_collision
+    rolling_horizon_sim: fresh_map_pose_ordered_prefix_and_checked_terminal
     maneuver_admission: guarded_pipeline_cancels_old_follower_during_replan_wait
     build_type: ament_cmake
     language: cpp

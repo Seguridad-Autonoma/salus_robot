@@ -216,6 +216,7 @@ class NavCommandServer(Node):
             "path_health_topic": "/path_health",
             "obstacle_detection_required": True,
             "optional_prefix_bt": "",
+            "sim_rolling_bt": "",
             "experimental_collision_hold": False,
             "experimental_collision_restart": True,
             "manual_cmd_timeout_s": 0.4, "collision_monitor_timeout_s": 1.0,
@@ -371,6 +372,14 @@ class NavCommandServer(Node):
         self.create_service(SetManualMode, str(p("set_manual_mode_service")), self._on_set_manual_mode, callback_group=self._service_group)
         self.create_service(GetNavState, str(p("get_state_service")), self._on_get_state, callback_group=self._service_group)
         self.create_service(SetNavGoalLL, str(p("set_goal_service")), self._on_set_goal, callback_group=self._service_group)
+        rolling_bt = p("sim_rolling_bt")
+        if rolling_bt and p("use_sim_time") and not p("optional_prefix_bt"):
+            # Keep the experiment distinct from normal requests. A missing
+            # rolling server must never forward a long itinerary to the stock tree.
+            self.create_service(
+                SetNavGoalLL, "/nav_command_server/sim_rolling_goal_ll",
+                lambda req, res: self._on_set_goal(req, res, rolling_bt=rolling_bt),
+                callback_group=self._service_group)
         self.create_service(CancelNavGoal, str(p("cancel_goal_service")), self._on_cancel_goal, callback_group=self._service_group)
         self._fromll_clients = [
             self.create_client(FromLL, str(p("fromll_service")), callback_group=self._client_group),
@@ -963,7 +972,7 @@ class NavCommandServer(Node):
             return None, "invalid prepared map position"
         return [(x, y, point[2]) for x, y, point in zip(xs, ys, waypoints)], ""
 
-    def _on_set_goal(self, request: SetNavGoalLL.Request, response: SetNavGoalLL.Response) -> SetNavGoalLL.Response:
+    def _on_set_goal(self, request: SetNavGoalLL.Request, response: SetNavGoalLL.Response, *, rolling_bt="") -> SetNavGoalLL.Response:
         deadline = request.dispatch_deadline_steady_ns
         if deadline and time.monotonic_ns() >= deadline:
             response.error = "navigation goal dispatch deadline expired"
@@ -1002,6 +1011,7 @@ class NavCommandServer(Node):
             suppress_success_brake=bool(request.suppress_success_brake),
             dispatch_deadline_steady_ns=deadline,
             optional_prefix=request.optional_prefix,
+            **({"rolling_bt": rolling_bt} if rolling_bt else {}),
         )
         response.ok = not response.error
         if response.error:
@@ -1054,7 +1064,8 @@ class NavCommandServer(Node):
         )
 
     def _request_map_goals(
-        self, waypoints, *, suppress_success_brake: bool, optional_prefix=False, dispatch_deadline_steady_ns: int = 0,
+        self, waypoints, *, suppress_success_brake: bool, optional_prefix=False,
+        dispatch_deadline_steady_ns: int = 0, rolling_bt="",
     ) -> str:
         if not waypoints:
             return "at least one map waypoint is required"
@@ -1127,7 +1138,7 @@ class NavCommandServer(Node):
             return "path admission reset failed"
         poses = [self._map_pose(x_m, y_m, yaw_deg) for x_m, y_m, yaw_deg in waypoints]
         return self._send_map_goals(
-            poses, epoch, client, action_name, optional_prefix=optional_prefix,
+            poses, epoch, client, action_name, optional_prefix=optional_prefix, rolling_bt=rolling_bt,
             dispatch_deadline_steady_ns=dispatch_deadline_steady_ns,
         )
 
@@ -1174,9 +1185,11 @@ class NavCommandServer(Node):
         return pose
 
     def _send_map_goals(self, poses, epoch: int, client, action_name: str,
-                        *, dispatch_deadline_steady_ns: int = 0, optional_prefix=False) -> str:
+                        *, dispatch_deadline_steady_ns: int = 0, optional_prefix=False, rolling_bt="") -> str:
         goal = self._action_goal(poses)
-        if optional_prefix and len(poses) > 1:
+        if rolling_bt and len(poses) > 1:
+            goal.behavior_tree = rolling_bt
+        elif optional_prefix and len(poses) > 1:
             goal.behavior_tree = self.get_parameter("optional_prefix_bt").value
         with self._lock:
             if epoch != self._goal_epoch:

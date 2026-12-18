@@ -56,7 +56,7 @@ from .route_checkpoint_tracker import (
 )
 from .route_chunker import (
     build_chunk, forward_entry_preference, limit_chunk_to_horizon, next_start,
-    passed_guide_count, preference_waypoints, resolve_dispatch_start,
+    passed_guide_count, preference_waypoints, resolve_dispatch_start, rolling_itinerary,
 )
 from .route_model import RouteChunk, RouteMission, RoutePhase, RouteWaypoint
 from .route_preparation import (
@@ -285,8 +285,18 @@ class RouteExecutorNode(Node):
         )
         if not 0.0 < self._route_progress_pose_max_age_s <= 2.0:
             raise ValueError("route_progress_pose_max_age_s must be in (0, 2]")
+        self._rolling = (
+            self.declare_parameter("sim_rolling_horizon", False).value
+            and self.get_parameter("use_sim_time").value
+            and self._nav_goal_horizon_m == 120.0
+            and self._route_execution_mode == "adaptive_dense"
+        )
         self._set_goal = self.create_client(
             SetNavGoalLL, "/nav_command_server/set_goal_ll"
+        )
+        self._rolling_client = (
+            self.create_client(SetNavGoalLL, "/nav_command_server/sim_rolling_goal_ll")
+            if self._rolling else None
         )
         self._nav_cancel_group = ReentrantCallbackGroup()
         self._cancel_goal = self.create_client(
@@ -1889,7 +1899,7 @@ class RouteExecutorNode(Node):
         self._stop_for_recovery(decision)
         future, self._candidate_goal_future = self._candidate_goal_future, None
         if future is not None:
-            self._set_goal.remove_pending_request(future)
+            getattr(self, "_candidate_client", self._set_goal).remove_pending_request(future)
         return True
 
     def _log_recovery_data_wait(self, decision) -> None:
@@ -2151,6 +2161,10 @@ class RouteExecutorNode(Node):
                 nav_goal_horizon_m=self._nav_goal_horizon_m,
             )
             return
+        if getattr(self, "_rolling", False) and self._pose_sample_is_fresh():
+            bounded = rolling_itinerary(
+                route, bounded, robot_xy=(self._pose.x, self._pose.y),
+                horizon_m=self._nav_goal_horizon_m)
         self._chunk = self._credit_occupied_chunk_entry(bounded)
         self._trim_blocked_guides()
         self._target_offset = 0
@@ -2695,6 +2709,12 @@ class RouteExecutorNode(Node):
                 self._send_confirmed_chunk(request, require_validated_path=require_validated_path)
 
     def _send_confirmed_chunk(self, request, *, require_validated_path=False):
+        client = self._set_goal
+        if getattr(self._chunk, "rolling", False):
+            client = self._rolling_client
+        if client is None or (client is not self._set_goal and not client.service_is_ready()):
+            self._pause("ROLLING_GOAL_SERVICE_UNAVAILABLE")
+            return
         self._prepare_checkpoint_tracker()
         self._event(
             DiagnosticStatus.OK,
@@ -2763,7 +2783,8 @@ class RouteExecutorNode(Node):
         self._arrival_dispatch_ns = self.get_clock().now().nanoseconds
         self._arrival_plan_ns = None
         self._arrival_measurement = None
-        future = self._set_goal.call_async(request)
+        future = client.call_async(request)
+        self._candidate_client = client
         self._candidate_goal_future = future if require_validated_path else None
         future.add_done_callback(lambda done: self._on_goal_request(done, epoch))
 

@@ -517,3 +517,54 @@ def passed_guide_count(points, robot_xy, tolerance):
         previous = offset
         count += int(offset < along)
     return count
+
+
+def rolling_itinerary(route: PreparedRoute, bounded: RouteChunk, *,
+                      robot_xy: tuple[float, float], horizon_m: float) -> RouteChunk:
+    """Simulation only. Extend the itinerary, never a planner request.
+
+    Keep the full pending sequence for odometry accounting. The simulation
+    tree independently bounds every planner input at the current map pose.
+    """
+    if (route.loop or route.auto_yaw_policy != "route_tangent"
+            or horizon_m != 120.0 or route.chunk_span_m != horizon_m
+            or not bounded.waypoints or not bounded.waypoints[0].key
+            or not bounded.waypoints[-1].key or len(bounded.waypoints) < 2
+            or bounded.end + 1 >= len(route.waypoints)):
+        return bounded
+    start = bounded.start
+    points = route.waypoints[start:start + route.chunk_max_waypoints]
+    if len(points) <= len(bounded.waypoints):
+        return bounded
+    a, b = bounded.waypoints[0], bounded.waypoints[-1]
+    if any(v is None or not isfinite(v) for v in
+           (*robot_xy, a.map_x, a.map_y, b.map_x, b.map_y)):
+        return bounded
+    dx, dy = b.map_x - a.map_x, b.map_y - a.map_y
+    length = hypot(dx, dy)
+    if length < 1e-6:
+        return bounded
+    ux, uy = dx / length, dy / length
+    x, y = robot_xy[0] - a.map_x, robot_xy[1] - a.map_y
+    previous = x * ux + y * uy
+    if previous >= 0 or abs(x * uy - y * ux) > 1.2:
+        return bounded
+    last = None
+    for offset, point in enumerate(points):
+        if (point.role != "normal" or point.action_json or point.yaw_explicit
+                or point.map_x is None or point.map_y is None
+                or not isfinite(point.map_x) or not isfinite(point.map_y)):
+            break
+        x, y = point.map_x - a.map_x, point.map_y - a.map_y
+        along = x * ux + y * uy
+        if not 0 < along - previous < horizon_m or abs(x * uy - y * ux) > .5:
+            break
+        previous = along
+        if point.key and offset >= len(bounded.waypoints) and _distance_to_waypoint(
+                point, *robot_xy) > horizon_m:
+            last = offset
+    if last is None:
+        return bounded
+    selected = points[:last + 1]
+    return RouteChunk(selected, start, start + last, bounded.iteration,
+                      tuple(bounded.iteration for p in selected if p.key), rolling=True)

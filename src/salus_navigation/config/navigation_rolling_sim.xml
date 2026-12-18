@@ -1,0 +1,55 @@
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <GuardedRecovery number_of_retries="3" name="NavigateThroughPosesRecovery">
+      <Sequence name="RequireFinalArrival">
+      <GuardedPipeline name="NavigateThroughPosesWithStablePath">
+        <RateController hz="2.0">
+          <RecoveryNode number_of_retries="1" name="StablePathThroughPosesPlanning">
+            <Sequence name="FreezeWindowDuringPlanning">
+              <RemovePassedGoals input_goals="{goals}" output_goals="{goals}" radius="2.5" global_frame="map" robot_base_frame="base_footprint"/>
+              <SelectWindow goals="{goals}" window="{window}"/>
+            <Fallback name="KeepOrReplanPathThroughPoses">
+              <ReactiveSequence name="KeepHealthyPathThroughPoses">
+                <Inverter><GlobalUpdatedGoal/></Inverter>
+                <IsPathHealthValid goals="{window}" path="{path}" context="0" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
+                <MatchesTerminal goals="{window}" path="{path}"/>
+              </ReactiveSequence>
+              <ReactiveSequence name="StopAndWaitForPathData">
+                <IsPathHealthValid goals="{window}" path="{path}" context="0" expected_state="2" data_only="true" service_name="/path_health/evaluate" server_timeout="500"/>
+                <Wait wait_duration="1"/>
+                <AlwaysFailure/>
+              </ReactiveSequence>
+              <Sequence name="ComputeHealthyPathThroughPoses">
+                <TracePlanning goals="{window}" path="{candidate_path}">
+                  <ComputePathThroughPoses goals="{window}" path="{candidate_path}" planner_id="GridBased"/>
+                </TracePlanning>
+                <MatchesTerminal goals="{window}" path="{candidate_path}"/>
+                <IsPathHealthValid goals="{window}" path="{candidate_path}" context="3" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
+                <IsPathHealthValid goals="{window}" path="{candidate_path}" context="1" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
+                <CopyPath input_path="{candidate_path}" output_path="{path}"/>
+              </Sequence>
+            </Fallback>
+            </Sequence>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap" server_timeout="5000"/>
+          </RecoveryNode>
+        </RateController>
+        <RecoveryNode number_of_retries="1" name="FollowPathThroughPoses">
+          <FollowPath path="{path}" controller_id="FollowPath" server_timeout="500"/>
+          <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap" server_timeout="5000"/>
+        </RecoveryNode>
+      </GuardedPipeline>
+      <MatchesTerminal goals="{goals}" path="{path}"/>
+      </Sequence>
+      <ReactiveFallback name="RecoveryFallback">
+        <GoalUpdated/>
+        <RoundRobin name="RecoveryActions">
+          <Sequence name="ClearCostmaps">
+            <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap" server_timeout="5000"/>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap" server_timeout="5000"/>
+          </Sequence>
+          <Wait wait_duration="2"/>
+        </RoundRobin>
+      </ReactiveFallback>
+    </GuardedRecovery>
+  </BehaviorTree>
+</root>

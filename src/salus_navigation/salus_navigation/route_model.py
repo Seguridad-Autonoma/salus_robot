@@ -43,6 +43,7 @@ class RouteChunk:
     # cross the closure (for example [last, first]), so one chunk-level
     # iteration is not enough to identify both events.
     checkpoint_iterations: tuple[int, ...] = ()
+    rolling: bool = False
 
     @property
     def checkpoint_offsets(self) -> tuple[int, ...]:

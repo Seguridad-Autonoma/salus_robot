@@ -39,6 +39,10 @@ def generate_launch_description() -> LaunchDescription:
             parameters=[{
                 "use_sim_time": ParameterValue(use_sim_time, value_type=bool),
                 "forward_cmd_vel_safe_without_goal": True,
+                "sim_rolling_bt": (
+                    str(config.parent / "navigation_rolling_sim.xml")
+                    if os.environ.get("SALUS_SIM_ROLLING_HORIZON") == "true" else ""
+                ),
                 "optional_prefix_bt": (
                     str(config.parent / "navigation_optional_prefix.xml")
                     if os.environ.get("SALUS_DIRECT_PATH_PROBE") == "true" else ""

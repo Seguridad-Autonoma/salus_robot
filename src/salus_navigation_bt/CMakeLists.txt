@@ -5,6 +5,7 @@ find_package(ament_cmake REQUIRED)
 find_package(behaviortree_cpp_v3 REQUIRED)
 find_package(nav2_behavior_tree REQUIRED)
 find_package(nav2_core REQUIRED)
+find_package(tf2_ros REQUIRED)
 find_package(nav2_controller REQUIRED)
 find_package(nav2_regulated_pure_pursuit_controller REQUIRED)
 find_package(pluginlib REQUIRED)
@@ -20,7 +21,7 @@ add_library(salus_path_health_condition_bt_node SHARED
 target_include_directories(salus_path_health_condition_bt_node PRIVATE include)
 target_compile_definitions(salus_path_health_condition_bt_node PRIVATE BT_PLUGIN_EXPORT)
 ament_target_dependencies(salus_path_health_condition_bt_node
-  behaviortree_cpp_v3 nav2_behavior_tree nav_msgs geometry_msgs rclcpp salus_interfaces
+  behaviortree_cpp_v3 nav2_behavior_tree nav_msgs geometry_msgs rclcpp salus_interfaces tf2_ros
 )
 install(TARGETS salus_path_health_condition_bt_node LIBRARY DESTINATION lib)
 

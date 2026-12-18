@@ -38,6 +38,9 @@ def generate_launch_description():
             parameters=[{
                 "use_sim_time": ParameterValue(use_sim_time, value_type=bool),
                 "route_execution_mode": route_execution_mode,
+                "sim_rolling_horizon": ParameterValue(
+                    EnvironmentVariable("SALUS_SIM_ROLLING_HORIZON", default_value="false"),
+                    value_type=bool),
                 "require_fresh_route_start_pose": ParameterValue(
                     LaunchConfiguration("require_fresh_route_start_pose"), value_type=bool),
                 "require_route_preference_ack": ParameterValue(

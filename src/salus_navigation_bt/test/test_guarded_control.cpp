@@ -4,6 +4,7 @@
 #include "gtest/gtest.h"
 #include "behaviortree_cpp_v3/action_node.h"
 #include "salus_navigation_bt/guarded_control.hpp"
+#include "salus_navigation_bt/rolling_window.hpp"
 
 class Probe : public BT::ActionNodeBase
 {
@@ -82,4 +83,30 @@ TEST(GuardedRecovery, OrdinaryFailuresRetainThreeRetryBudget)
   }
   EXPECT_EQ(recovery.executeTick(), BT::NodeStatus::FAILURE);
   EXPECT_EQ(retry.ticks, 3);
+}
+
+
+TEST(RollingWindow, AdvancesOnlyWithFreshPoseAndNeverSkipsHoles)
+{
+  using salus_navigation_bt::planningWindow;
+  using salus_navigation_bt::reachesTerminal;
+  salus_navigation_bt::WindowGoals goals;
+  for (double x : {34., 69., 99., 134., 152.}) {
+    geometry_msgs::msg::PoseStamped p;
+    p.header.frame_id = "map";
+    p.pose.position.x = x;
+    goals.push_back(p);
+  }
+  auto initial = planningWindow(goals, 0, 0, .1);
+  ASSERT_EQ(initial.size(), 3U);
+  EXPECT_TRUE(reachesTerminal(initial, initial));
+  EXPECT_FALSE(reachesTerminal(initial, goals));
+  EXPECT_EQ(planningWindow(goals, 15, 0, .1).size(), 4U);
+  EXPECT_EQ(planningWindow(goals, 33, 0, .1), goals);
+  EXPECT_TRUE(planningWindow(goals, 33, 0, .51).empty());
+  EXPECT_TRUE(planningWindow(goals, 33, 0, -.1).empty());
+  goals[1].pose.position.x = 130;
+  EXPECT_EQ(planningWindow(goals, 0, 0, .1).size(), 1U);
+  goals[0].header.frame_id = "odom";
+  EXPECT_TRUE(planningWindow(goals, 0, 0, .1).empty());
 }
