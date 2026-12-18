@@ -24,6 +24,7 @@ from urllib.request import Request, urlopen
 
 from .recording_policy import RecordingPolicy
 
+MIN_FREE_BYTES = 20 * 1024**3
 CAMERAS = {"main": "rec_cam3", "mobile": "rec_cam4", "rear": "rec_cam5"}
 
 
@@ -148,6 +149,11 @@ class Recordings:
         # conservatively exclude the newest segment of EACH stream, and any
         # file modified in the last 120 s. This also protects unavailable streams.
         self.root.mkdir(parents=True, exist_ok=True)
+        # Avoid sorting the video archive every two seconds when no cleanup is due.
+        if shutil.disk_usage(self.root).free >= MIN_FREE_BYTES:
+            self.disk_ok = True
+            return
+
         files = []
         now = time.time()
         for path in CAMERAS.values():
@@ -158,10 +164,10 @@ class Recordings:
                                 key=lambda p: p.stat().st_mtime)
             files.extend(p for p in candidates[:-1] if now - p.stat().st_mtime > 120)
         for file in sorted(files, key=lambda p: p.stat().st_mtime):
-            if shutil.disk_usage(self.root).free >= 20 * 1024**3:
+            if shutil.disk_usage(self.root).free >= MIN_FREE_BYTES:
                 break
             file.unlink()
-        self.disk_ok = shutil.disk_usage(self.root).free >= 20 * 1024**3
+        self.disk_ok = shutil.disk_usage(self.root).free >= MIN_FREE_BYTES
 
     def tick(self):
         try:

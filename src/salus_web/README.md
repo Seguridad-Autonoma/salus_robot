@@ -66,6 +66,12 @@ unsupported; these operations are a separate video capability.
 
 ## Private download interface during startup
 
+The recording worker checks free space before scanning the video archive.
+With at least 20 GiB free, disk maintenance skips directory enumeration.
+Below that threshold the existing cleanup protects each camera's newest
+segment, files modified within 120 seconds and symlinks. Cockpit still
+checks for recent nonempty video when reporting recording status.
+
 The optional recording download proxy retries an unavailable private bind address
 at the existing two-second worker cadence. Gateway/WebSocket startup continues
 while that interface is absent; no wildcard bind or navigation wait is introduced.
