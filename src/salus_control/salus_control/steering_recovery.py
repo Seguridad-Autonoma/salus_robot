@@ -21,7 +21,9 @@ class PatrolRecovery:
         self.start = None
 
     def record(self, stream, now, valid):
-        limits = {"drive": 0.4, "nav": 0.5, "command": 0.2}
+        # A new valid sample can bridge jitter within one firmware reply
+        # period. check() still rejects a current command older than 200 ms.
+        limits = {"drive": 0.4, "nav": 0.5, "command": 0.25}
         previous = self.last.get(stream, now)
         if not valid or not 0 <= now - previous <= limits[stream]:
             self.failed = True

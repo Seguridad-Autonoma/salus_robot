@@ -155,3 +155,38 @@ def test_dispatch_recovery(fault):
     with pytest.raises(RuntimeError):
         observer.observe(client, "patrulla", None, lambda: client.now)
     assert ((43, 1) in client.events) == (fault == "unsent")
+
+
+def test_recorded_jitter_requires_fresh_command_without_permanent_veto():
+    client = Patrol()
+    client.wait(.2)
+    guard = client.recovery
+    client.now += .20034
+    with pytest.raises(RuntimeError, match="continuity"):
+        guard.check(client.now)
+    client.wait(.01)
+    guard.begin(client.now)
+    client.wait(1.25)
+    guard.verify(client.now)
+
+
+def test_ack_pacing_and_visible_intervals(capsys):
+    client = Patrol()
+    original = client.request
+    sent = []
+
+    def request(op, data=b""):
+        if op != 14:
+            return original(op, data)
+        sent.append(client.now)
+        if len(sent) == 5:
+            raise RuntimeError("test complete")
+        client.wait(.27 if len(sent) == 2 else .09)
+        return reply(0, 5, 1, 42)
+
+    client.request = request
+    with pytest.raises(RuntimeError, match="test complete"):
+        observer.observe(client, "patrulla", None, lambda: client.now)
+    assert [b-a for a, b in zip(sent, sent[1:])] == pytest.approx([.2, .27, .2, .2])
+    log = capsys.readouterr().err
+    assert "ACTIVA" in log and "FIN" in log and "0.67 s" in log

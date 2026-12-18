@@ -167,7 +167,11 @@ El PI es el perfil de base existente y puede tener ganancias guardadas.
 
 La secuencia de 16 bits avanza desde 1. Tras aceptar 65535 se rota el token
 sin abandonar el modo y se continúa en 1. Los dos contadores de diagnóstico
-se saturan en 65535. La renovación nominal de patrulla es de 260 ms. Sin renovación válida
+se saturan en 65535. La renovación de patrulla sin recuperación de vencimiento es de 260 ms.
+Con recuperación se solicita al cumplirse 200 ms o al recibir la respuesta
+anterior, lo que ocurra más tarde. Solo hay una operación en curso.
+ACTIVA y FIN en stderr delimitan confirmaciones de ajustes activos. El tiempo
+excluye armado y pausas y no mide pulsos físicos del motor. Sin renovación válida
 por 400 ms la ESP32 cancela en el siguiente ciclo de control o consulta.
 La ventana del plan y la de UART son independientes. El apagado por UART
 depende del enlace y no equivale a una parada de emergencia.
@@ -194,6 +198,11 @@ En este último caso se requieren dos lecturas v4 separadas por al menos
 260 ms con modo cero, motivo 3 y token sucesor exacto. No se retransmite
 la orden. Una escritura parcial o sin respuesta sigue siendo terminal. No se recupera una solicitud inicial,
 una pausa, un rechazo distinto, un silencio ni un corte del cliente.
+
+Una orden actual de más de 200 ms sigue sin autorizar el avance del ensayo.
+Al llegar una nueva orden válida, un intervalo histórico de hasta 250 ms
+entre órdenes no veta por sí solo la recuperación. Una orden de freno o de
+otra fuente mantiene el veto independientemente de su duración.
 
 El cliente exige continuidad de la acción y del contador de resultados de
 Nav2, avance automático, telemetría válida, sin freno ni parada. Los vetos

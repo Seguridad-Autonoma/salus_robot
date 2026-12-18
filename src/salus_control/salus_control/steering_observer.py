@@ -68,6 +68,32 @@ def _recover(client, token, clock, *, unsent=False):
     return successor
 
 
+class PatrolDisplay:
+    """Measure only consecutive confirmed active settings, never arm or pause."""
+
+    def __init__(self):
+        self.first = self.last = self.report = None
+
+    def update(self, now):
+        if self.first is None:
+            self.first = self.report = now
+            self.show("ACTIVA", 0)
+        elif now - self.report >= 5:
+            self.report = now
+            self.show("ACTIVA", now - self.first)
+        self.last = now
+
+    def end(self):
+        if self.first is not None:
+            self.show("FIN", self.last - self.first)
+            self.first = None
+
+    @staticmethod
+    def show(label, duration):
+        print(time.strftime("%H:%M:%S %z"), "Compensación", label,
+              f"{duration:.2f} s entre confirmaciones", file=sys.stderr, flush=True)
+
+
 def observe(client, mode, seconds, clock=time.monotonic):
     patrol = mode == "patrulla"
     # Firmware replies at most every 250 ms. Keep one request in flight.
@@ -89,6 +115,10 @@ def observe(client, mode, seconds, clock=time.monotonic):
         raise RuntimeError("plan recovery requires capability v3")
     recovery = getattr(client, "recovery", None) if patrol else None
     sensor = getattr(client, "sensor_pause", None) if patrol else None
+    display = PatrolDisplay()
+    if recovery:
+        # One outstanding request. The ESP32 throttles replies, not renewals.
+        interval = 0.200
     token = initial["token"]
     start = clock()
     deadline = float("inf") if patrol else start + seconds
@@ -128,12 +158,14 @@ def observe(client, mode, seconds, clock=time.monotonic):
                 if not recovery or seq <= 1 or paused:
                     raise
                 print("Patrol renewal unsent, checking expiry", file=sys.stderr, flush=True)
+                display.end()
                 token = _recover(client, token, clock, unsent=True)
                 seq = 0
                 last = clock()
                 continue
             if (recovery and seq > 1 and not paused
                     and expired_reply(raw, token)):
+                display.end()
                 token = _recover(client, token, clock)
                 seq = 0
                 last = clock()
@@ -147,8 +179,14 @@ def observe(client, mode, seconds, clock=time.monotonic):
             if recovery and recovery.start is not None and seq == 1:
                 recovery.confirmed(clock())
                 print("Patrol recovery acknowledged", file=sys.stderr, flush=True)
+            if patrol:
+                if code in (254, 255):
+                    display.end()
+                else:
+                    display.update(clock())
             client.wait(max(0, min(last + interval, deadline) - clock()))
     finally:
+        display.end()
         if seq:
             original = sys.exc_info()[1]
             try:
