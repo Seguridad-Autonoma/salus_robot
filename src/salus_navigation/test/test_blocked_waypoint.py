@@ -250,6 +250,13 @@ def test_cleared_occupancy_after_hold_revalidates_original_goal():
 def test_cleared_occupancy_during_successor_validation_cancels_provisional_goal():
     key = ("mission", 1, 36)
     point = RouteWaypoint(0., 0., 0., 36, map_x=0., map_y=0.)
+    evidence = WaypointOccupancy()
+    for stamp in (10., 11.):
+        evidence.observe(key, point, grid((1.35, .1, 254), stamp=stamp), received_at=stamp)
+    assert evidence.confirmed(key, now=11.)
+    free = grid(stamp=12.)
+    evidence.observe(key, point, free, received_at=12.)
+    assert not evidence.confirmed(key, now=12.)
     cancel_future = object()
     job = {"key": key, "stage": "validating", "early": True, "reverted": False,
            "deadline": 30., "hold_id": "hold-1"}
@@ -259,9 +266,8 @@ def test_cleared_occupancy_during_successor_validation_cancels_provisional_goal(
         _pose_sample_is_fresh=Mock(return_value=True),
         _retry_data_block=Mock(return_value=""),
         _pending_waypoint_for_occupancy=Mock(return_value=(key, point)),
-        _bypass_occupancy_cleared=Mock(return_value=True),
-        _guide_map=(grid(stamp=12.), 12.),
-        _waypoint_occupancy=SimpleNamespace(cleared=Mock(return_value=True)),
+        _guide_map=(free, 12.),
+        _waypoint_occupancy=evidence,
         _cancel_goal=SimpleNamespace(call_async=cancel),
         get_clock=Mock(return_value=SimpleNamespace(
             now=Mock(return_value=SimpleNamespace(nanoseconds=12_000_000_000)),
@@ -270,6 +276,7 @@ def test_cleared_occupancy_during_successor_validation_cancels_provisional_goal(
         _fail_waypoint_bypass=Mock(),
     )
 
+    node._bypass_occupancy_cleared = RouteExecutorNode._bypass_occupancy_cleared.__get__(node)
     RouteExecutorNode._tick_waypoint_bypass(node)
 
     assert job["stage"] == "revert_cancel"
@@ -746,3 +753,35 @@ def test_detour_only_skips_unobserved_visit_at_successor():
         assert not RouteExecutorNode._record_checkpoint_reached(node, target, "nav2_succeeded")
         assert node._transit_visit is None
         assert node._record_skip.call_count == int(not reached)
+
+
+@pytest.mark.parametrize("credit, lateral, cut", [
+    (("mission", 0, 50), 0., 2),
+    (("mission", 0, 50), 5., 1),
+    (("mission", 1, 50), 0., 0),
+    (("other", 0, 50), 0., 0),
+    (("mission", 1, 0), 0., 0),
+])
+def test_restore_after_occupancy_clear_respects_loop_progress(credit, lateral, cut):
+    from salus_navigation.route_model import RouteChunk
+
+    anchor = RouteWaypoint(0., 0., 0., 50, map_x=0., map_y=0.)
+    guide = replace(anchor, key=False, map_x=31.)
+    target = replace(anchor, input_index=0, map_x=62.)
+    original = RouteChunk((anchor, guide, target), 50, 0, 0, (0, 1))
+    job = {"original": (original, 50, 0)}
+    node = SimpleNamespace(
+        _mission=SimpleNamespace(mission_id="mission", prepared=SimpleNamespace(
+            waypoints=(target,) * 50 + (anchor, guide), loop=True)),
+        _reached_occurrences={credit}, _pose_sample_is_fresh=lambda: True,
+        _pose_sample=SimpleNamespace(x=49., y=lateral),
+        get_parameter=lambda name: SimpleNamespace(value=2.),
+    )
+    RouteExecutorNode._restore_bypass_chunk(node, job)
+
+    assert node._chunk.waypoints == original.waypoints[cut:]
+    assert node._chunk.start == node._mission.target_index == (50 + cut) % 52
+    assert node._chunk.iteration == node._mission.loop_iteration == int(cut > 0)
+    assert node._chunk.checkpoint_occurrences[-1] == (2 - cut, 0, 1)
+    assert job["original"][0] is node._chunk
+    assert node._reached_occurrences == {credit}

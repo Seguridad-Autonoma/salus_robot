@@ -1310,16 +1310,30 @@ class RouteExecutorNode(Node):
                 and self._waypoint_occupancy.cleared(job["key"], now=now))
 
     def _restore_bypass_chunk(self, job):
-        chunk, start, iteration = job["original"]
+        original, start, _ = job["original"]
+        chunk = original
+        # A provisional successor may have interrupted a multi-goal request
+        # after its first checkpoint was credited, including across a loop.
+        if len(original.waypoints) > 1:
+            credited = {
+                (iteration, index)
+                for mission_id, iteration, index in self._reached_occurrences
+                if mission_id == self._mission.mission_id
+            }
+            chunk = pending_checkpoint_suffix(original, credited)
         if not chunk.waypoints[0].key and self._pose_sample_is_fresh():
-            cut = passed_guide_count(
+            passed = passed_guide_count(
                 chunk.waypoints, (self._pose_sample.x, self._pose_sample.y),
                 float(self.get_parameter("route_segment_start_tolerance_m").value))
-            if cut:
-                start = (start + cut) % len(self._mission.prepared.waypoints)
-                chunk = replace(chunk, start=start, waypoints=chunk.waypoints[cut:])
-                job["original"] = (chunk, start, iteration)
-                self._checkpoint_tracker_key = None
+            if passed:
+                chunk = replace(chunk, waypoints=chunk.waypoints[passed:])
+        cut = len(original.waypoints) - len(chunk.waypoints)
+        if cut:
+            start += cut
+            if self._mission.prepared.loop:
+                start %= len(self._mission.prepared.waypoints)
+            job["original"] = (replace(chunk, start=start), start, chunk.iteration)
+            self._checkpoint_tracker_key = None
         self._chunk, self._mission.target_index, self._mission.loop_iteration = job["original"]
 
     def _tick_waypoint_bypass(self):

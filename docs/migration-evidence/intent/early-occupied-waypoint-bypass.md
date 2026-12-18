@@ -226,3 +226,20 @@ son:
 - No se ejecutó ni se ejecutará un launch real, una misión real, acceso de
   escritura a la Jetson ni despliegue desde esta tarea. La validación pendiente
   es exclusivamente de reproducción offline y simulación.
+
+## Retorno al tramo pendiente del 18/12/2026
+
+En el ensayo de WP36 con 45946eb se canceló el sucesor antes de liberar
+el movimiento. El ejecutor volvió a pedir tres poses, incluida WP35 ya
+acreditada. El primer plan volvió a 0,15 m del inicio del recorrido y se
+rechazó por giro en U. La traza no permite reconstruir las celdas que
+motivaron la cancelación. En el control con recinto cerrado se agotaron
+tres reintentos sin acreditar WP36. Se observaron consignas positivas
+durante unos 2,4 s después de la detención física simulada.
+
+La restauración ahora usa el mismo sufijo pendiente que la recuperación.
+La regresión en test_blocked_waypoint.py fallaba en dos casos antes del
+cambio. Comprueba el cruce de vuelta, créditos ajenos, el orden de los
+objetivos y la guía fuera de tolerancia. Se conserva el requisito de mapa
+libre reciente para autorizar el retorno. Falta observar la reversión en
+Gazebo con el cambio y determinar por qué se perdió la confirmación.

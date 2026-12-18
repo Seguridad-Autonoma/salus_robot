@@ -142,7 +142,10 @@ autoridad de velocidad.
   activo, solicita la retención de colisión y envía el siguiente checkpoint por
   la validación habitual. Si la ocupación se despeja mientras valida ese
   sucesor, cancela el objetivo provisional, rearma el hold y revalida el
-  checkpoint original antes de liberar el movimiento. No acredita el waypoint
+  checkpoint original antes de liberar el movimiento. Al restaurar el tramo
+  conserva los créditos de la misma misión y vuelta. Omite las guías ya
+  superadas solo si la pose reciente y la proyección lo permiten.
+  No acredita el waypoint
   ocupado por el bypass y conserva el yaw ya resuelto del sucesor. La función
   sigue siendo experimental y está desactivada por defecto. El launch real
   expone `early_occupied_bypass:=true` como opción explícita, junto con
