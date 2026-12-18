@@ -38,6 +38,7 @@ class WaypointOccupancy:
 
     def __init__(self):
         self._clear = False
+        self._preview_ready = False
         self._key = None
         self._first_stamp = None
         self._last_stamp = None
@@ -55,6 +56,7 @@ class WaypointOccupancy:
             return
         if self._last_stamp is not None and grid.stamp_s <= self._last_stamp:
             return
+        previously_confirmed = self.confirmed(key, now=received_at)
         if self._received_at is not None and received_at - self._received_at > 2.0:
             self._first_stamp = None
         self._last_stamp = grid.stamp_s
@@ -72,6 +74,13 @@ class WaypointOccupancy:
             self._first_stamp = None
         elif self._first_stamp is None:
             self._first_stamp = grid.stamp_s
+
+        # A single boundary cell can disappear on the next map. Delay only
+        # the decision to cancel the active goal, never obstacle reporting.
+        self._preview_ready = previously_confirmed or bool(cells and cells.count(254) > 1)
+
+    def ready_for_preview(self, key, *, now):
+        return self._preview_ready and self.confirmed(key, now=now)
 
     def cleared(self, key, *, now, after_stamp=None):
         """Only a recent, known free footprint can undo a pending bypass."""

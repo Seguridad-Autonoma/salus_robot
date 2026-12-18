@@ -138,7 +138,10 @@ autoridad de velocidad.
   como `ROUTE_CHECKPOINT_SKIPPED` con motivo `PLANNER_FORWARD_REJOIN`.
 - Con `early_occupied_bypass` y `experimental_waypoint_occupancy_evidence` activos, una ocupación letal
   confirmada durante al menos 1 s en un checkpoint normal puede iniciar el
-  bypass antes de que Nav2 agote sus reintentos. El ejecutor cancela el objetivo
+  bypass antes de que Nav2 agote sus reintentos. Si la confirmación depende
+  de una sola celda letal, la cancelación espera otra observación confirmada
+  con sello posterior. El aviso de ocupación es inmediato al confirmar.
+  El ejecutor cancela el objetivo
   activo, solicita la retención de colisión y envía el siguiente checkpoint por
   la validación habitual. Si la ocupación se despeja mientras valida ese
   sucesor, cancela el objetivo provisional, rearma el hold y revalida el

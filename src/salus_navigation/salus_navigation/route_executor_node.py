@@ -1160,6 +1160,8 @@ class RouteExecutorNode(Node):
         key, _ = pending
         early = self._early_occupied_bypass
         occupied = self._waypoint_occupancy.confirmed(key, now=now)
+        if early and occupied and not self._waypoint_occupancy.ready_for_preview(key, now=now):
+            return False
         if not early and self._nav_failure_code != "NO_VALID_PATH" and reason not in (
                 "path_collision", "clearance_degraded",
                 "candidate_invalid:path_collision", "candidate_invalid:clearance_degraded",

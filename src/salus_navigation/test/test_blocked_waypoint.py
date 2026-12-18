@@ -143,7 +143,8 @@ def test_early_bypass_arms_timer_only_after_fresh_map(monkeypatch, transit):
         _recovery_clears=None,
         _pending_waypoint_for_occupancy=pending,
         _steady_now=Mock(return_value=10.),
-        _waypoint_occupancy=SimpleNamespace(confirmed=Mock(return_value=True)),
+        _waypoint_occupancy=SimpleNamespace(
+            confirmed=Mock(return_value=True), ready_for_preview=Mock(return_value=True)),
         _chunk=SimpleNamespace(checkpoint_occurrences=((0, 36, 1),)),
         _mission=SimpleNamespace(
             prepared=SimpleNamespace(loop=True), mission_id="mission",
@@ -169,6 +170,11 @@ def test_early_bypass_arms_timer_only_after_fresh_map(monkeypatch, transit):
     node._guide_map = (grid(stamp=9.), 10.)
     assert not RouteExecutorNode._begin_waypoint_bypass(node, "", transit=transit)
     node._guide_map = (grid(stamp=10.), 10.)
+    if transit is None:
+        node._waypoint_occupancy.ready_for_preview.return_value = False
+        assert not RouteExecutorNode._begin_waypoint_bypass(node, "")
+        cancel.assert_not_called()
+        node._waypoint_occupancy.ready_for_preview.return_value = True
     node._permit_timer.reset.assert_not_called()
     assert RouteExecutorNode._begin_waypoint_bypass(node, "", transit=transit)
     node._permit_timer.reset.assert_called_once_with()
@@ -785,3 +791,28 @@ def test_restore_after_occupancy_clear_respects_loop_progress(credit, lateral, c
     assert node._chunk.checkpoint_occurrences[-1] == (2 - cut, 0, 1)
     assert job["original"][0] is node._chunk
     assert node._reached_occurrences == {credit}
+
+
+@pytest.mark.parametrize("last, ready", [(254, True), (0, False), (253, False), (255, False)])
+def test_single_cell_preview_requires_another_distinct_map(last, ready):
+    evidence = WaypointOccupancy()
+    point = RouteWaypoint(0., 0., 0., 0, map_x=0., map_y=0.)
+    key = ("mission", 1, 0)
+    for stamp in (77.4, 78.045, 78.705, 78.705):
+        evidence.observe(key, point, grid((.3, .1, 254), stamp=stamp), received_at=stamp)
+        assert not evidence.ready_for_preview(key, now=stamp)
+    assert evidence.confirmed(key, now=78.705)
+    evidence.observe(key, point, grid((.3, .1, last), stamp=79.296), received_at=79.296)
+    assert evidence.ready_for_preview(key, now=79.296) is ready
+    assert evidence.cleared(key, now=79.296) is (last == 0)
+    assert not evidence.ready_for_preview(key, now=80.4)
+    assert not evidence.ready_for_preview(("mission", 2, 0), now=79.296)
+
+
+def test_multiple_lethal_cells_need_only_normal_confirmation():
+    evidence = WaypointOccupancy()
+    point = RouteWaypoint(0., 0., 0., 0, map_x=0., map_y=0.)
+    for stamp in (10., 11.):
+        sample = grid((.3, .1, 254), (.6, .1, 254), stamp=stamp)
+        evidence.observe(0, point, sample, received_at=stamp)
+        assert evidence.ready_for_preview(0, now=stamp) is (stamp == 11.)

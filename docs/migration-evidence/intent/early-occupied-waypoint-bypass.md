@@ -243,3 +243,26 @@ cambio. Comprueba el cruce de vuelta, créditos ajenos, el orden de los
 objetivos y la guía fuera de tolerancia. Se conserva el requisito de mapa
 libre reciente para autorizar el retorno. Falta observar la reversión en
 Gazebo con el cambio y determinar por qué se perdió la confirmación.
+
+## Confirmación con una sola celda del 18/12/2026
+
+En f3552b7 un reintento ya había reducido el tramo a WP36 antes del
+desvío. El retorno mantuvo un único objetivo. No se reprodujo la
+restauración de tres poses. Hubo 23 rechazos por giro en U y 44 por
+margen insuficiente en toda la ejecución. WP37 quedó pendiente.
+
+Al reconstruir la huella con la posición redondeada del objetivo se
+observó una celda letal a 77,400, 78,045 y 78,705 s. El mapa de 79,296 s
+ya no la incluía. Durante los siguientes 55 mapas contando ese primero
+no hubo celdas letales dentro de la huella ampliada. Sí había retornos
+cercanos y costos de inflación. El intervalo máximo de los 1125 barridos
+fue de 102 ms. Una retención temporal de la evidencia no resuelve esa
+ausencia sostenida.
+
+Se pospone solo el inicio del desvío anticipado cuando la primera
+confirmación depende de una sola celda letal. Se requiere confirmación
+en un mapa posterior. No se prolonga la autorización ni se cambian las
+condiciones de detección, los márgenes o la validación de trayectorias.
+La reproducción de los 176 mapas conserva el aviso y suprime la
+cancelación transitoria. Falta validar continuidad en Gazebo. Se completó
+también el doble de prueba de restauración con el registro de créditos.
