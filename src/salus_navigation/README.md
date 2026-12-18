@@ -471,12 +471,30 @@ delegadas por patrulla. No cancela una ruta en curso al envejecer el rumbo.
 El control manual y las pausas por fallo conservan sus reglas. Los modos
 off y shadow y el perfil simulado no exigen este permiso.
 
+### Recuperación compartida de patrulla
+
+El argumento booleano de lanzamiento `patrol_recovery` de real_mvp acepta
+`true` o `false` y por defecto vale `false`. Solo se activa con guarda GNSS
+activa, preferencia de ruta, evidencia y evasión temprana de ocupación,
+consulta directa, retención y verificación de rearranque habilitadas.
+El perfil de campo se selecciona explícitamente con `patrol_recovery:=true`.
+No cambia el reloj ni habilita movimiento. Los perfiles usan los mismos
+parámetros booleanos del ejecutor para consultar, adoptar y conservar la
+referencia, y `short_clearance_retry` para limitar a 0,5 s solo la primera
+espera tras rechazo por separación degradada sin colisión. El parámetro
+`polo_replan` en el árbitro y en path_health permite invalidar el plan
+anterior al bloqueo, una vez al entrar en espera de salida. Ambos parámetros
+aceptan true o false y por defecto son false. El árbitro publica la hora ROS
+en /polo/slow_replan (builtin_interfaces/Time, fiable, volátil, profundidad
+1) durante su ejecución. PathHealth descarta avisos de un segundo o más,
+futuros, duplicados o anteriores al plan. No libera el freno.
+La física de arranque pertenece únicamente a Gazebo.
+
 En Gazebo, `SALUS_SIM_SUCCESSOR_PROBE=true` habilita una consulta de
 diagnóstico al recibir `far_obstacle_persistent` en la aproximación a un
 punto de tránsito normal de patrulla. Busca dos alternativas geométricas
 hacia el sucesor en tramos largos y registra `SUCCESSOR_PROBE` con el lado,
-radio, causa y costo. La opción está desactivada por defecto y requiere
-reloj simulado. No cancela objetivos ni concede permisos de movimiento.
+radio, causa y costo. La consulta aislada está desactivada por defecto. No cancela objetivos ni concede permisos de movimiento.
 
 Con el ensayo anterior y `SALUS_SIM_ADOPT_SUCCESSOR=true` en el launch
 simulado, una respuesta favorable reciente puede iniciar el desvío de
