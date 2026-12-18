@@ -11,6 +11,7 @@ from nav_msgs.msg import Path as NavPath
 from rclpy.qos import qos_profile_sensor_data
 from salus_control.steering_curvature import PlanFilter, TrialPlan, WINDOWS_MS
 from salus_control import steering_observer
+from salus_control.continuous_patrol import ContinuousPatrol
 from salus_control.steering_recovery import PatrolRecovery, SensorPause
 from salus_interfaces.msg import CmdVelFinal, DriveTelemetry, NavTelemetry
 from salus_interfaces.srv import SteeringMaintenance
@@ -21,6 +22,7 @@ class Observer:
     def __init__(self, node):
         self.node = node
         self.client = node.create_client(SteeringMaintenance, "/controller/steering_maintenance")
+        self.continuous = None
         self.recovery = None
         self.sensor_pause = None
         self.drive = None
@@ -38,6 +40,24 @@ class Observer:
             node.create_subscription(String, "/controller/telemetry", self.on_controller, 10),
         ]
 
+    def patrol_identity(self):
+        from salus_interfaces.srv import GetPatrolMissionState
+        if not hasattr(self, "patrol_client"):
+            self.patrol_client = self.node.create_client(
+                GetPatrolMissionState, "/route_executor/get_patrol_mission_state")
+        if not self.patrol_client.wait_for_service(timeout_sec=1):
+            raise RuntimeError("patrol state unavailable")
+        future = self.patrol_client.call_async(GetPatrolMissionState.Request())
+        rclpy.spin_until_future_complete(self.node, future, timeout_sec=1)
+        if not future.done():
+            self.patrol_client.remove_pending_request(future)
+            raise RuntimeError("patrol query timed out")
+        m = future.result()
+        if (not m or not m.ok or not m.active or m.low_battery_active
+                or m.return_home_requested or m.return_home_active or not m.mission_id):
+            raise RuntimeError("active patrol not confirmed")
+        return m.mission_id
+
     def subscribe_plan(self, window_ms, recover):
         self.recover_plan = recover
         self.plan = TrialPlan(window_ms) if recover else PlanFilter(window_ms)
@@ -52,6 +72,8 @@ class Observer:
         result = self.plan.update(points, now, stamp, age, msg.header.frame_id)
         if self.recovery:
             self.recovery.plan(result, now - age)
+        if self.continuous:
+            self.continuous.plan(result, now - age)
 
     def active_code(self):
         if not self.final:
@@ -67,6 +89,8 @@ class Observer:
         return self.plan.code(time.monotonic())
 
     def on_drive(self, message):
+        if self.continuous:
+            self.continuous.drive(time.monotonic(), message)
         if self.sensor_pause:
             self.sensor_pause.drive(time.monotonic(), message)
         if self.recovery:
@@ -74,6 +98,8 @@ class Observer:
         self.drive = time.monotonic(), message
 
     def on_navigation(self, message):
+        if self.continuous:
+            self.continuous.navigation(time.monotonic(), message)
         if self.sensor_pause:
             self.sensor_pause.navigation(message)
         if self.recovery:
@@ -81,6 +107,8 @@ class Observer:
         self.navigation = time.monotonic(), message
 
     def on_final(self, message):
+        if self.continuous:
+            self.continuous.command(time.monotonic(), message)
         if self.sensor_pause:
             self.sensor_pause.command(message)
         if self.recovery:
@@ -90,6 +118,8 @@ class Observer:
 
     def on_controller(self, message):
         data = json.loads(message.data)
+        if self.continuous:
+            self.continuous.link(time.monotonic(), data.get("telemetry"))
         stamp = data.get("timestamp", time.time())
         self.commands.append((stamp, data.get("requested_auto_command")))
 
@@ -120,6 +150,10 @@ class Observer:
                             f"steering UART ticket {req.ticket}: not sent before dispatch deadline"
                         )):
                     raise steering_observer.NotDispatched(response.error)
+                if (self.continuous and operation == steering_observer.CONFIGURE and req.ticket
+                        and response.error ==
+                        f"steering UART ticket {req.ticket}: patrol motion ineligible"):
+                    raise steering_observer.MotionIneligible(response.error)
                 raise RuntimeError(response.error)
             if not response.pending:
                 return bytes(response.payload)
@@ -269,6 +303,8 @@ def main():
                         help="Allow supervised recovery after isolated v4 expiry")
     patrol.add_argument("--recuperar-sensor", action="store_true",
                         help="Pause for an isolated sensor dropout on compatible firmware")
+    patrol.add_argument("--continuo", action="store_true",
+                        help="Keep supervised mode across verified normal patrol stops")
     patrol.set_defaults(mode="patrulla", seconds=None, reactivar=True)
     active = sub.add_parser("compensar-curvatura")
     active.add_argument("--seconds", type=int, choices=range(1, 61), required=True)
@@ -327,6 +363,9 @@ def main():
                 observer.subscribe_plan(args.plan_ms, args.reactivar)
             if initial["temporary"]:
                 raise RuntimeError("temporary gain trial active")
+            if getattr(args, "continuo", False):
+                observer.continuous = ContinuousPatrol(observer.patrol_identity())
+                args.recuperar_sensor = args.recuperar_vencimiento = True
             if getattr(args, "recuperar_sensor", False):
                 observer.sensor_pause = SensorPause()
             if getattr(args, "recuperar_vencimiento", False):

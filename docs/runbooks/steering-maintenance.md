@@ -259,3 +259,54 @@ sigue en 400 ms. Una segunda anomalía en menos de 60 s cancela la sesión.
 El bloqueo de tracción por falla persistente sigue siendo independiente.
 La opción de vencimiento es separada y puede quedar vetada tras datos
 inválidos. No se vuelve a abrir una sesión por pérdida del sensor.
+
+### Modo continuo supervisado durante una patrulla
+
+Versión de banco con ESP32_SALUS `7f0766ab`. Se selecciona explícitamente
+en una recta estable con `compensar-patrulla --continuo` en el cliente
+`steering_maintenance` ya emparejado. Incluye recuperación de sensor, plan,
+huecos de mando y vencimiento aislado. La preferencia dura mientras el
+cliente supervisado sigue vivo dentro de esa patrulla. No se persiste en
+NVS ni se arranca automáticamente al reiniciar. No ordena movimiento ni
+cambia el freno o las ganancias. Para cancelar, usar `pid-original` y
+confirmar estado, perfil y salida del cliente, incluso entre segmentos.
+
+El armado 253 del perfil 5, secuencia 1, no produce pulsos. La ESP32
+mantiene los 400 ms y descarta la autorización al parar. Solo velocidad cero
+aislada (máscara 16, sin pausa de sensor) antes del vencimiento deja motivo
+5 en modo 0. Las demás pérdidas conservan su tratamiento. Un firmware
+anterior rechaza el nuevo armado. El perfil supervisado previo usa 254.
+
+* Con avance y frenado local se solicita pausa 255. La reanudación no
+  libera el freno. Una orden explícita de frenado cancela el cliente.
+* Al terminar con éxito un objetivo se admite velocidad cero y fuente
+  inactiva entre tramos con telemetría vigente y enlace PI confirmado.
+  Se exige observar la orden cero, verificar la misma misión por
+  `/route_executor/get_patrol_mission_state`, revisión, perfil base, modo 0,
+  motivo 5 y token sucesor exacto. Se comprueban durante la espera y antes
+  de usar el nuevo token. Cambiar de misión, pasar a manual, cancelar,
+  pedir retorno, perder enlace o detectar emergencia bloquea el rearmado.
+* Para el nuevo segmento se exige avance autónomo real, sin freno, ventana
+  estable de 1,2 s y dos planes nuevos. El primer envío vuelve a ser 253.
+  Una lectura ambigua o un veto requiere nueva intervención del operador.
+
+Pruebas sin hardware desde ESP32_SALUS con
+`bash tools/test_continuous_patrol.sh /ruta/salus_robot`. Se inyectan tres
+paradas normales y un veto terminal. La reproducción independiente de cuatro
+transiciones grabadas habilitó el chequeo de retorno después de 5,44, 3,37,
+2,29 y 4,23 s. Esa grabación no contiene respuestas del firmware nuevo.
+Falta validar las dos partes juntas en banco y después en patrulla.
+
+### Diagnóstico de odometría de Polo
+
+En la captura del 17/12/2026 hubo tres eventos de odometría vencida entre
+las 21:35 y las 21:43 de Argentina. Al decidir, el árbitro informó 270, 261
+y 279 ms de edad. El grabador ya había recibido muestras de 79, 83 y 48 ms
+de edad aproximada respecto del instante del log. El grabador y el receptor
+son suscriptores diferentes. El registro no demuestra si hubo demora de
+DDS, del ejecutor, del proceso o entre la decisión y su log.
+
+En transiciones POLO_MOTION contrastar odom_stamp_ns con el sello de
+/odometry/local. callback_age_ns incluye desde el sello hasta la entrada al
+callback. held_ns cubre desde la entrada al callback hasta consultar el dato.
+Su suma es odom_age_ns. El umbral de 250 ms y la frenada siguen intactos.

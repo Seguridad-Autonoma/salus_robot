@@ -3,7 +3,7 @@ import struct
 import sys
 import time
 
-from .steering_recovery import expired_reply
+from .steering_recovery import PatrolRecovery, SensorPause, expired_reply
 
 MODES = {"simple": 1, "doble": 2, "suave": 3}
 STATUS, CONFIGURE, STOP = 13, 14, 15
@@ -14,7 +14,8 @@ def decode_state(raw):
         raise ValueError("truncated observer state")
     result, mode, reason, token, version = struct.unpack("<BBBIB", raw)
     if (result or version not in (1, 2, 3, 4) or not token
-            or mode > (5 if version == 4 else 4 if version >= 2 else 3) or reason > 4
+            or mode > (5 if version == 4 else 4 if version >= 2 else 3)
+            or reason > (5 if version == 4 else 4)
             or bool(mode) != (reason == 1)):
         raise ValueError(f"unsupported or rejected observer state {raw.hex()}")
     return dict(mode=mode, reason=reason, token=token, version=version)
@@ -36,6 +37,45 @@ def stop(request, token=None):
             or after["token"] == before["token"]):
         raise RuntimeError("observer stop not confirmed")
     return after
+
+
+class MotionIneligible(RuntimeError):
+    """The paired transmitter withheld the ticket before writing it."""
+
+
+def _next_segment(client, token, clock):
+    guard = client.continuous
+    client.wait(.25)
+    guard.check(clock())
+    if not guard.zero:
+        raise RuntimeError("missing normal stop command")
+    print("PID original, esperando avance de la misma patrulla", file=sys.stderr, flush=True)
+    last_check = float("-inf")
+    while True:
+        guard.check(clock())
+        ready = guard.ready(clock())
+        if ready or clock() - last_check >= 2:
+            if client.request(11) != client.initial_revision:
+                raise RuntimeError("firmware changed during stop")
+            status = client.request(0)
+            if len(status) != 8 or status[0] or status[7]:
+                raise RuntimeError("base profile not confirmed")
+            mission = client.patrol_identity()
+            current = state(client.request)
+            guard.validate(mission, token, current)
+            last_check = clock()
+            if ready and guard.ready(last_check):
+                client.check_autonomous(start=True)
+                if client.plan.code(last_check) != 255:
+                    break
+        client.wait(.1)
+    previous = client.recovery.last_recovery
+    client.recovery = PatrolRecovery()
+    client.recovery.last_recovery = previous
+    client.sensor_pause = SensorPause()
+    guard.stopping = guard.zero = guard.completed = False
+    guard.reset_window()
+    return current["token"]
 
 
 class NotDispatched(RuntimeError):
@@ -115,6 +155,7 @@ def observe(client, mode, seconds, clock=time.monotonic):
         raise RuntimeError("plan recovery requires capability v3")
     recovery = getattr(client, "recovery", None) if patrol else None
     sensor = getattr(client, "sensor_pause", None) if patrol else None
+    continuous = getattr(client, "continuous", None) if patrol else None
     display = PatrolDisplay()
     if recovery:
         # One outstanding request. The ESP32 throttles replies, not renewals.
@@ -129,6 +170,17 @@ def observe(client, mode, seconds, clock=time.monotonic):
     client.check_autonomous(start=True)
     try:
         while not seq or clock() < deadline:
+            if continuous:
+                continuous.check(clock())
+                if continuous.stopping:
+                    if (not seq or sensor.since is not None
+                            or recovery.start is not None):
+                        raise RuntimeError("stop during arming or sensor recovery")
+                    display.end()
+                    token = _next_segment(client, token, clock)
+                    recovery, sensor = client.recovery, client.sensor_pause
+                    seq, paused, last = 0, False, clock()
+                    continue
             if seq:
                 client.check_autonomous(start=False)
             if clock() - last >= (0.38 if active else 1.8):
@@ -140,8 +192,8 @@ def observe(client, mode, seconds, clock=time.monotonic):
                 if not seq:
                     if holding or code == 255:
                         raise RuntimeError("cannot arm sensor recovery while paused")
-                    code = 254
-                elif holding:
+                    code = 253 if continuous else 254
+                elif holding or (continuous and continuous.braking):
                     code = 255
             if code == 255 and not paused:
                 pauses += 1
@@ -154,6 +206,13 @@ def observe(client, mode, seconds, clock=time.monotonic):
             payload = struct.pack("<IHBB", token, seq, profile, code)
             try:
                 raw = client.request(CONFIGURE, payload)
+            except MotionIneligible:
+                if not continuous or seq == 1:
+                    raise
+                client.wait(.1)
+                if not continuous.zero:
+                    raise
+                continue
             except NotDispatched:
                 if not recovery or seq <= 1 or paused:
                     raise
@@ -170,19 +229,24 @@ def observe(client, mode, seconds, clock=time.monotonic):
                 seq = 0
                 last = clock()
                 continue
+            if continuous and seq > 1 and raw == struct.pack(
+                    "<BBBIB", 1, 0, 5, (token + 1) & 0xffffffff or 1, 4):
+                client.wait(.1)
+                if continuous.zero:
+                    continue
             reply = decode_state(raw)
             if patrol and seq == 65535:
                 token = (token + 1) & 0xffffffff or 1
             if (reply["token"] != token or reply["mode"] != profile
                     or reply["version"] != initial["version"]):
                 raise RuntimeError("unexpected observer acknowledgement")
-            if recovery and sensor and code == 254:
+            if recovery and sensor and code in (253, 254):
                 recovery.enable_command_pause()
             if recovery and recovery.start is not None and seq == 1:
                 recovery.confirmed(clock())
                 print("Patrol recovery acknowledged", file=sys.stderr, flush=True)
             if patrol:
-                if code in (254, 255):
+                if code in (253, 254, 255):
                     display.end()
                 else:
                     display.update(clock())
