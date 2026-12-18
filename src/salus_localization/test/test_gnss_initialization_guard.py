@@ -191,12 +191,12 @@ def test_fault_is_latched_and_relocalization_needs_stopped_fix_history():
             feed(node, t, measured_heading=0)
         assert node.policy.state == State.TRACKING
         for i in range(10):
-            feed(node, 1.6+i*.1, x=3.53, stationary=False)
+            feed(node, 1.6+i*.1, x=2., stationary=False)
         assert node.policy.state == State.FAULT
         assert node.pause_pub.messages[-1].data
         assert not node.relocalize(None, Trigger.Response()).success
         for i in range(10):
-            feed(node, 2.6+i*.1, x=3.53, stationary=True)
+            feed(node, 2.6+i*.1, x=2., stationary=True)
         assert node.relocalize(None, Trigger.Response()).success
         assert node.pause_latched
         assert node.policy.state == State.WAIT_POSITION
@@ -205,7 +205,7 @@ def test_fault_is_latched_and_relocalization_needs_stopped_fix_history():
         rclpy.shutdown()
 
 
-def test_reverse_invalidates_entry_without_altering_position_covariance():
+def test_reverse_preserves_alignment_without_altering_position_covariance():
     rclpy.init()
     node = GnssInitializationGuard()
     try:
@@ -215,11 +215,15 @@ def test_reverse_invalidates_entry_without_altering_position_covariance():
         drive = node.drive
         drive.reverse_requested = True
         node.on_drive(drive)
+        assert node.reverse_coasting
+        feed(node, 1.6, stationary=False)
+        assert node.reverse_coasting and node.reverse is None
         gps = feed(node, 1.7)
+        assert not node.reverse_coasting
         assert gps.pose.covariance[0] == .01
         assert node.position_pub.messages[-1].pose.covariance[0] == .01
         assert node.position_pub.messages[-1].pose.covariance[7] == .01
-        assert not node.policy.route_ready(1.7)
+        assert node.policy.route_ready(1.71)
         for t in (2., 2.4, 2.8):
             feed(node, t)
         assert node.position_pub.messages[-1].pose.covariance[0] == .01
@@ -279,7 +283,7 @@ def test_reverse_propagates_only_local_rotation_without_confirming_course():
         heading = node.heading_pub.messages[-1]
         assert math.isclose(heading.orientation.z, math.sin(.7/2))
         assert node.policy.accepted_headings == n
-        assert not node.policy.route_ready(1.61)
+        assert node.policy.route_ready(1.61)
         size = len(node.heading_pub.messages)
         sample(1.62, 0.)  # local reset
         sample(2.2, 0.)   # telemetry expired
@@ -287,6 +291,36 @@ def test_reverse_propagates_only_local_rotation_without_confirming_course():
         node.on_drive(drive)
         sample(2.3, 0.)
         assert len(node.heading_pub.messages) == size
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+def test_admission_with_live_imu_and_after_gyro_interruption():
+    rclpy.init()
+    node = GnssInitializationGuard()
+    try:
+        node.position_pub, node.heading_pub, node.status_pub, node.pause_pub = (Capture() for _ in range(4))
+
+        def observe(t, heading=None):
+            node.now = lambda: t
+            imu = Imu()
+            stamp(imu, t)
+            node.on_imu(imu)
+            feed(node, t, measured_heading=heading)
+            node.publish_state(t+.01)
+            return {v.key: v.value for v in node.status_pub.messages[-1].status[0].values}['route_ready']
+
+        for t in (1., 1.1, 1.2, 1.3, 1.4, 1.5):
+            observe(t, 0.)
+        for i in range(2, 68):
+            assert observe(1.+i*.5) == 'True'
+        feed(node, 35.)
+        feed(node, 35.5)
+        assert observe(36.) == 'False'
+        for t in (36.1, 36.2, 36.3):
+            ready = observe(t, 0.)
+        assert ready == 'True'
     finally:
         node.destroy_node()
         rclpy.shutdown()

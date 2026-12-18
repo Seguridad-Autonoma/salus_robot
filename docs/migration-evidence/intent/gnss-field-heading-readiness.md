@@ -87,3 +87,40 @@ sintéticos sobre la misma recta. No se operó sobre el rover.
   vez confirmada la localización. No arrancar automáticamente.
 
 Decisión del 15 de diciembre de 2026. El cambio de interfaz queda aplazado.
+
+## Actualización del 17 de diciembre de 2026
+
+Objetivo operativo: evitar que un salto GNSS desplace la estimación global
+y provoque una corrección de trayectoria. La prueba manual de 5f73634
+registró 128685 mensajes en tres segmentos SQLite verificados. Se adquirió
+rumbo, no se invirtió al retroceder y el U-turn acumuló 181°. Se observó
+recuperación de posición al frenar en reversa y correcciones bruscas de
+rumbo en curva. Los cambios experimentales de odometría y covarianza
+quedan fuera de este corte. No se modificó la configuración por defecto.
+
+La versión de campo perdía el permiso tras 30 s sin nuevo curso. Ahora
+conserva la confirmación con seguimiento sano y exige una IMU vigente.
+La admisión queda suspendida durante la reversa hasta detectar la parada.
+El límite anterior de 3 m dejaba entrar un desplazamiento de 2 m mediante
+correcciones sucesivas. En seguimiento se rechazan residuales de al menos
+1 m frente a la predicción, con margen para un salto de 2 m. Se conserva
+la adquisición inicial y el fallo por diez discrepancias coherentes.
+Se descarta el curso GNSS en recuperación y degradación.
+
+Reproducción del registro privado en Humble aislado con ROS_LOCALHOST_ONLY=1
+y ROS_DOMAIN_ID dedicado, mediante tools/gnss_initialization/replay_guard.py
+con la opción --manual. En un ensayo adicional con los callbacks activos
+y publicadores capturados se sumaron 2 m en X a /odometry/gps, desde
+1797558853 y 1797558875 (en marcha y detenido). En ambos casos:
+
+- Una muestra desplazada se rechazó sin pausa. Se recuperó TRACKING.
+- Ocho muestras desplazadas no produjeron publicaciones de posición ni pausa.
+- Doce muestras desplazadas no produjeron publicaciones de posición. Hubo
+  solicitud de pausa a los 4,67 s del inicio del ensayo y FAULT enclavado.
+- Cuatro segundos sin datos GNSS causaron degradación y recuperación sin pausa.
+
+La prueba conserva la predicción grabada y no recalcula el curso desde el
+fix alterado. Verifica decisiones del guard, no la trayectoria en lazo cerrado,
+el frenado ni una patrulla. No se añadió una pausa por plazo fijo sin GPS.
+Una pérdida prolongada sin discrepancias coherentes sigue siendo una
+limitación. Validar por separado antes de habilitar active por defecto.

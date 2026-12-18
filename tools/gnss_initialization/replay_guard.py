@@ -11,9 +11,10 @@ from rosidl_runtime_py.utilities import get_message
 from salus_localization.gnss_initialization_guard import GnssInitializationGuard
 
 
-def replay(node, directory):
+def replay(node, directory, *, manual=False):
     callbacks = {
         '/odometry/global': node.on_estimate,
+        '/salus/imu/data': node.on_imu,
         '/odometry/local_global': node.on_local,
         '/controller/drive_telemetry': node.on_drive,
         '/salus/gps/fix': node.on_fix,
@@ -78,7 +79,7 @@ def replay(node, directory):
                         print('recorded start', round(now-first, 3), 'ready', ready)
                 else:
                     callbacks[name](message)
-    if set(callbacks) - seen or not start_requests:
+    if set(callbacks) - seen or (not manual and not start_requests):
         raise ValueError('Missing guard inputs or loop events')
     print('Local reverse estimates', len(reverse_stamps))
     print('Recorded starts', start_requests, 'transitions', node.transitions)
@@ -87,13 +88,14 @@ def replay(node, directory):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('directory', type=Path)
+    parser.add_argument('--manual', action='store_true', help='Allow recordings without route starts')
     args = parser.parse_args()
     if os.getenv('ROS_LOCALHOST_ONLY') != '1' or not os.getenv('ROS_DOMAIN_ID'):
         parser.error('Use an isolated container and a dedicated ROS_DOMAIN_ID')
     rclpy.init()
     guard = GnssInitializationGuard()
     try:
-        replay(guard, args.directory)
+        replay(guard, args.directory, manual=args.manual)
     finally:
         guard.destroy_node()
         rclpy.shutdown()

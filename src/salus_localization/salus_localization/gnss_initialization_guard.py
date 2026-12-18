@@ -33,6 +33,8 @@ class GnssInitializationGuard(Node):
         self.estimate = self.fix = self.rtk = self.drive = None
         self.rtk_received_at = None
         self.last_clock = None
+        self.reverse_coasting = False
+        self.imu_stamp = None
         self.reverse = None
         self.last_estimate_stamp = None
         self.last_correction = None
@@ -47,6 +49,7 @@ class GnssInitializationGuard(Node):
         durable = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                              durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pause_pub = self.create_publisher(Bool, '/localization/gnss_guard/pause_due', durable)
+        self.create_subscription(Imu, '/salus/imu/data', self.on_imu, qos_profile_sensor_data)
         self.create_subscription(Odometry, '/odometry/local_global', self.on_local, 10)
         self.create_subscription(Odometry, '/odometry/global', self.on_estimate, 10)
         self.create_subscription(NavSatFix, '/salus/gps/fix', self.on_fix, qos_profile_sensor_data)
@@ -63,6 +66,8 @@ class GnssInitializationGuard(Node):
         if self.last_clock is not None and now < self.last_clock - 0.05:
             established = self.policy.position_established and self.policy.heading_established
             self.policy.reset()
+            self.reverse_coasting = False
+            self.imu_stamp = None
             self.reverse = None
             self.estimate = self.fix = self.rtk = self.drive = None
             self.rtk_received_at = None
@@ -110,11 +115,26 @@ class GnssInitializationGuard(Node):
         stamp = msg.stamp.sec + msg.stamp.nanosec / 1e9
         if msg.fresh and msg.reverse_requested and self.fresh(stamp, now, .5):
             self.policy.observe_reverse(stamp)
+            self.reverse_coasting = True
             if self.reverse is None:
                 self.reverse = ReverseHeading()
         elif msg.fresh and not msg.reverse_requested and self.fresh(stamp, now, .5):
             self.reverse = None
+            if self.stationary(now):
+                self.reverse_coasting = False
         self.policy.check_standstill(self.stationary(now))
+
+    def on_imu(self, msg):
+        now, stamp = self.now(), stamp_s(msg)
+        if not self.fresh(stamp, now, .5) or (self.imu_stamp is not None and stamp <= self.imu_stamp):
+            return
+        if self.imu_stamp is None or stamp - self.imu_stamp > 1.:
+            self.policy.lose_heading_confirmation()
+        if not (math.isfinite(msg.angular_velocity.z) and msg.angular_velocity_covariance[0] >= 0):
+            self.policy.lose_heading_confirmation()
+            self.imu_stamp = None
+            return
+        self.imu_stamp = stamp
 
     def on_local(self, msg):
         """Propagate heading without treating wheel/IMU turns as GNSS evidence."""
@@ -276,8 +296,12 @@ class GnssInitializationGuard(Node):
         values = {
             'mode': self.mode, 'state': p.state.value,
             'route_ready': (p.route_ready(now) and self.quality(now, now)
-                            and self.estimate is not None and not self.pause_latched),
+                            and self.estimate is not None and not self.pause_latched
+                            and self.fresh(stamp_s(self.estimate), now, .5)
+                            and self.imu_stamp is not None and self.fresh(self.imu_stamp, now, .5)
+                            and not self.reverse_coasting),
             'reverse_requested': self.reverse is not None,
+            'waiting_for_reverse_stop': self.reverse_coasting and self.reverse is None,
             'heading_age_s': (now - p.last_accepted_heading
                               if p.last_accepted_heading is not None else None),
             'position_established': p.position_established, 'heading_established': p.heading_established,

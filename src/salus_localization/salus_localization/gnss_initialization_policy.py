@@ -10,7 +10,8 @@ import math
 from .gnss_recapture_policy import angle_delta, good_fix
 
 
-ROUTE_HEADING_MAX_AGE_S = 30.0
+# Residual against the EKF prediction, never distance between successive fixes.
+POSITION_REJECTION_M = 1.0
 
 
 class State(str, Enum):
@@ -77,12 +78,17 @@ class GnssInitializationPolicy:
         self.accepted_positions = self.rejected_positions = 0
         self.accepted_headings = self.rejected_headings = 0
 
+    def lose_heading_confirmation(self):
+        """Require new course evidence for admission after sensor interruption."""
+        self.route_heading_count = 0
+        self.alignment_count = 0
+        self.last_heading = None
+
     def observe_reverse(self, stamp):
-        """Do not reuse a pre-reverse course to select a new route entry."""
+        """Discard pending course samples but retain a confirmed chassis heading."""
         if not math.isfinite(stamp) or stamp <= 0:
             return
         self.last_reverse_stamp = max(stamp, self.last_reverse_stamp or 0.)
-        self.route_heading_count = 0
         self.last_heading = None
         self.alignment_count = 0
 
@@ -91,7 +97,7 @@ class GnssInitializationPolicy:
         return (self.state == State.TRACKING and self.heading_established
                 and self.position_established and self.route_heading_count >= 3
                 and self.last_accepted_heading is not None
-                and 0 <= now - self.last_accepted_heading <= ROUTE_HEADING_MAX_AGE_S
+                and self.last_accepted_heading <= now
                 and self.last_position_stamp is not None
                 and 0 <= now - self.last_position_stamp <= 1.)
 
@@ -196,7 +202,7 @@ class GnssInitializationPolicy:
             return self._result('positions', None, 'persistent_discrepancy')
 
         if self.state in (State.TRACKING, State.RECOVERING, State.DEGRADED):
-            if error > 3.0:
+            if error >= POSITION_REJECTION_M:
                 self.good_positions = 0
                 self.discrepancy_count = min(self.coherent_count, self.discrepancy_count + 1)
                 if self.discrepancy_count >= 10:
@@ -242,6 +248,8 @@ class GnssInitializationPolicy:
     def heading(self, stamp, measured, predicted, *, quality=True):
         if not math.isfinite(stamp) or stamp <= 0:
             return self._result('headings', None, 'invalid_timestamp')
+        if self.state in (State.RECOVERING, State.DEGRADED):
+            return self._result('headings', None, 'position_not_trusted')
         if self.last_reverse_stamp is not None and stamp <= self.last_reverse_stamp:
             return self._result('headings', None, 'pre_reverse_heading')
         if self.last_heading_stamp is not None and stamp <= self.last_heading_stamp:
@@ -275,8 +283,6 @@ class GnssInitializationPolicy:
             if self.last_heading_error > math.radians(5):
                 self.alignment_count = 0
             self.last_heading = (stamp, measured, predicted)
-        if self.last_accepted_heading is None or stamp - self.last_accepted_heading > ROUTE_HEADING_MAX_AGE_S:
-            self.route_heading_count = 0
         self.last_accepted_heading = stamp
         if self.last_heading_error <= math.radians(5):
             self.route_heading_count = min(3, self.route_heading_count + 1)
