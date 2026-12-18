@@ -520,3 +520,28 @@ No se permite guardar este ensayo. Se invalida el candidato temporal
 anterior para impedir un guardado equivocado. Tras una pérdida de enlace
 comprobar leer-perfil y estado antes de otro intento. No encadenar pruebas
 para exceder los límites. Un perfil fijo guardado y un ensayo son distintos.
+
+#### PWM durante el ensayo de dos ganancias
+
+Con la misma autorización y supervisión, agregar `--capture par.json` a
+`probar-par` para una sola ventana. Usar una ruta nueva, directorio escribible,
+sin otro cliente y búfer libre. Si está congelado, descargar y verificar la
+copia antes de desarmar. Esta opción necesita al menos 7 s para precarga,
+disparo y confirmación. El ensayo sin captura conserva el rango de 1 a 60 s.
+
+Se dispara por tiempo tras al menos 2,1 s de precarga, manteniendo los
+latidos. La consulta de estado guarda el ciclo de referencia y las órdenes
+de Jetson con el búfer congelado y el par temporal aún activo. Se descargan
+los 128 ciclos solo después de comprobar la restauración. Un fallo no borra
+el búfer. Revisar estado y perfil antes de recuperar datos o repetir. El
+opcode 10 devuelve ganancias, el indicador temporal se obtiene del estado
+confirmado durante el ensayo. El campo capture.temporary corresponde a ese
+instante, no al estado actual. Consultar pair_trial.restored para la reversión.
+
+Validar con tools/capture_steering_pwm.py y conservar el bag. Seleccionar
+muestras con flags 3, sin límites, ángulo válido y ciclos consecutivos.
+La ventana nominal de 3,84 s cubre 64 muestras previas y 64 a partir del
+disparo. El período de 30 ms es nominal. Para ajustar la respuesta del motor
+usar diferencias de ciclos entre PWM y ángulo del mismo búfer. Para alinear
+con ROS conservar los dos tiempos de la consulta y cuantificar su incertidumbre.
+No inferir latencia exacta Jetson-motor del punto medio de la respuesta.

@@ -236,16 +236,25 @@ def arm_capture(observer, trigger):
     checked(observer.request(1, bytes([trigger_mask[trigger]])))
 
 
-def download(observer, output):
+def capture_anchor(observer):
     sent = time.time()
     position = status(observer.request(0))
     received = time.time()
+    return sent, received, position, list(observer.commands), list(observer.final)
+
+
+def download(observer, output, *, pair=None, anchor=None):
+    sent, received, position, commands, final = anchor or capture_anchor(observer)
     if position["capture"] != "frozen":
         raise RuntimeError("no completed capture")
-    commands = list(observer.commands)
-    final = list(observer.final)
     gains = profile(observer.request(10))
     revision = observer.request(11).decode("ascii")
+    if pair:
+        # Opcode 10 returns gains only. The temporary bit comes from opcode 0
+        # while the trial is still active and the buffer already frozen.
+        gains["temporary"] = position["temporary"]
+        if revision != pair["revision"] or gains != pair["applied"]:
+            raise RuntimeError("trigger profile or revision mismatch, buffer retained")
     samples = []
     for index in range(position["samples"]):
         raw = observer.request(3, bytes([index]))
@@ -261,8 +270,13 @@ def download(observer, output):
             "pwm_percent": pwm,
             "flags": flags,
         })
+    if pair and (len(samples) != 128 or position["trigger_index"] != 64 or any(
+            (s["cycle"] - samples[0]["cycle"]) % 65536 != i or abs(s["pwm_percent"]) > 100
+            for i, s in enumerate(samples))):
+        raise RuntimeError("incomplete or inconsistent PWM window, buffer retained")
     with Path(output).open("x") as out:
         json.dump({
+            **({"pair_trial": pair} if pair else {}),
             "wire_version": 1,
             "firmware_revision": revision,
             "capture": position,
@@ -292,6 +306,19 @@ def capture(observer, args):
 
 def run_trial(observer, args):
     paired = getattr(args, "operation", "") == "probar-par"
+    pair = anchor = triggered = None
+    if paired and args.capture is not None:
+        if args.seconds < 7 or not str(args.capture):
+            raise ValueError("paired PWM capture requires an output and at least 7 seconds")
+        path = Path(args.capture)
+        if path.exists() or path.is_symlink():
+            raise FileExistsError(path)
+        if not path.parent.is_dir():
+            raise ValueError("capture directory missing")
+        if (status(observer.request(0))["capture"] != "off"
+                or steering_observer.state(observer.request)["mode"]):
+            raise RuntimeError("capture or friction observer occupied")
+        pair = dict(revision=observer.request(11).decode("ascii"))
     if paired:
         payload = pair_trial(args.kp, args.ki, args.seconds)
         previous = profile(observer.request(5))
@@ -314,7 +341,11 @@ def run_trial(observer, args):
                 for k in ("kp", "ki"))):
             raise RuntimeError("unexpected temporary PI pair")
         print(json.dumps(applied), flush=True)
-        if args.capture:
+        if pair:
+            pair.update(applied=applied, baseline=previous, confirmed_unix_s=time.time())
+            arm_capture(observer, "manual")
+            armed = time.monotonic()
+        elif args.capture:
             arm_capture(observer, "both")
         until = time.monotonic() + args.seconds
         while time.monotonic() < until:
@@ -324,6 +355,15 @@ def run_trial(observer, args):
             if renewal[0] == 3:
                 break
             checked(renewal)
+            # One short request per renewal. No bulk reads under temporary gains.
+            if pair and triggered is None and time.monotonic() - armed >= 2.1:
+                checked(observer.request(2))
+                triggered = time.monotonic()
+            elif (pair and triggered is not None and anchor is None
+                  and time.monotonic() - triggered >= 2.1):
+                anchor = capture_anchor(observer)
+                if not anchor[2]["temporary"] or anchor[2]["capture"] != "frozen":
+                    raise RuntimeError("PWM window not confirmed under temporary PI")
     finally:
         if changed:
             checked(observer.request(7))
@@ -332,7 +372,12 @@ def run_trial(observer, args):
                 if restored != previous:
                     raise RuntimeError("PI baseline restoration not confirmed")
                 print(json.dumps({"restored": restored}), flush=True)
-    if args.capture:
+    if pair:
+        if anchor is None:
+            raise RuntimeError("trial ended before PWM confirmation")
+        pair.update(restored=restored, restoration_confirmed_unix_s=time.time())
+        download(observer, args.capture, pair=pair, anchor=anchor)
+    elif args.capture:
         download(observer, args.capture)
 
 
@@ -385,7 +430,7 @@ def main():
         pair.add_argument("--" + key, type=int, required=True,
                           choices=[i for i in range(-10, 11) if i], help="signed percent")
     pair.add_argument("--seconds", type=int, choices=range(1, 61), default=20)
-    pair.set_defaults(capture=None)
+    pair.add_argument("--capture", help="save a 128-cycle PWM window after rollback")
     args = parser.parse_args()
     if getattr(args, "percent", None) == 0:
         parser.error("profile delta must be nonzero")
