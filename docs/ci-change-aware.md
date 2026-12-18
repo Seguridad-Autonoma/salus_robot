@@ -1,37 +1,28 @@
-# CI change-aware para Pull Requests
+# CI de Pull Requests
 
-El CI de Pull Requests mantiene un `fast gate` obligatorio y selecciona los
-smokes de integración según las fronteras modificadas. La selección es
-deliberadamente conservadora: cualquier ruta desconocida o frontera compartida
-cae en `FULL` y ejecuta la suite completa.
+Cada PR ejecuta `classify-changes` y termina con `ci-gate`. El primero valida el
+repositorio, prueba el selector y calcula la selección sobre el diff de la rama.
+El segundo exige éxito del clasificador y de cada job seleccionado. Solo acepta
+`skipped` cuando el plan lo indica. Este es el nombre estable para una futura
+regla de protección de rama.
 
-El selector vive en `tools/ci_select_smokes.py` y su matriz está cubierta por
-`tools/test_ci_smoke_selection.py`. El job `classify-changes` publica en logs y
-en el Job Summary los archivos detectados, la clasificación, smokes
-seleccionados/omitidos y las razones.
+## Cuándo se compila
 
-## Fast gate obligatorio
+Un PR que modifica únicamente el README de la raíz o Markdown directamente en
+`docs/` puede terminar sin Docker. Los runbooks, las fichas de intención y
+otros documentos anidados pueden ser entradas de pruebas y conservan el build.
+Cualquier cambio adicional se evalúa con el selector conservador.
 
-`build-unit` se ejecuta para todo PR, incluso cambios sólo de documentación, e
-incluye:
-
-- `tools/validate_repository.py`;
-- `colcon build`;
-- lint y tests registrados por `colcon test`;
-- `tools/test_smoke_harness.sh`.
-
-Los smokes seleccionados no dependen de que `build-unit` termine. El workflow
-actual tiene tres tipos de job: `classify-changes`, `build-unit` y el job
-dinámico `smoke`, cuyo nombre visible es `smoke / <id>` para cada entrada de la
-matriz. Cada job de smoke conserva su propio build aislado, por lo que
-`build-unit` y los jobs `smoke / <id>` pueden empezar en paralelo después de
-`classify-changes`. Un fallo del fast gate sigue fallando el workflow completo.
+`build-unit` ejecuta `tools/test.sh`, que valida la estructura, compila el
+workspace, ejecuta pruebas de herramientas, lint y tests de paquetes, y verifica
+el harness. Los tiempos de compilación y pruebas se registran por separado.
+Los smokes arrancan en paralelo con este job.
 
 ## Matriz de selección
 
 | Cambio | Smokes seleccionados |
 | --- | --- |
-| `docs/**`, `README.md`, `AGENTS.md`, metadatos editoriales conocidos | ninguno; sólo fast gate |
+| `docs/**`, `README.md`, `AGENTS.md`, metadatos editoriales conocidos | ninguno, con build salvo la excepción anterior |
 | `src/salus_control/**` | control, safety, integration |
 | `src/salus_localization/**` | canonical localization, sensor selection, integration, canonical navigation |
 | `src/salus_navigation/**` | safety, integration, canonical navigation |
@@ -99,28 +90,68 @@ por defecto. El diff desactiva la detección de renames para clasificar tanto la
 ruta eliminada como la nueva; mover un archivo no puede ocultar su frontera de
 origen.
 
-El nightly conserva su workflow y repeticiones existentes. El listado de smokes
-que imprime el selector, el Job Summary y el JSON se deriva del mismo universo
-efectivo que alimenta `smoke_matrix`; así, un contexto `full` puede mostrar los
-escenarios pesados que realmente ejecutará.
+## Grupos y resultados
 
-## Agregación de resultados
+Para PR y push a main se distribuyen los escenarios seleccionados por orden
+alternado del registro en hasta dos runners. Un cambio estructural ejecuta
+seis escenarios con tres compilaciones totales, contando la de build-unit.
+El push conserva la cobertura sobre el commit integrado, incluso si fue directo.
+El disparo manual de CI mantiene los 15 escenarios de `full` en jobs individuales.
 
-Los jobs de smoke conservan los pasos existentes, pero sólo ejecutan los
-escenarios seleccionados. El agregador recibe `WORKSPACE` y únicamente los
-smokes que debían correr; un paso omitido intencionalmente no se interpreta
-como fallo.
+`tools/run_ci_group.py` invoca el runner registrado en procesos independientes.
+Cada escenario conserva dominio DDS, partición de simulación, presupuesto,
+limpieza y evidencia propios. Si falla uno, los demás continúan y el grupo
+termina en rojo. El resumen muestra el resultado y la duración por escenario.
+Los artefactos se descargan por grupo. Para reproducir el plan completo de PR:
 
-## Builds duplicados
+```bash
+python3 tools/ci_select_smokes.py --context pr --full-reason local --json
+python3 tools/run_ci_group.py --context ci control sensor_selection integration
+python3 tools/run_ci_group.py --context ci localization_canonical safety navigation_canonical
+```
 
-Este cambio no cachea ni transfiere `build/`, `install/` o `log/`. El workflow
-actual tiene un build del `build-unit` y un build propio por cada job
-`smoke / <id>` seleccionado; no existen jobs llamados `simulation-core` ni
-`navigation-missions`.
+## Aislamiento de las pruebas de paquetes
 
-Se prioriza primero el ahorro por selección y paralelismo porque compartir
-`install/` exige una clave de invalidación y un formato de artifact
-reproducibles. Además, hacer que los smokes esperen el artifact de `build-unit`
-volvería a serializar el camino crítico. Una optimización futura debe medir el
-costo real de empaquetado/transferencia frente a recompilar y demostrar que no
-introduce estado stale.
+Los tests de descripción, entrega RTK, composición, localización, monitor de
+colisión y navegación que eligen dominio por PID usan respectivamente los
+intervalos 1–9, 10–19, 20–29, 30–39, 40–69 y 70–99. Así se separan entre
+paquetes y evitan los puertos efímeros habituales de Linux. El cambio responde
+al [fallo de Cyclone DDS en el puerto 41150](https://github.com/Seguridad-Autonoma/salus_robot/actions/runs/50392745732/job/155474988398).
+Dos copias simultáneas del mismo test en un host todavía pueden coincidir.
+Los smokes usan el asignador independiente de `run_smoke.sh` en otros runners.
+
+## Caché y medición
+
+El paso compartido de preparación restaura capas de BuildKit y objetos de
+ccache. Solo el job build-unit de push a main guarda objetos tras pasar sus
+pruebas. La clave separa arquitectura, Dockerfile, dependencias y configuración
+de compilación. ccache comprueba contenido del compilador y entradas de cada
+unidad. El límite local es 300 MB. Cada runner genera sus propios directorios
+build, install y log. La configuración de Compose que activa ccache es exclusiva
+de CI. Para invalidar la caché completa, incrementar la versión de la clave
+en `.github/actions/prepare/action.yml`.
+
+Comparar al menos 20 ejecuciones por tamaño de selección y distinguir caché
+fría de caliente. Medir mediana y p90 hasta ci-gate, reintentos, aciertos
+de ccache y suma de minutos de jobs. La muestra inicial del 8 al 18 de
+diciembre de 2026 tuvo 46 ejecuciones verdes con mediana de 328 s y p90 de
+595 s incluyendo reintentos. Si el agrupamiento introduce interferencia,
+reproducir el escenario aislado antes de cambiar sus aserciones.
+
+## Confiabilidad nocturna
+
+El disparo programado conserva todos los escenarios nocturnos. En la ejecución
+[50277227979](https://github.com/Seguridad-Autonoma/salus_robot/actions/runs/50277227979)
+patrol_battery falló 10 de 10 veces. Se mantiene una prueba diagnóstica por
+noche hasta investigar el retorno a HOME. Recuperar las diez repeticiones
+cuando el caso aislado vuelva a pasar y comprobar la estabilidad. Routes y
+snapshot conservan diez repeticiones para detectar fallos intermitentes.
+Cada job informa cuántas pasaron y fallaron. Todo fallo conserva estado rojo.
+
+Para aislar un escenario, elegir Nightly smoke reliability en Actions y
+completar `scenario` y opcionalmente `repetitions`. Dejar ambos vacíos aplica
+la matriz y presupuestos del registro. La selección se puede verificar sin ROS:
+
+```bash
+python3 tools/smoke_registry.py --nightly-matrix --nightly-scenario patrol_battery --nightly-repetitions-override 3
+```

@@ -100,5 +100,5 @@ and an accessible E-stop.
 - real/sim behavior and failure modes have tests;
 - migration status and relevant ADRs are updated.
 - the PR records intent, scope, evidence, limitations and hardware status;
-- `build-unit`, `simulation-core` and `navigation-missions` are green when
-  required by the changed boundaries.
+- `ci-gate` and all selected build and smoke jobs are green according to
+  [the CI selection rules](docs/ci-change-aware.md).

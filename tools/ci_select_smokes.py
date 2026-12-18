@@ -254,9 +254,34 @@ def classify(
     )
 
 
+def smoke_groups(selection: Selection) -> list[dict[str, str]]:
+    selected, _ = _smoke_lists(selection)
+    if selection.context == "full":
+        return [{"id": name, "scenarios": name} for name in selected]
+    # Alternate in registry order to separate integration and navigation.
+    return [
+        {"id": f"group-{i + 1}", "scenarios": " ".join(selected[i::2])}
+        for i in range(min(2, len(selected)))
+    ]
+
+
+def docs_only(selection: Selection) -> bool:
+    # Nested intent sheets and runbooks can be executable test inputs.
+    return (
+        selection.context == "pr" and not selection.full_ci
+        and bool(selection.changed_files) and not selection.smokes
+        and all(
+            path == "README.md" or (Path(path).parent == Path("docs") and path.endswith(".md"))
+            for path in selection.changed_files
+        )
+    )
+
+
 def outputs(selection: Selection) -> dict[str, str]:
     selected, _ = _smoke_lists(selection)
     data = {
+        "run_build": str(not docs_only(selection)).lower(),
+        "group_matrix": json.dumps({"include": smoke_groups(selection)}, separators=(",", ":")),
         "classification": selection.classification,
         "full_ci": str(selection.full_ci).lower(),
         "run_simulation_core": str(selection.run_simulation_core).lower(),
@@ -286,11 +311,9 @@ def _write_summary(path: str, selection: Selection) -> None:
         handle.write("## Change-aware CI selection\n\n")
         handle.write(f"- Classification: {selection.classification}\n")
         handle.write(f"- FULL CI fallback: {str(selection.full_ci).lower()}\n")
-        handle.write(
-            "- Jobs: build-unit always; "
-            + (f"{len(selected)} smoke matrix job(s)" if selected else "smoke matrix skipped")
-            + "\n"
-        )
+        handle.write(f"- Build required: {not docs_only(selection)}\n")
+        for group in smoke_groups(selection):
+            handle.write(f"- {group['id']}: {group['scenarios']}\n")
         handle.write("- Selected smokes: " + (", ".join(selected) or "_none_") + "\n")
         handle.write("- Skipped smokes: " + (", ".join(skipped) or "_none_") + "\n\n")
         handle.write("### Changed files\n\n")

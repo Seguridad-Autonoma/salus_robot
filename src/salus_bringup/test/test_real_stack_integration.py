@@ -16,7 +16,7 @@ import pytest
 
 _DOMAIN_ID = os.environ.get(
     "SALUS_REAL_STACK_INTEGRATION_DOMAIN_ID",
-    str(20 + (os.getpid() % 180)),
+    str(20 + (os.getpid() % 10)),
 )
 
 rclpy = pytest.importorskip("rclpy")

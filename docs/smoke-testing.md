@@ -36,7 +36,7 @@ distancia recorrida durante `JOIN_LOOP`, distancia al target, último comando
 seguro/final y el historial de path-health. Estos campos son evidencia de
 fallo; no sustituyen ni suavizan las aserciones de fase y retorno HOME.
 
-En un PR, `build-unit` es obligatorio y la matriz de smokes ejecuta sólo los
+En un PR, `ci-gate` verifica el build cuando corresponde y los grupos de
 escenarios funcionales seleccionados por
 [`ci-change-aware.md`](ci-change-aware.md). Cambios compartidos o desconocidos
 caen en FULL CI funcional.
