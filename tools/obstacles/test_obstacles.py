@@ -1,5 +1,7 @@
 from pathlib import Path
 import tempfile
+import subprocess
+import os
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -8,6 +10,17 @@ from metrics import bypass_timing, first_return, matched, envelope, active, clas
 
 
 class Tests(unittest.TestCase):
+    def test_queue_requires_existing_lock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / 'reports'
+            run = subprocess.run(
+                ['bash', 'tools/nav_eval.sh', 'obstacles', tmp, str(target), 'libre'],
+                env=dict(os.environ, SALUS_ROOT=tmp), capture_output=True, text=True)
+            self.assertEqual(run.returncode, 2)
+            self.assertIn('lock compartido', run.stderr)
+            self.assertFalse(target.exists())
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
     def test_world(self):
         with tempfile.TemporaryDirectory() as d:
             for name in MATRIX['cases']:

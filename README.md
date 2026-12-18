@@ -2,6 +2,8 @@
 
 [Simular Patrulla Sencilla Polo con Gazebo y RViz](docs/SIMULACION_PATRULLA_POLO.md)
 
+[Batería de 16 escenarios de obstáculos en Gazebo](tools/obstacles/README.md) · instalación, cola compartida e informes visuales
+
 Monorepo ROS 2 del robot terrestre autónomo SALUS.
 
 > **Estado:** migración incremental. El corte de control/batería funciona en

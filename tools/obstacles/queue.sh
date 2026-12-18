@@ -5,7 +5,27 @@ root=${SALUS_ROOT:-"$HOME/Desktop/SALUS"}
 lock=$root/artifacts/pr-opt-20261217/trace391-cyclone/serial.lock
 build=$(realpath "${1:?Release build}")
 out=$(realpath -m "${2:?external output}")
-[[ -f $lock && $out != "$PWD"* ]]
+[[ -f $lock && -w $lock ]] || { echo "Falta el lock compartido o no es escribible: $lock" >&2; exit 2; }
+[[ $out != "$PWD" && $out != "$PWD/"* ]] || { echo "Usá una salida fuera del repositorio" >&2; exit 2; }
+[[ -s $build/polo.commit && -s $build/polo.image && -d $build/install ]] || {
+    echo "Build Release incompleto: $build" >&2; exit 2;
+}
+python3 -c 'import shapely.geometry' || { echo "Instalá tools/obstacles/requirements.txt" >&2; exit 2; }
+names=$(python3 tools/obstacles/fixture.py)
+if [[ ${3:-all} == all ]]; then
+    (( $# <= 3 )) || { echo "Usá all sin otros escenarios" >&2; exit 2; }
+    read -ra cases <<<"$names"
+else
+    cases=("${@:3}")
+    for name in "${cases[@]}"; do
+        if [[ $name == polo_privado ]]; then
+            [[ -f ${SALUS_POLO_LOCAL:-} ]] || { echo "Falta SALUS_POLO_LOCAL" >&2; exit 2; }
+        elif [[ ! $name =~ ^[a-z0-9_]+$ || " $names " != *" $name "* ]]; then
+            echo "Caso desconocido. Opciones: $names" >&2
+            exit 2
+        fi
+    done
+fi
 mkdir -p "$out"
 python3 -m unittest discover -s tools/obstacles > "$out/tests.log" 2>&1
 export SALUS_POLO_DDS=cyclone SALUS_TRIAL_RVIZ=false
@@ -54,9 +74,4 @@ cleanup(){
     exec 9>&-
 }
 trap 'exit 130' INT TERM
-if [[ ${3:-all} == all ]]; then
-    for name in $(python3 tools/obstacles/fixture.py); do run "$name"; done
-else
-    shift 2
-    for name in "$@"; do run "$name"; done
-fi
+for name in "${cases[@]}"; do run "$name"; done

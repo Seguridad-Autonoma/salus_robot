@@ -2,22 +2,120 @@
 
 Extensión de `tools/nav_eval.sh` para misiones coordinadas. El modo normal de evaluación observa metas individuales. Esta variante usa el lanzador consolidado de Polo, sus servicios de patrulla, el monitor de eventos y el contenedor sin red. Sólo ejecutarla en el host de simulación. No hay comandos al vehículo ni dependencias de Cockpit remoto.
 
-## Reproducción
+## Preparar un equipo desde cero
 
-Desde un checkout limpio, con Docker, la imagen local de desarrollo y un entorno Python con Shapely 2 y Matplotlib. Usar una salida privada externa y el lock existente de SALUS. El script rechaza un lock ausente.
+Usá Linux x86_64 con Bash, Git, Python 3.10 o posterior con venv, util-linux
+(flock), procps, Docker Engine y Compose v2 o posterior. El usuario debe poder
+ejecutar Docker y escribir en la salida. Humble y Gazebo Fortress se ejecutan
+dentro de la imagen. No hace falta instalar ROS en el host, descargar una
+patrulla, configurar una cámara ni iniciar un simulador aparte. Se usa EGL
+con NVIDIA si la prueba del lanzador funciona y llvmpipe en CPU en otro caso.
+El modo de la batería desactiva RViz y no requiere X11.
+
+En Ubuntu instalá los paquetes de host con
+`sudo apt install git python3-venv util-linux procps` y seguí la
+[instalación de Docker Engine con Compose](https://docs.docker.com/engine/install/ubuntu/).
+Desde una terminal Bash, cloná el repositorio con una cuenta con acceso.
+Si ya tenés el checkout limpio, empezá en su raíz y omití las dos primeras líneas.
 
 ```bash
-export SALUS_ROOT="$HOME/Desktop/SALUS"
-out="$SALUS_ROOT/artifacts/obstacles-dec"
+git clone https://github.com/Seguridad-Autonoma/salus_robot.git
+cd salus_robot
+docker info >/dev/null
+docker compose version
+export SALUS_UID="$(id -u)" SALUS_GID="$(id -g)"
+docker compose build ros2
+```
+
+En un host compartido con imagen preparada, comprobá
+`docker image inspect salus-robot:humble-dev` y reutilizala si corresponde
+a la revisión del Dockerfile y al UID/GID local. El build Release compila
+el árbol versionado de src y no requiere el SDK del LiDAR físico.
+
+## Crear una campaña
+
+Conservá la misma terminal y ejecutá los bloques desde la raíz del repositorio.
+En un host compartido, SALUS_ROOT debe apuntar a la raíz **común a todos
+los usuarios de la cola**, aunque los checkouts estén en otras rutas. Usá
+la ruta real del host en lugar del valor por defecto si difiere.
+
+```bash
+export SALUS_ROOT="${SALUS_ROOT:-$HOME/Desktop/SALUS}"
+lock="$SALUS_ROOT/artifacts/pr-opt-20261217/trace391-cyclone/serial.lock"
+umask 077
+mkdir -p "$SALUS_ROOT/artifacts"
+out=$(mktemp -d "$SALUS_ROOT/artifacts/obstacles-XXXXXXXX")
+echo "$out"
+python3 -m venv "$out/venv"
 source "$out/venv/bin/activate"
-# Para otro build, elegir un directorio nuevo y ejecutar
-# bash tools/experiments/curved_restart/build_polo.sh "$out/build"
+python3 -m pip install -r tools/obstacles/requirements.txt
+python3 -m pip freeze > "$out/versions.txt"
 python3 -m unittest discover -s tools/obstacles
-bash tools/nav_eval.sh obstacles "$out/build" "$out/runs" libre camion
-bash tools/nav_eval.sh obstacles "$out/build" "$out/runs" all
-python3 tools/obstacles/report.py "$out/runs"
+python3 tools/obstacles/fixture.py
 python3 tools/obstacles/gallery.py "$out/mundos.png"
 ```
+
+Guardá la ruta impresa. Para retomar, asignala de nuevo a `out`, restaurá
+SALUS_ROOT y activá el entorno con `source "$out/venv/bin/activate"`.
+La prueba offline genera y analiza los 16 mundos. La galería muestra seis
+ejemplos esquemáticos. Estos pasos no consumen la cola.
+
+En un equipo nuevo y dedicado, **sólo durante la primera instalación**,
+inicializá el archivo de coordinación si todavía no hay cola. En un equipo
+compartido omití este bloque y verificá la ubicación existente con el equipo.
+Nunca borres ni sustituyas un lock activo.
+
+```bash
+mkdir -p "$(dirname "$lock")"
+( set -o noclobber; : > "$lock" )
+```
+
+## Compilar y lanzar
+
+Verificá que el lock exista y sea escribible. El build necesita una carpeta
+nueva, un commit local y una imagen disponible. Si falla, revisá build.log
+y elegí otra carpeta vacía de campaña antes de recompilar.
+
+```bash
+set -o pipefail
+test -f "$lock" && test -w "$lock"
+bash tools/experiments/curved_restart/build_polo.sh "$out/build" 2>&1 | tee "$out/build.log"
+bash tools/nav_eval.sh obstacles "$out/build" "$out/runs" libre 2>&1 | tee -a "$out/queue.log"
+```
+
+Abrí `$out/runs/index.html` en un navegador local. Verificá el estado
+técnico en status y la clasificación en result.json de la carpeta libre-*.
+Para comparar la esquina con y sin remolque o ejecutar la matriz completa,
+elegí una de las siguientes órdenes. Cada invocación agrega intentos.
+
+```bash
+bash tools/nav_eval.sh obstacles "$out/build" "$out/runs" esquina_libre esquina_remolque 2>&1 | tee -a "$out/queue.log"
+bash tools/nav_eval.sh obstacles "$out/build" "$out/runs" all 2>&1 | tee -a "$out/queue.log"
+```
+
+| Identificadores públicos | Comportamiento que se observa |
+|---|---|
+| libre, camion, camion_cerca | Control, desvío lateral y sensibilidad a 40 cm de desplazamiento |
+| ancho85, ancho60 | Mismo obstáculo con anchos libres entre bordes de 8,5 y 6 m antes de estacionar |
+| polo, wp22 | Aproximación de WP35–37 y control sintético recto con punto ocupado |
+| esquina_libre, esquina_remolque | Giro a izquierda con destino libre u ocupado |
+| medio, cierre | Rodeo con destino libre o bloqueo total observable |
+| estrecho, doble | Paso entre dos cajas u obstáculos sucesivos |
+| retirada, retirada_lateral | Retirada tras adoptar un desvío confirmado |
+| repentino | Aparición al cruzar x = 12 m |
+
+## Diagnóstico y conservación
+
+- Si aparece «En cola», esperá el turno. Un simulador externo también
+  detiene el arranque. No cierres procesos ajenos.
+- Si cambia src o se pierde la imagen registrada, creá otra campaña y
+  recompilá. Revisá permisos y UID/GID si Docker no puede escribir.
+- Si falta información, revisá tests.log, start.log, full.log, params,
+  archive/signals.err y archive/r3.log. Un timeout o un disparador sin
+  confirmar no demuestran que el robot haya resuelto el caso.
+- Para reconstruir los informes usá `python3 tools/obstacles/report.py "$out/runs"`.
+  Conservá runs completo con archive, no sólo el enlace temporal trial.
+  No publiques artefactos privados en Git, CI ni adjuntos del PR.
 
 El último argumento admite una lista ordenada con repeticiones. Cada intento toma y libera por separado `artifacts/pr-opt-20261217/trace391-cyclone/serial.lock`. Tras detectar inactividad dos veces, arranca su contenedor, guarda los logs y elimina únicamente su contenedor antes de liberar el turno. No ejecutar el lanzador interno directamente. No sustituir el lock ni lanzar trabajos paralelos por fuera de esa coordinación. El estado de salida del script describe la ejecución técnica. El veredicto está en cada result.json.
 
