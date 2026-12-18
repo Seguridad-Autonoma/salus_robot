@@ -846,6 +846,7 @@ components:
       - src/salus_perception/test/test_classifier_defaults.py
       - src/salus_navigation/test/test_polo_replan.py
       - src/salus_navigation/test/test_polo_retry.py
+      - src/salus_navigation/test/test_shared_patrol_recovery.py
       - tools/smoke_integration_sim.sh
       - tools/smoke_sim_operational.sh
       - tools/smoke_operational_persistence.sh

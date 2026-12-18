@@ -41,6 +41,8 @@ def generate_launch_description() -> LaunchDescription:
     }]
     remappings = [("/tf", "tf"), ("/tf_static", "tf_static")]
     actions = [
+        DeclareLaunchArgument("patrol_recovery", default_value="false",
+                              choices=["false", "true"]),
         DeclareLaunchArgument(
             "direct_path_probe",
             default_value=EnvironmentVariable("SALUS_DIRECT_PATH_PROBE", default_value="true"),
@@ -136,6 +138,8 @@ def generate_launch_description() -> LaunchDescription:
             parameters=[{"use_sim_time": False, "costmap_timeout_s": 5.0,
                          "maneuver_wait_s": ParameterValue(
                              LaunchConfiguration("maneuver_wait_s"), value_type=float),
+                         "polo_replan": ParameterValue(
+                             LaunchConfiguration("patrol_recovery"), value_type=bool),
                          "experimental_restart_evidence": ParameterValue(
                              LaunchConfiguration("experimental_collision_restart"), value_type=bool
                          )}],

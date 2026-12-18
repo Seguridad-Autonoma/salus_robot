@@ -231,8 +231,7 @@ class RouteExecutorNode(Node):
         self._successor_probe = None
         self._adopt_successor = False
         self._probed_occurrence = None
-        if (self.declare_parameter("experimental_successor_probe", False).value
-                and self.get_parameter("use_sim_time").value):
+        if self.declare_parameter("experimental_successor_probe", False).value:
             self._successor_probe = self.create_client(EvaluatePathHealth, "/path_health/evaluate")
             self._adopt_successor = self.declare_parameter(
                 "experimental_adopt_successor", False).value
@@ -246,9 +245,7 @@ class RouteExecutorNode(Node):
         self._collision_stop = False
         self._nav_failure_code = ""
         self._recovery = BlockedRecoveryPolicy(
-            short_clearance_retry=bool(
-                self.get_parameter("use_sim_time").value
-                and self.declare_parameter("short_clearance_retry", False).value),
+            short_clearance_retry=self.declare_parameter("short_clearance_retry", False).value,
             persistence_s=float(self.get_parameter("blocked_persistence_s").value),
             retry_wait_s=float(self.get_parameter("blocked_retry_wait_s").value),
             max_attempts=int(self.get_parameter("blocked_retry_max_attempts").value),
@@ -992,6 +989,7 @@ class RouteExecutorNode(Node):
             pending = self._pending_waypoint_for_occupancy()
             current = (epoch == self._goal_epoch and self._mission.phase == RoutePhase.ACTIVE
                        and pending is not None and pending[0] == key
+                       and self._path_health is not None
                        and self._path_health.reason == "far_obstacle_persistent"
                        and self._pose_sample_is_fresh() and 0 <= elapsed < 1.)
             if current and getattr(self, "_adopt_successor", False):
@@ -1008,6 +1006,7 @@ class RouteExecutorNode(Node):
         active = self._path_health
         active_stamp = active.stamp.sec + active.stamp.nanosec * 1e-9
         if (not self._early_occupied_bypass or not self._require_preference_ack
+                or getattr(self, "_localization_paused", False)
                 or not self._mission.parent_patrol_id or self._mission.mission_id != key[0]
                 or self._goal_request_pending or self._waypoint_bypass or self._collision_stop
                 or self._transit_visit or self._retry_data_block(now) or not self._guide_map
