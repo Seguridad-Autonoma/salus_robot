@@ -449,3 +449,48 @@ anchors.jsonl y la correlación de ángulos con la telemetría. Excluir interval
 ambiguos, pausas, maniobras manuales, límites y datos inválidos. Los valores
 de PWM son porcentajes ordenados al puente, no mediciones eléctricas. El
 formato no distingue por sí solo una propuesta de compensación del PI.
+
+### Perfil experimental de anticipación variable para la próxima sesión
+
+La Jetson separa la geometría del seguimiento y la fricción. Se conservan las
+ganancias PI, el mapa global de 25 cm, el protocolo UART y el firmware v4.
+La anticipación se calcula en ObservedRpp, dentro de Nav2. Sigue disponible
+cuando termina una sesión de compensación. La renovación de la fricción sigue
+en el controlador UART local y requiere supervisión.
+
+- Con el vehículo detenido, configurar `SALUS_ADAPTIVE_LOOKAHEAD=true` en el
+  entorno del proceso de lanzamiento de navegación real. Verificar después
+  del arranque con `ros2 param get /controller_server FollowPath.adaptive_lookahead`.
+  El valor predeterminado es falso. Se lee durante la configuración del plugin.
+  En simulación se requiere ObservedRpp y la clave `adaptive_lookahead: true`
+  dentro de `controller_server.ros__parameters.FollowPath`.
+- El tiempo nominal sigue siendo 2,2 s. Sobre el plan podado se estiman dos
+  curvaturas mediante ternas de puntos a 0,5, 2, 3,5 y 5 m de arco. Se toma
+  el máximo absoluto. Hasta 0,012 m⁻¹ se buscan 3 s y desde 0,050 m⁻¹ se
+  buscan 2,2 s. Entre ambos se interpola con 3x² − 2x³. Se aplica al ciclo
+  siguiente, con una bajada máxima de 2 s/s y subida de 1 s/s en marcha.
+  Una recta recalculada conserva la rampa. Un plan nuevo curvo, geometría
+  insuficiente, falta de avance, excepción de planificación o pausa de
+  control de al menos 400 ms restablecen directamente 2,2 s.
+- Registrar velocidad y punto de anticipación efectivo de RPP. El parámetro
+  nominal no refleja la rampa. RPP limita la distancia a 2,3–4,5 m. A 2,1 m/s
+  ambas configuraciones alcanzan 4,5 m. Separar esos tramos en el análisis.
+- Comparar primero PI base a 2,2 s con PI base y anticipación variable.
+  Luego sumar la compensación con el procedimiento supervisado de esta guía.
+  Medir dispersión y cambios de sentido del volante en rectas, error lateral
+  RMS y p95 en curvas y transiciones, tiempo confirmado activo sobre tiempo
+  elegible, duración de cortes y primer veto. Controlar ruta y velocidad.
+- Si el supervisor local llega tarde tras una renovación confirmada y todavía
+  no emitió otra, descarta el ajuste pendiente. Para recuperar exige la misma
+  misión, continuidad, perfil y revisión correctos, planes nuevos y dos
+  lecturas de vencimiento v4 con el token sucesor. Se conserva el límite de
+  una recuperación por vencimiento en 60 s. Un veto, una operación incierta
+  o pérdida de supervisión siguen cerrando la sesión. La espera de disponibilidad
+  del servicio de misión procesa telemetría en intervalos de hasta 50 ms.
+- Para revertir, usar `pid-original` y verificar modo 0. Para volver además a
+  la anticipación fija, retirar la variable o darle valor false y reiniciar
+  navegación con el Rover detenido siguiendo el procedimiento de operación.
+
+Pruebas locales en `test_adaptive_lookahead.cpp`, `test_steering_recovery.py`
+y `test_local_patrol.py`. Validan transiciones y decisiones con entradas
+sintéticas. Quedan por medir la respuesta física y la continuidad en patrulla.

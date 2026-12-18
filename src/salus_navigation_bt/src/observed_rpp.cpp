@@ -16,6 +16,7 @@
 #include "rclcpp/create_publisher.hpp"
 #include "nav2_regulated_pure_pursuit_controller/regulated_pure_pursuit_controller.hpp"
 #include "pluginlib/class_list_macros.hpp"
+#include "salus_navigation_bt/adaptive_lookahead.hpp"
 #include "salus_interfaces/msg/controller_path_event.hpp"
 #include "salus_interfaces/msg/waypoint_arrival.hpp"
 
@@ -153,12 +154,22 @@ public:
     std::shared_ptr<tf2_ros::Buffer> tf,
     std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap) override
   {
+    const auto key = name + ".adaptive_lookahead";
     Base::configure(parent, std::move(name), std::move(tf), std::move(costmap));
     const auto node = parent.lock();
     if (!node) {
       throw std::runtime_error("Controller node expired during evidence configuration");
     }
     clock_ = node->get_clock();
+    if (!node->has_parameter(key)) {
+      node->declare_parameter<bool>(key, false);
+    }
+    adaptive_ = node->get_parameter(key).as_bool();
+    if (adaptive_ && (!use_velocity_scaled_lookahead_dist_ ||
+      lookahead_time_ != AdaptiveLookahead::base))
+    {
+      throw std::runtime_error("Adaptive lookahead requires velocity scaling and 2.2 s base");
+    }
     publisher_ = node->create_publisher<Event>("/controller_server/path_events", rclcpp::QoS(10));
   }
 
@@ -183,6 +194,10 @@ public:
   void setPlan(const nav_msgs::msg::Path & path) override
   {
     Base::setPlan(path);
+    if (adaptive_) {
+      const std::lock_guard<std::mutex> lock(mutex_);
+      lookahead_time_ = lookahead_.replan(path.poses);
+    }
     plan_event_.path_header = path.header;
     plan_event_.pose_count = static_cast<uint32_t>(path.poses.size());
     ++plan_event_.plan_sequence;
@@ -199,8 +214,22 @@ public:
       waypoint_checker->use_plan(plan_event_.path_header.stamp);
     }
     try {
+      if (adaptive_) {
+        const auto now = clock_->now().nanoseconds();
+        if (now < last_control_ns_ || now - last_control_ns_ >= 400000000) {
+          reset_preview();
+        }
+      }
       auto command = Base::computeVelocityCommands(pose, speed, goal_checker);
       const auto now_ns = clock_->now().nanoseconds();
+      if (adaptive_) {
+        // Base has pruned its path. Use it on the next tick without a second
+        // transform, a ROS parameter round trip or any additional UART traffic.
+        const std::lock_guard<std::mutex> lock(mutex_);
+        last_control_ns_ = now_ns;
+        lookahead_time_ = command.twist.linear.x > 0. ?
+          lookahead_.update(global_plan_.poses, now_ns) : lookahead_.reset();
+      }
       if (command.twist.linear.x > 0. && now_ns - last_preview_ns_ >= 200000000) {
         last_preview_ns_ = now_ns;
         plan_event_.curvature = command.twist.angular.z / command.twist.linear.x;
@@ -208,6 +237,7 @@ public:
       }
       return command;
     } catch (const nav2_core::PlannerException & error) {
+      reset_preview();
       // Humble uses PlannerException for several failures, with no collision subtype.
       if (std::string_view(error.what()) ==
         "RegulatedPurePursuitController detected collision ahead!")
@@ -219,6 +249,18 @@ public:
   }
 
 private:
+  bool adaptive_{false};
+  int64_t last_control_ns_{0};
+  AdaptiveLookahead lookahead_;
+
+  void reset_preview()
+  {
+    if (adaptive_) {
+      const std::lock_guard<std::mutex> lock(mutex_);
+      lookahead_time_ = lookahead_.reset();
+    }
+  }
+
   void publish(uint8_t kind)
   {
     plan_event_.stamp = clock_->now();

@@ -184,7 +184,22 @@ def observe(client, mode, seconds, clock=time.monotonic):
             if seq:
                 client.check_autonomous(start=False)
             if clock() - last >= (0.38 if active else 1.8):
-                raise RuntimeError("observer renewal late")
+                # The prior sequence was acknowledged. No new ticket exists,
+                # so never transmit its now-stale adjustment or retry an ACK.
+                if (not continuous or not recovery or seq < 2 or paused
+                        or continuous.braking or recovery.start is not None
+                        or (sensor and sensor.since is not None)):
+                    raise RuntimeError("observer renewal late")
+                display.end()
+                print("Late wakeup, checking patrol expiry", file=sys.stderr, flush=True)
+                recovery.check(clock())
+                if client.patrol_identity() != continuous.mission:
+                    raise RuntimeError("patrol changed during late wakeup")
+                continuous.check(clock())
+                token = _recover(client, token, clock, unsent=True)
+                seq = 0
+                last = clock()
+                continue
             last = clock()
             code = client.active_code() if active else 0
             if sensor is not None:

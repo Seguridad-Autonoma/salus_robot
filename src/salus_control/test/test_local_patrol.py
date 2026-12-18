@@ -195,3 +195,15 @@ def test_controller_logs_first_veto_after_cleanup(monkeypatch):
         assert 'link_dispatch_ms' in report['timing']
     finally:
         context.shutdown()
+
+
+def test_discovery_processes_callbacks_instead_of_blocking():
+    from types import SimpleNamespace
+    from salus_control.steering_maintenance_cli import Observer
+    calls = []
+    client = SimpleNamespace(
+        patrol_client=SimpleNamespace(service_is_ready=lambda: len(calls) == 6),
+        wait=calls.append)
+    Observer.wait_for_mission_service(client)
+    assert len(calls) == 6
+    assert max(calls) <= .05
