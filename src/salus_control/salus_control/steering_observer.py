@@ -176,6 +176,8 @@ def observe(client, mode, seconds, clock=time.monotonic):
             if (reply["token"] != token or reply["mode"] != profile
                     or reply["version"] != initial["version"]):
                 raise RuntimeError("unexpected observer acknowledgement")
+            if recovery and sensor and code == 254:
+                recovery.enable_command_pause()
             if recovery and recovery.start is not None and seq == 1:
                 recovery.confirmed(clock())
                 print("Patrol recovery acknowledged", file=sys.stderr, flush=True)

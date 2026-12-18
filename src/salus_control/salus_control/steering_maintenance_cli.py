@@ -57,7 +57,12 @@ class Observer:
         if not self.final:
             raise RuntimeError("no final command")
         stamp, speed, _, brake, source = self.final[-1]
-        if not 0 <= time.time() - stamp <= 0.2 or source != 1 or brake or not speed > 0:
+        if source != 1 or brake or not speed > 0:
+            raise RuntimeError("autonomous forward command lost")
+        if self.recovery and self.recovery.pause_enabled:
+            if self.recovery.command_paused(time.monotonic()):
+                return 255
+        elif not 0 <= time.time() - stamp <= 0.2:
             raise RuntimeError("autonomous forward command lost")
         return self.plan.code(time.monotonic())
 

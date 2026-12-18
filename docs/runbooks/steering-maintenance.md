@@ -214,10 +214,23 @@ En este último caso se requieren dos lecturas v4 separadas por al menos
 la orden. Una escritura parcial o sin respuesta sigue siendo terminal. No se recupera una solicitud inicial,
 una pausa, un rechazo distinto, un silencio ni un corte del cliente.
 
-Una orden actual de más de 200 ms sigue sin autorizar el avance del ensayo.
-Al llegar una nueva orden válida, un intervalo histórico de hasta 250 ms
-entre órdenes no veta por sí solo la recuperación. Una orden de freno o de
-otra fuente mantiene el veto independientemente de su duración.
+### Pausa por separación entre órdenes de avance
+
+Con las dos recuperaciones supervisadas, después del ACK de armado 254,
+el cliente mide los intervalos de recepción de /cmd_vel_final con reloj
+monotónico. Más de 200 ms obliga a suspender pulsos (255) en la siguiente
+renovación si todavía faltan evidencias. Nunca se retransmite movimiento.
+La pausa conserva el token. A partir de 400 ms de silencio se cancela la sesión.
+El plazo UART de 400 ms de la ESP32 es independiente y no se modifica.
+Sin armado se mantienen los controles previos de antigüedad y continuidad.
+
+Para reanudar se requieren órdenes de avance válidas durante al menos 100 ms,
+telemetría de avance y navegación posteriores al retorno, edad de cmd_vel_safe
+de hasta 200 ms y un plan aceptado generado después del retorno. Un veto de
+seguridad durante el hueco o 1,2 s sin recuperar cancelan el intento.
+La recepción en la Jetson no mide el tiempo exacto de generación en Nav2.
+
+### Comprobaciones al abrir otra sesión tras vencer UART
 
 El cliente exige continuidad de la acción y del contador de resultados de
 Nav2, avance automático, telemetría válida, sin freno ni parada. Los vetos

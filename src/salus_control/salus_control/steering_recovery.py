@@ -15,24 +15,66 @@ class PatrolRecovery:
     def __init__(self):
         self.last_recovery = None
         self.failed = False
+        self.pause_enabled = False
+        self.gap = self.returned = self.new_plan = None
+        self.gap_veto = False
         self.mission = None
         self.last = {}
         self.plans = 0
         self.start = None
 
+    def enable_command_pause(self):
+        """Only after the ESP has acknowledged supervised patrol arming."""
+        self.pause_enabled = True
+
+    def _detect_gap(self, now):
+        age = now - self.last.get("command", now)
+        if not 0 <= age < .4:
+            self.gap_veto = True
+        if age > .2 and (self.gap is None or self.returned is not None):
+            if self.gap is None:
+                self.gap = self.last["command"] + .2
+            self.returned = self.new_plan = None
+
+    def command_paused(self, now):
+        if not self.pause_enabled:
+            return False
+        self._detect_gap(now)
+        if self.gap_veto or "command" not in self.last:
+            raise RuntimeError("patrol command continuity lost")
+        if self.gap is None:
+            return False
+        if now - self.gap >= 1.2:
+            raise RuntimeError("patrol command recovery timed out")
+        if (self.returned is None or self.last["command"] - self.returned < .1
+                or self.new_plan is None or self.new_plan <= self.returned
+                or self.last.get("drive", -1) <= self.returned
+                or self.last.get("nav", -1) <= self.returned):
+            return True
+        self.gap = self.returned = self.new_plan = None
+        return False
+
     def record(self, stream, now, valid):
-        # A new valid sample can bridge jitter within one firmware reply
-        # period. check() still rejects a current command older than 200 ms.
         limits = {"drive": 0.4, "nav": 0.5, "command": 0.25}
+        if self.pause_enabled:
+            self._detect_gap(now)
+            limits["command"] = .4
+            if stream == "command" and self.gap is not None and self.returned is None:
+                self.returned = now
         previous = self.last.get(stream, now)
         if not valid or not 0 <= now - previous <= limits[stream]:
             self.failed = True
+            if self.gap is not None:
+                self.gap_veto = True
         self.last[stream] = now
 
     def navigation(self, now, msg):
         key = (msg.active_action, msg.nav_result_event_id)
         if self.mission is None:
             self.mission = key
+        if self.gap is not None and not 0 <= msg.cmd_vel_safe_age_s <= .2:
+            # A delayed burst of final commands is insufficient on its own.
+            self.returned = self.new_plan = None
         self.record("nav", now, key == self.mission and msg.goal_active
                     and msg.active_action == "NavigateThroughPoses"
                     and msg.auto_mode == "navigation" and not msg.manual_enabled
@@ -52,6 +94,8 @@ class PatrolRecovery:
                     and math.isfinite(msg.twist.angular.z))
 
     def plan(self, result, stamp):
+        if self.gap is not None and result != "duplicate_or_old":
+            self.new_plan = stamp if result == "accepted" else None
         if self.start is None:
             return
         if result == "accepted" and stamp > self.start:
@@ -60,7 +104,7 @@ class PatrolRecovery:
             self.plans = 0
 
     def check(self, now):
-        if (self.failed or len(self.last) != 3 or now - self.last["drive"] > 0.4
+        if (self.failed or self.gap_veto or len(self.last) != 3 or now - self.last["drive"] > 0.4
                 or now - self.last["nav"] > 0.5 or now - self.last["command"] > 0.2):
             raise RuntimeError("patrol continuity not confirmed")
 

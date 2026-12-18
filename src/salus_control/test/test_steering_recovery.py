@@ -39,7 +39,7 @@ class Patrol:
             guard.navigation(self.now, Msg(
                 active_action="NavigateThroughPoses", nav_result_event_id=11, goal_active=True,
                 auto_mode="navigation", manual_enabled=self.manual, collision_stop_active=False,
-                cmd_vel_safe_fresh=True, failure_code=""))
+                cmd_vel_safe_fresh=True, cmd_vel_safe_age_s=.01, failure_code=""))
             guard.command(self.now, Msg(
                 source=1, brake_pct=0, twist=Msg(linear=Msg(x=1.6), angular=Msg(z=.1))))
             guard.plan("duplicate_or_old" if self.no_plan else "accepted", self.now)
@@ -190,3 +190,86 @@ def test_ack_pacing_and_visible_intervals(capsys):
     assert [b-a for a, b in zip(sent, sent[1:])] == pytest.approx([.2, .27, .2, .2])
     log = capsys.readouterr().err
     assert "ACTIVA" in log and "FIN" in log and "0.67 s" in log
+
+
+def test_recorded_command_gap_pauses_until_new_evidence():
+    client = Patrol()
+    client.wait(.2)
+    g = client.recovery
+    g.enable_command_pause()
+    last = client.now
+    assert g.command_paused(last + .248)
+    g.record("command", last + .370, True)
+    g.record("command", last + .380, True)
+    assert g.command_paused(last + .39)
+    g.record("drive", last + .39, True)
+    g.record("nav", last + .42, True)
+    g.record("command", last + .49, True)
+    assert g.command_paused(last + .50)
+    g.plan("accepted", last + .495)
+    assert not g.command_paused(last + .51)
+    g.check(last + .51)
+
+
+@pytest.mark.parametrize("stream", ["command", "drive", "nav"])
+def test_gap_does_not_hide_veto(stream):
+    client = Patrol()
+    client.wait(.2)
+    g = client.recovery
+    g.enable_command_pause()
+    assert g.command_paused(.43)
+    g.record(stream, .44, False)
+    with pytest.raises(RuntimeError):
+        g.command_paused(.45)
+
+
+def test_command_silence_cannot_extend_session():
+    client = Patrol()
+    client.wait(.2)
+    g = client.recovery
+    g.enable_command_pause()
+    with pytest.raises(RuntimeError):
+        g.command_paused(.601)
+    g.record("command", .62, True)
+    with pytest.raises(RuntimeError):
+        g.command_paused(.63)
+
+
+def test_repeated_gaps_do_not_restart_timer():
+    client = Patrol()
+    client.wait(.2)
+    g = client.recovery
+    g.enable_command_pause()
+    for t in (.45, .7, .95, 1.2, 1.45):
+        g.record("command", t, True)
+        assert g.command_paused(t)
+    with pytest.raises(RuntimeError, match="timed out"):
+        g.command_paused(1.61)
+
+
+def test_brake_during_gap_stays_terminal_after_forward_resumes():
+    client = Patrol()
+    client.wait(.2)
+    g = client.recovery
+    g.enable_command_pause()
+    client.now += .24
+    client.brake = True
+    client.wait(.15)
+    with pytest.raises(RuntimeError):
+        g.command_paused(client.now)
+
+
+def test_command_pause_reaches_real_client_and_resumes(monkeypatch):
+    from salus_control import steering_maintenance_cli as cli
+    client = Patrol()
+    client.wait(.2)
+    g = client.recovery
+    g.enable_command_pause()
+    reader = Msg(final=[(0, 1.6, .03, 0, 1)], recovery=g, plan=Msg(code=lambda t: 128))
+    monkeypatch.setattr(cli, "time", Msg(monotonic=lambda: client.now))
+    client.now += .248
+    assert cli.Observer.active_code(reader) == 255
+    client.now += .11
+    client.wait(.18)
+    g.plan("accepted", client.now)
+    assert cli.Observer.active_code(reader) == 128
