@@ -48,6 +48,9 @@ def generate_launch_description() -> LaunchDescription:
     )
     return LaunchDescription(
         [
+            DeclareLaunchArgument(
+                "wheel_input_topic", default_value="/controller/drive_telemetry",
+                choices=["/controller/drive_telemetry", "/controller/wheel_samples"]),
             DeclareLaunchArgument("use_sim_time", default_value="true"),
             DeclareLaunchArgument(
                 "odometry_backend",
@@ -127,6 +130,7 @@ def generate_launch_description() -> LaunchDescription:
                 parameters=[
                     {
                         "use_sim_time": ParameterValue(use_sim_time, value_type=bool),
+                        "telemetry_topic": LaunchConfiguration("wheel_input_topic"),
                         "invert_measured_steer_sign": True,
                     }
                 ],

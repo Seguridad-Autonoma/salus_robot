@@ -50,6 +50,10 @@ def generate_launch_description() -> LaunchDescription:
     nav2_no_obstacles_params_file = LaunchConfiguration("nav2_no_obstacles_params_file")
     global_ekf_params_file = LaunchConfiguration("global_ekf_params_file")
     vehicle_io_profile = LaunchConfiguration("vehicle_io_profile")
+    fast_wheels = PythonExpression([
+        "'", vehicle_io_profile, "' == 'legacy' and '", LaunchConfiguration("sim_wheel_hz"),
+        "' == '20'",
+    ])
     compare_legacy_odometry = LaunchConfiguration("compare_legacy_odometry")
     command_input_mode = LaunchConfiguration("command_input_mode")
     capability_profile = LaunchConfiguration("capability_profile")
@@ -99,6 +103,10 @@ def generate_launch_description() -> LaunchDescription:
                         LaunchConfiguration("incident_costmap_max_hz"), value_type=float,
                     ),
                 }],
+            ),
+            DeclareLaunchArgument(
+                "sim_wheel_hz", default_value="10", choices=["10", "20"],
+                description="Wheel sampling for legacy Ackermann simulation only.",
             ),
             DeclareLaunchArgument(
                 "vehicle_io_profile",
@@ -326,6 +334,8 @@ def generate_launch_description() -> LaunchDescription:
                 {
                     **common,
                     "command_input_mode": command_input_mode,
+                    "enable_wheel_samples": PythonExpression([
+                        "'true' if ", fast_wheels, " else 'false'"]),
                     "remote_stop_state_file": LaunchConfiguration("remote_stop_state_file"),
                     "sim_sensor_profile": sim_sensor_profile,
                     "sim_sensor_seed": sim_sensor_seed,
@@ -349,6 +359,9 @@ def generate_launch_description() -> LaunchDescription:
                 {
                     **common,
                     "odometry_backend": vehicle_io_profile,
+                    "wheel_input_topic": PythonExpression([
+                        "'/controller/wheel_samples' if ", fast_wheels,
+                        " else '/controller/drive_telemetry'"]),
                     "compare_legacy_odometry": compare_legacy_odometry,
                     "imu_source": imu_source,
                     "sim_sensor_profile": sim_sensor_profile,

@@ -243,6 +243,11 @@ class NavCommandServer(Node):
         )
         self._experimental_collision_hold = bool(p("experimental_collision_hold"))
         self._polo_motion = bool(p("optional_prefix_bt") and self._experimental_collision_hold)
+        self._slow_replan_pub = None
+        if (self._polo_motion and p("use_sim_time")
+                and self.declare_parameter("polo_replan", False).value):
+            from builtin_interfaces.msg import Time
+            self._slow_replan_pub = self.create_publisher(Time, "/polo/slow_replan", 1)
         self._motion_state = ""
         self._experimental_collision_restart = bool(p("experimental_collision_restart"))
         self._collision_event = None
@@ -781,6 +786,17 @@ class NavCommandServer(Node):
                 if self._arbiter.predicted_collision_latched and message.linear.x < 1.2:
                     state = "restart_below_minimum"
                 if state != self._motion_state:
+                    # Never change the brake or manufacture a faster safe command.
+                    if (state in ("waiting_for_safe_start", "restart_below_minimum")
+                            and getattr(self, "_slow_replan_pub", None) is not None
+                            and speed is not None and abs(speed) <= .05
+                            and 0. < message.linear.x < 1.2
+                            and self._arbiter.path_health_state == PathHealth.KEEP_PATH
+                            and self._arbiter.monitor_action != CollisionMonitorState.STOP
+                            and not pending and not self._arbiter.manual_enabled
+                            and self._arbiter.scan_is_fresh(now_s)
+                            and self._goal_active_locked() and not self._goal_cancel_requested):
+                        self._slow_replan_pub.publish(self.get_clock().now().to_msg())
                     self._motion_state = state
                     self.get_logger().info(
                         f"POLO_MOTION state={state or 'normal'} safe={message.linear.x:.3f} "

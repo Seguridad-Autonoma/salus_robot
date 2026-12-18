@@ -1,0 +1,31 @@
+--- a/src/salus_navigation/salus_navigation/nav_command_server.py
++++ b/src/salus_navigation/salus_navigation/nav_command_server.py
+@@ -474,6 +474,10 @@
+                 (self.get_clock().now().nanoseconds - stamp_ns) / 1e9
+                 if stamp_ns > 0 else math.inf
+             )
++            if getattr(self, "_gap_left", 0) > 0:
++                self._gap_left -= 1
++                self.get_logger().info(f"GAP missing {stamp_ns}")
++                return
+             self._sim_scan = message
+             self._restart_scan_stamp_ns = stamp_ns
+             self._arbiter.set_scan_received(
+@@ -540,6 +544,9 @@
+                 self._report_restart_locked()
+
+     def _report_restart_locked(self):
++        if self._curved_restart and not hasattr(self, "_gap_left"):
++            self._gap_left = 2
++            self.get_logger().info(f"GAP begin at={self.get_clock().now().nanoseconds}")
+         self._event(DiagnosticStatus.OK, "COLLISION_HOLD_RELEASED",
+                     "restart authorized at 1.2 m/s", waypoint_hold_id=self._waypoint_hold_id)
+         self._waypoint_hold_id = ""
+@@ -862,6 +869,7 @@
+                 age = self.get_clock().now().nanoseconds - self._restart_scan_stamp_ns
+                 hits = scan_hits(scan, age, k, held=held, stopped=stopped, validated=valid)
+                 if hits is None:
++                    self.get_logger().info(f"GAP invalid scan age_ns={age}")
+                     # A scan gap interrupts the validated launch. A later
+                     # rectangular check alone cannot authorize the turn.
+                     if (phase is not None and phase.epoch == self._goal_epoch

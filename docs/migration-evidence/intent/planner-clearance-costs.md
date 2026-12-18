@@ -186,3 +186,58 @@ la zona de reducción normal se evalúa en el servidor de comandos simulado.
 Esas modificaciones experimentales no se integran al servicio con este
 cambio. La prueba dirigida no demuestra equivalencia con el rover ni
 sustituye la patrulla completa o la validación de tiempos en hardware.
+
+### Ensayo de presupuesto directo en Polo · 18/12/2026
+
+En cuatro capturas dirigidas anteriores a la validación dinámica de #383,
+la acción directa aceptada más lenta tardó 0,350 s de reloj real. En la
+parada de 69,909 s simulados hubo cinco búsquedas directas sin ruta y dos
+de GridBased sin ruta. Se propone comparar 0,5 s con 6 s en DirectCandidate
+para acotar el costo de reintentos, manteniendo la alternativa GridBased
+y la validación independiente. Medir llegada a WP37, parada física,
+rechazos, duración por planificador y rearranque. El resultado dinámico
+y la transferencia al hardware siguen pendientes.
+
+En dos recorridos dirigidos WP35–WP37 a ×2 sobre 7a7d37c, ambos llegaron.
+Con 6 s de presupuesto, la ocupación habilitó el desvío y la mayor parada
+duró 3,318 s simulados. Con 0,5 s hubo 23 rechazos por separación y una
+parada de 24,654 s. No hubo búsquedas fallidas. Las causas distintas
+impiden atribuir la diferencia al presupuesto. Entre los eventos de espera
+y reintento transcurrieron 9,801 s simulados en el segundo recorrido.
+La siguiente prueba acota esa espera solo en la copia de Gazebo con
+`--clearance-retry`. Se conserva el reintento independiente porque los
+mensajes PathHealth carecen de identificador de objetivo.
+
+### Resultado del primer reintento corto y revisión del arranque
+
+En 1101dd5, ×2, la espera inicial bajó de 9,801 a 1,107 s simulados.
+GridBased falló una vez tras 6,039 s reales. El desvío se autorizó a
+94,974 s. La primera orden de 1,2 m/s fue interrumpida por freno unos
+105 ms simulados después, antes de los 350 ms de resistencia estática.
+El rectángulo registró cero retornos antes de la validación y la siguiente
+evaluación curva contó once. El modelo permaneció detenido hasta el corte
+del ensayo a 420 s reales. No se registró WP37. Esta corrida no permite
+atribuir el bloqueo al cambio de espera ni demostrar una salida segura.
+
+En la prueba aislada con el mismo barrido sintético, el temporizador
+liberaba una orden retenida al validar la curva aunque hubiera retornos
+dentro de ella. El parche de Gazebo ahora aplica la misma comprobación de
+zona al temporizador y a la entrada de órdenes. La prueba dinámica debe
+distinguir la inhibición justificada de la recuperación física y registrar
+los barridos para reconstruir la geometría. No se modificó el servicio real.
+
+### Pérdida de dos barridos al iniciar la marcha · b1bb347
+
+WP35 a WP37 en 123,636 s simulados frente a 123,612 s sin inyección.
+Ambos desvíos fueron por ocupación. El receptor de rearranque descartó
+los sellos 71,301 y 71,400 s. A 255 y 321 ms de edad se enviaron dos
+ceros con freno al 0 %. El modelo seguía inmóvil. Al retornar los datos,
+la vía normal envió 1,333 m/s sin otra validación del arco. La velocidad
+física llegó a 1,2 m/s a 72,282 s. Aparte de la inyección se observó
+un barrido vencido de 270 ms en marcha, cerca de 96,47 s.
+
+Una prueba aislada reprodujo la salida de 1,333 m/s al volver el escaneo
+con retornos sobre la curva fuera del rectángulo. El parche de Gazebo
+reutiliza la retención y la validación de un solo uso tras una interrupción
+de la salida. Queda por verificar la recuperación dinámica y una trayectoria
+sin salida segura. No se atribuye la diferencia entre recorridos al parche.

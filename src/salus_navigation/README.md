@@ -138,11 +138,22 @@ autoridad de velocidad.
   como `ROUTE_CHECKPOINT_SKIPPED` con motivo `PLANNER_FORWARD_REJOIN`.
 - Con `early_occupied_bypass` y `experimental_waypoint_occupancy_evidence` activos, una ocupación letal
   confirmada durante al menos 1 s en un checkpoint normal puede iniciar el
-  bypass antes de que Nav2 agote sus reintentos. El ejecutor cancela el objetivo
+  bypass antes de que Nav2 agote sus reintentos. Si la confirmación depende
+  de una sola celda letal, la cancelación espera otra observación confirmada
+  con sello posterior. El aviso de ocupación es inmediato al confirmar.
+  El ejecutor cancela el objetivo
   activo, solicita la retención de colisión y envía el siguiente checkpoint por
   la validación habitual. Si la ocupación se despeja mientras valida ese
   sucesor, cancela el objetivo provisional, rearma el hold y revalida el
-  checkpoint original antes de liberar el movimiento. No acredita el waypoint
+  checkpoint original antes de liberar el movimiento. Al restaurar el tramo
+  conserva los créditos de la misma misión y vuelta. Omite las guías ya
+  superadas solo si la pose reciente y la proyección lo permiten.
+  En el ensayo de simulación con `SALUS_SIM_KEEP_SUCCESSOR=true`, el
+  ejecutor conserva el sucesor si el controlador ya adoptó el plan admitido
+  para ese destino y la evaluación sigue vigente y favorable. La opción
+  está desactivada por defecto. El paso por el punto de tránsito requiere
+  evidencia de odometría.
+  No acredita el waypoint
   ocupado por el bypass y conserva el yaw ya resuelto del sucesor. La función
   sigue siendo experimental y está desactivada por defecto. El launch real
   expone `early_occupied_bypass:=true` como opción explícita, junto con
@@ -459,3 +470,18 @@ reintenta automáticamente. También aplica a rutas abiertas y nuevas fases
 delegadas por patrulla. No cancela una ruta en curso al envejecer el rumbo.
 El control manual y las pausas por fallo conservan sus reglas. Los modos
 off y shadow y el perfil simulado no exigen este permiso.
+
+En Gazebo, `SALUS_SIM_SUCCESSOR_PROBE=true` habilita una consulta de
+diagnóstico al recibir `far_obstacle_persistent` en la aproximación a un
+punto de tránsito normal de patrulla. Busca dos alternativas geométricas
+hacia el sucesor en tramos largos y registra `SUCCESSOR_PROBE` con el lado,
+radio, causa y costo. La opción está desactivada por defecto y requiere
+reloj simulado. No cancela objetivos ni concede permisos de movimiento.
+
+Con el ensayo anterior y `SALUS_SIM_ADOPT_SUCCESSOR=true` en el launch
+simulado, una respuesta favorable reciente puede iniciar el desvío de
+tránsito si sigue bloqueada la aproximación final. La curva sirve como
+referencia de costo para Nav2. El objetivo sigue siendo el sucesor con
+su orientación original. La referencia requiere confirmación del mapa
+y el controlador solo recibe el plan de Nav2 por el circuito habitual.
+Sin esta segunda opción la consulta sigue siendo de diagnóstico.

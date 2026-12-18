@@ -647,8 +647,12 @@ components:
       - docs/migration-evidence/intent/radial-throughput-320-2026-10-14.md
       - docs/migration-evidence/radial-throughput-320-2026-10-14.md
       - src/salus_perception/test/test_cloud_xyz_points.py
+      - docs/migration-evidence/lidar-wp36-2026-12-18.md
+      - src/salus_perception/test/test_scan_ground_filter_adapter.py
     note: >-
       Reduced 8-channel Gazebo model and 3D local pipeline are ported.
+      Gazebo and the real launch use the native radial classifier. The WP36
+      simulation compares processing time and obstacle output on the PC.
       Historical radial ground policy is wired into the real perception launch.
       Issue 320 stationary Jetson measurements showed approximately 7 Hz output
       for 10 Hz input with 13k-point clouds; direct structured XYZ conversion
@@ -837,6 +841,11 @@ components:
       - src/salus_bringup/launch/sim_operational.launch.py
       - docs/migration-evidence/intent/canonical-command-motion-composition.md
       - docs/migration-evidence/intent/sim-operational-bringup.md
+      - docs/migration-evidence/intent/polo-renderer.md
+      - tools/polo/renderer.sh
+      - src/salus_perception/test/test_classifier_defaults.py
+      - src/salus_navigation/test/test_polo_replan.py
+      - src/salus_navigation/test/test_polo_retry.py
       - tools/smoke_integration_sim.sh
       - tools/smoke_sim_operational.sh
       - tools/smoke_operational_persistence.sh

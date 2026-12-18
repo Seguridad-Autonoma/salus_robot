@@ -59,6 +59,8 @@ elif [[ "${generic_world}" == "false" ]]; then
 fi
 
 docker compose up -d --build
+source tools/polo/renderer.sh
+sim_select_renderer "$headless"
 
 if [[ "${headless}" == "false" ]]; then
   xhost +local:docker >/dev/null
@@ -68,7 +70,7 @@ fi
 echo "Cockpit backend available at ws://localhost:8766"
 echo "In the Cockpit repository, run: git switch migration/salus-robot-cockpit && npm run dev"
 
-docker compose exec ros2 bash -lc "
+sim_run bash -lc "
   set -e
   source /opt/ros/humble/setup.bash
   cd /ros2_ws

@@ -17,19 +17,23 @@
          self._motion_state = ""
          self._experimental_collision_restart = bool(p("experimental_collision_restart"))
          self._collision_event = None
-@@ -258,6 +261,11 @@
+@@ -258,6 +261,15 @@
          self._odom_receiver = None
          self._odom_executor = None
          self._odom_worker = None
 +        from nav2_msgs.msg import Costmap
 +        self._slow_hold_epoch = None
++        self._slow_replan_pub = None
++        if self._curved_restart and self._experimental_collision_restart:
++            from builtin_interfaces.msg import Time
++            self._slow_replan_pub = self.create_publisher(Time, "/polo/slow_replan", 1)
 +        self._phase_grid = None
 +        self.create_subscription(Costmap, '/local_costmap/costmap_raw',
 +                                 lambda m: setattr(self, '_phase_grid', m), 1)
          self._restart_scan_stamp_ns = 0
          self._restart_plan_sequence = 0
          self._last_safe: Twist | None = None
-@@ -465,6 +473,7 @@
+@@ -466,6 +478,7 @@
                  (self.get_clock().now().nanoseconds - stamp_ns) / 1e9
                  if stamp_ns > 0 else math.inf
              )
@@ -37,7 +41,42 @@
              self._restart_scan_stamp_ns = stamp_ns
              self._arbiter.set_scan_received(
                  self._now_s(), source_age_s=source_age_s
-@@ -551,7 +560,7 @@
+@@ -488,8 +501,12 @@
+                     CmdVelFinal.SOURCE_SAFETY, 100 if message.reason.startswith("maneuver:") else 0))
+
+     def _early_restart_active_locked(self):
+-        return (self._waypoint_hold_id.startswith("early-")
+-                and self._hold_goal_epoch == self._goal_epoch
++        waypoint = (self._waypoint_hold_id.startswith("early-")
++                    and self._hold_goal_epoch == self._goal_epoch)
++        slow = (getattr(self, "_curved_restart", False) and not self._waypoint_hold_id
++                and self._slow_hold_epoch == self._goal_epoch
++                and self._arbiter.predicted_collision_latched)
++        return ((waypoint or slow)
+                 and not self._goal_cancel_requested and self._goal_active_locked()
+                 and not self._arbiter.manual_enabled)
+
+@@ -510,6 +527,19 @@
+                     or not 0 <= now - self._last_safe_stamp_s < .05
+                     or self._arbiter.path_health_reason in OBSTACLE_REPLAN_REASONS):
+                 return
++            if getattr(self, "_curved_restart", False):
++                # A cached Twist may have passed only the rectangular zone
++                # before the asynchronous arc validation became available.
++                from zone import scan_hits
++                age = self.get_clock().now().nanoseconds - self._restart_scan_stamp_ns
++                hits = scan_hits(self._sim_scan, age, self._restart_permission[0],
++                                 held=True, stopped=True, validated=True)
++                if hits is None or hits >= 3:
++                    self._restart_wait("invalid_scan" if hits is None else "curved_slow_zone")
++                    return
++                now = self._now_s()
++                if not 0 <= now - self._last_safe_stamp_s < .05:
++                    return
+             if self._try_restart_locked(self._last_safe, now):
+                 self._report_restart_locked()
+
+@@ -560,7 +590,7 @@
          return ""
 
      def _restart_wait(self, reason):
@@ -46,7 +85,7 @@
              self._restart_wait_reason = reason
              self.get_logger().info(
                  f"BYPASS_RESTART hold={self._waypoint_hold_id} reason={reason} "
-@@ -564,6 +573,7 @@
+@@ -573,6 +603,7 @@
              if self._arbiter.manual_enabled or self._goal_active_locked():
                  response.message = "waypoint bypass requires autonomous mode and a terminal goal"
                  return response
@@ -54,7 +93,7 @@
              self._collision_event = ControllerPathEvent(
                  stamp=self.get_clock().now().to_msg(), plan_sequence=self._restart_plan_sequence,
              )
-@@ -628,6 +638,7 @@
+@@ -637,6 +668,7 @@
                  return
              if message.kind != ControllerPathEvent.COLLISION_PREDICTED:
                  return
@@ -62,7 +101,7 @@
              self._collision_event = message
              self._restart_permission = None
              first = self._arbiter.latch_predicted_collision()
-@@ -707,6 +718,11 @@
+@@ -720,6 +752,11 @@
          curvature, started, goal_epoch, expiry_ns = permission
          now_ns = self.get_clock().now().nanoseconds
          age_ns = now_ns - self._stamp_ns(odom.header.stamp)
@@ -74,7 +113,7 @@
          if (goal_epoch != self._goal_epoch or not 0 <= now_s - started <= .25
                  or now_ns >= expiry_ns):
              return self._restart_wait("expired_arc")
-@@ -720,6 +736,12 @@
+@@ -733,6 +770,12 @@
          self._restart_permission = None
          self._waypoint_permit = None
          self._arbiter.predicted_collision_latched = False
@@ -87,7 +126,7 @@
          self._publish(self._arbiter.command(1.2, 1.2 * curvature, 0, CmdVelFinal.SOURCE_AUTO))
          return True
 
-@@ -732,6 +754,30 @@
+@@ -745,6 +788,37 @@
              keepouts = self._projected_keepouts
          return projected_keepouts_contain(keepouts, x_m, y_m)
 
@@ -105,24 +144,31 @@
 +                and stopped and 0 <= now_ns-self._stamp_ns(od.header.stamp) <= 250_000_000
 +                and 1.2 <= message.linear.x < 1.2 / .75
 +                and math.isfinite(k) and abs(k) <= .4):
-+            # Reuse the collision hold. Only a newer plan, maps and preview
-+            # can earn a new single-use permission for this same goal.
-+            self._slow_hold_epoch = self._goal_epoch
-+            self._collision_event = ControllerPathEvent(
-+                stamp=self.get_clock().now().to_msg(),
-+                plan_sequence=self._restart_plan_sequence)
-+            self._restart_permission = None
-+            self._arbiter.latch_predicted_collision()
-+            self.get_logger().info(f"SLOW_RESTART held sequence={self._restart_plan_sequence} hits={hits}")
++            self._latch_slow_restart(f"hits={hits}")
++
++    def _latch_slow_restart(self, detail):
++        # Reuse the collision hold. Only a newer plan, maps and preview
++        # can earn a new single-use permission for this same goal.
++        self._slow_hold_epoch = self._goal_epoch
++        self._collision_event = ControllerPathEvent(
++            stamp=self.get_clock().now().to_msg(),
++            plan_sequence=self._restart_plan_sequence)
++        self._restart_permission = None
++        self._arbiter.latch_predicted_collision()
++        if self._slow_replan_pub is not None:
++            self._slow_replan_pub.publish(self._collision_event.stamp)
++            self.get_logger().info(
++                f"SLOW_REPLAN requested ns={self._stamp_ns(self._collision_event.stamp)}")
++        self.get_logger().info(f"SLOW_RESTART held sequence={self._restart_plan_sequence} {detail}")
 +
      def _on_safe(self, message: Twist) -> None:
          with self._lock:
              now_s = self._now_s()
-@@ -739,6 +785,64 @@
+@@ -752,6 +826,67 @@
              # received during cancellation, including the gap after its result.
              if self._auto_blocked_locked(now_s):
                  return
-+            from zone import in_slow_zone
++            from zone import scan_hits
 +            scan = getattr(self, "_sim_scan", None)
 +            phase = getattr(self, "_launch_phase", None)
 +            if message.linear.x <= 0.:
@@ -163,16 +209,19 @@
 +                        message.linear.x, message.angular.z = 1.2, 1.2*k
 +                    else:
 +                        self._launch_phase = None
-+                if scan is None or scan.header.frame_id != 'base_footprint' or not 0 <= self.get_clock().now().nanoseconds-self._restart_scan_stamp_ns <= 250000000:
++                age = self.get_clock().now().nanoseconds - self._restart_scan_stamp_ns
++                hits = scan_hits(scan, age, k, held=held, stopped=stopped, validated=valid)
++                if hits is None:
++                    # A scan gap interrupts the validated launch. A later
++                    # rectangular check alone cannot authorize the turn.
++                    if (phase is not None and phase.epoch == self._goal_epoch
++                            and not self._arbiter.predicted_collision_latched
++                            and not self._waypoint_hold_id and not self._arbiter.manual_enabled
++                            and not self._goal_cancel_requested and self._goal_active_locked()):
++                        self._latch_slow_restart(f"scan_gap_ns={age}")
 +                    self._launch_phase = None
 +                    message = Twist()
 +                else:
-+                    hits = 0
-+                    for i,r in enumerate(scan.ranges):
-+                        if not scan.range_min <= r <= min(8.,scan.range_max): continue
-+                        a = scan.angle_min + i*scan.angle_increment
-+                        if in_slow_zone(r*math.cos(a),r*math.sin(a),k,held=held,stopped=stopped,validated=valid):
-+                            hits += 1
 +                    if hits >= 3:
 +                        self._launch_phase = None
 +                        self._hold_for_slow_zone(message, k, od, stopped, now_ns, now_s, hits)
@@ -183,7 +232,7 @@
              self._last_safe, self._last_safe_stamp_s = message, now_s
              polo = getattr(self, "_polo_motion", False)
              pending = polo and self._arbiter.path_health_reason in OBSTACLE_REPLAN_REASONS
-@@ -881,6 +985,8 @@
+@@ -894,6 +1029,8 @@
                      reason_code="MANUAL_TAKEOVER",
                  )
          with self._lock:
@@ -192,6 +241,40 @@
              if self._brake_cancel is not None:
                  self._brake_cancel.set()
                  self._brake_cancel = None
+--- a/src/salus_navigation/salus_navigation/path_health.py
++++ b/src/salus_navigation/salus_navigation/path_health.py
+@@ -320,6 +320,9 @@
+                                      self._on_restart_local_costmap, 10)
+             self.create_subscription(ControllerPathEvent, "/controller_server/path_events",
+                                      self._on_restart_controller_event, 10)
++            if self.get_parameter("use_sim_time").value:
++                from builtin_interfaces.msg import Time
++                self.create_subscription(Time, "/polo/slow_replan", self._on_slow_replan, 1)
+             self.create_service(ValidateCollisionRestart, "/path_health/validate_collision_restart",
+                                 self._on_validate_collision_restart)
+         self._evidence_pub = self.create_publisher(DiagnosticArray, "/diagnostics", 10)
+@@ -359,6 +362,21 @@
+             self._restart_after_ns = message.stamp.sec * 1_000_000_000 + message.stamp.nanosec
+             self._restart_candidate = None
+
++    def _on_slow_replan(self, stamp):
++        # Invalidate only the old plan. ACTIVE evaluation drives the normal
++        # planner branch. This request cannot grant a restart permission.
++        blocked = stamp.sec * 1_000_000_000 + stamp.nanosec
++        age = self.get_clock().now().nanoseconds - blocked
++        if (not 0 <= age < 1_000_000_000 or blocked <= self._restart_after_ns
++                or self._restart_candidate is None):
++            return
++        plan = self._restart_candidate[0].header.stamp
++        if not 0 < plan.sec * 1_000_000_000 + plan.nanosec <= blocked:
++            return
++        self._restart_after_ns = blocked
++        self._restart_candidate = None
++        self.get_logger().info(f"SLOW_REPLAN accepted ns={blocked}")
++
+     def _on_restart_local_costmap(self, message):
+         self._restart_local_grid = (message.header.frame_id, costmap_view_from_message(message))
+
 --- a/src/salus_navigation/salus_navigation/restart_clearance.py
 +++ b/src/salus_navigation/salus_navigation/restart_clearance.py
 @@ -2,6 +2,10 @@

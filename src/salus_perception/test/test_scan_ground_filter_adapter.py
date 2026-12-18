@@ -67,3 +67,25 @@ def test_adapter_delegates_pointcloud_nan_policy_to_read_points(
     assert len(points) == expected_points
     assert any(math.isclose(float(point[0]), 2.0) for point in points)
     assert (is_dense is False) or any(math.isnan(float(point[0])) for point in points)
+
+
+@pytest.mark.parametrize("dense", [True, False])
+def test_native_and_python_publish_identical_obstacle_clouds(dense):
+    from rclpy.serialization import serialize_message
+    from salus_perception.native_ground import classify
+
+    header = Header(frame_id="lidar_link")
+    header.stamp.sec = 19
+    header.stamp.nanosec = 123
+    msg = point_cloud2.create_cloud_xyz32(header, [
+        (float("nan"), 0., 0.), (0.8, 0., 0.), (1., 0., 0.),
+        (2., 0., 0.5), (2.1, 0., 0.6), (1.8, -0.5, 0.7), (30., 0., 1.),
+    ])
+    msg.is_dense = dense
+    node = _adapter_for_test()
+    for classifier in (None, classify):
+        node.classifier = classifier
+        node.on_cloud(msg)
+    reference, native = node.pub.messages
+    assert reference.width > 0
+    assert serialize_message(native) == serialize_message(reference)

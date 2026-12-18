@@ -38,3 +38,19 @@ def simulate(points, speed, curvature, *, curved, age, other_limit, held=True,
                         validated=validated) for x, y in points) >= 3:
         limit = min(limit, speed * .75)
     return limit
+
+
+def scan_hits(scan, age_ns, curvature, *, held, stopped, validated):
+    """Return None when the current scan cannot authorize a decision."""
+    if (scan is None or scan.header.frame_id != "base_footprint" or not scan.ranges
+            or not 0 <= age_ns <= 250_000_000 or not math.isfinite(curvature)):
+        return None
+    hits = 0
+    for i, r in enumerate(scan.ranges):
+        if not scan.range_min <= r <= min(8., scan.range_max):
+            continue
+        angle = scan.angle_min + i * scan.angle_increment
+        if in_slow_zone(r * math.cos(angle), r * math.sin(angle), curvature,
+                        held=held, stopped=stopped, validated=validated):
+            hits += 1
+    return hits

@@ -226,3 +226,146 @@ son:
 - No se ejecutó ni se ejecutará un launch real, una misión real, acceso de
   escritura a la Jetson ni despliegue desde esta tarea. La validación pendiente
   es exclusivamente de reproducción offline y simulación.
+
+## Retorno al tramo pendiente del 18/12/2026
+
+En el ensayo de WP36 con 45946eb se canceló el sucesor antes de liberar
+el movimiento. El ejecutor volvió a pedir tres poses, incluida WP35 ya
+acreditada. El primer plan volvió a 0,15 m del inicio del recorrido y se
+rechazó por giro en U. La traza no permite reconstruir las celdas que
+motivaron la cancelación. En el control con recinto cerrado se agotaron
+tres reintentos sin acreditar WP36. Se observaron consignas positivas
+durante unos 2,4 s después de la detención física simulada.
+
+La restauración ahora usa el mismo sufijo pendiente que la recuperación.
+La regresión en test_blocked_waypoint.py fallaba en dos casos antes del
+cambio. Comprueba el cruce de vuelta, créditos ajenos, el orden de los
+objetivos y la guía fuera de tolerancia. Se conserva el requisito de mapa
+libre reciente para autorizar el retorno. Falta observar la reversión en
+Gazebo con el cambio y determinar por qué se perdió la confirmación.
+
+## Confirmación con una sola celda del 18/12/2026
+
+En f3552b7 un reintento ya había reducido el tramo a WP36 antes del
+desvío. El retorno mantuvo un único objetivo. No se reprodujo la
+restauración de tres poses. Hubo 23 rechazos por giro en U y 44 por
+margen insuficiente en toda la ejecución. WP37 quedó pendiente.
+
+Al reconstruir la huella con la posición redondeada del objetivo se
+observó una celda letal a 77,400, 78,045 y 78,705 s. El mapa de 79,296 s
+ya no la incluía. Durante los siguientes 55 mapas contando ese primero
+no hubo celdas letales dentro de la huella ampliada. Sí había retornos
+cercanos y costos de inflación. El intervalo máximo de los 1125 barridos
+fue de 102 ms. Una retención temporal de la evidencia no resuelve esa
+ausencia sostenida.
+
+Se pospone solo el inicio del desvío anticipado cuando la primera
+confirmación depende de una sola celda letal. Se requiere confirmación
+en un mapa posterior. No se prolonga la autorización ni se cambian las
+condiciones de detección, los márgenes o la validación de trayectorias.
+La reproducción de los 176 mapas conserva el aviso y suprime la
+cancelación transitoria. Falta validar continuidad en Gazebo. Se completó
+también el doble de prueba de restauración con el registro de créditos.
+
+## Desvío ya adoptado · 18/12/2026
+
+En 9903c24 se esperó la cuarta observación de una sola celda letal.
+El mapa se despejó antes de despachar al sucesor. Se reenvió WP36 y
+se solicitó intervención a 79,410 s. Hubo un rechazo por giro en U y
+14 por separación insuficiente. La suite terminó con 1943 pruebas,
+7 omitidas y ningún fallo. El ensayo no comprobó qué sucede al
+despejarse el objetivo después de adoptar una alternativa.
+
+En simulación se ensaya conservar el sucesor bajo retención si se
+despeja un punto normal de patrulla. Se correlacionan el sello del
+plan adoptado por el controlador y el destino admitido por path_health
+después del despacho. Se comprueba la vigencia del objetivo, los datos
+y la evaluación favorable en cada permiso y en la entrega. El permiso
+vence como máximo al cumplirse 500 ms de esa evaluación en tiempo ROS.
+La llegada al punto original se decide con TransitVisit y odometría.
+Un plan provisional sin adopción mantiene el comportamiento anterior.
+La prueba dirigida retira un obstáculo simulado al adoptar el desvío.
+Si la liberación precede al despeje del mapa, el resultado no prueba
+la rama nueva. El lanzamiento real queda sin cambios.
+
+## Consulta anticipada en simulación · 18/12/2026
+
+En 4621a19, la primera señal far_obstacle_persistent apareció a 13,59 m
+del punto con 10 Hz y a 13,87 m con 20 Hz. Cuando el ejecutor pidió la
+alternativa por NO_VALID_PATH quedaban 3,94 y 3,95 m respectivamente.
+
+Sobre las dos capturas se probaron dos curvas laterales completas hacia
+el sucesor. Se usaron posiciones redondeadas de Nav2 y dos aproximaciones
+de la orientación terminal, saliente y tangente. Las curvas tempranas
+pasaron la evaluación geométrica y de maniobras en los mapas guardados,
+con costo máximo 96. En las poses tardías se descartaron por radio. Es
+una hipótesis sobre un mapa parcial, sin garantía de seguimiento.
+
+El ensayo de Gazebo usa exclusivamente EvaluatePathHealth.PROBE con el
+destino y yaw preparados. El servicio evalúa el camino completo sin
+publicar una nueva evaluación activa. Las curvas son hipótesis geométricas
+para tramos largos, sin permiso de ejecución. El desplazamiento lateral
+de 3,4 m y el radio mínimo de 4 m corresponden al ensayo. El aviso se
+consume una vez por ocurrencia. Los resultados solo se registran en el log
+y nunca se despachan, aunque el plan pase las comprobaciones.
+
+## Adopción anticipada en Gazebo · 18/12/2026
+
+En e043744 el verificador respondió path_healthy en ambos lados a 13,97 m
+de WP36. Las respuestas tardaron 62 y 101 ms de pared, con radios estimados
+de 8,21 y 7,78 m. El modo PROBE devolvía estado y causa sin copiar las
+mediciones, de modo que los ceros del registro no eran mediciones. La
+reproducción sobre el mapa anterior a la alerta, con posiciones redondeadas
+y orientación 148,37°, produjo 522 y 523 muestras con máximo 96. En modo
+observación se intentó el desvío a 3,94 m y se solicitó intervención.
+
+La opción adicional de simulación permite usar la primera respuesta
+favorable vigente como referencia de planificación. Se envía primero la
+curva de mayor radio. Se comprueban la ocurrencia, el sucesor, la alerta
+vigente, los datos, el desplazamiento desde la consulta y la presencia de
+una celda letal en la aproximación final. Se conservan la cancelación y la
+retención de tránsito, el acuse del mapa para esa referencia, el nuevo plan
+de Nav2 y las verificaciones de rearranque. El modo PROBE informa ahora la
+hora de evaluación y las métricas sin publicar sobre la ruta activa.
+La curva es una preferencia, no una orden para el controlador. El ensayo
+debe comparar el plan adoptado y el recorrido físico con la referencia,
+además de verificar liberación, paso por el punto original y llegada al
+sucesor. El resultado no está validado en hardware.
+
+### WP36 · Gazebo 20 Hz · 31a2957
+
+A los 61,59 s se eligió el desvío izquierdo a 13,62 m. La cancelación
+se confirmó a los 61,773 s. A los 62,403 s el mapa de 61,362 s ya tenía
+1,041 s y se rechazó la transición por WAYPOINT_OCCUPANCY_UNCONFIRMED.
+El siguiente mapa llegó a los 62,622 s. No se publicó el desvío ni hubo
+plan de Nav2 hacia WP37. La caja seguía presente.
+
+Para la referencia experimental durante cancelación o retención, esperar
+una actualización dentro del plazo original de la fase. Exigir edad menor
+a un segundo en ambos relojes antes de avanzar. Mantener los controles de
+pose, objetivo, entradas, ACK y permiso. Si vence el plazo, bloquear.
+Repetir el mismo escenario antes de evaluar el seguimiento del desvío.
+
+### Gazebo WP36 · replanificación al bloquear el rearranque
+
+En 85e5c76 con obstáculo persistente se llegó a WP37 en los cuatro
+recorridos completos. Una retención por zona lenta duró hasta que Nav2
+detectó falta de progreso. La parada física fue de 7,602 s. Las tres
+repeticiones no activaron esa retención. Los cortes breves de la segunda
+repetición se contabilizan aparte.
+
+Objetivo exclusivo de Polo en Gazebo. Pedir un plan posterior al bloqueo
+una vez al entrar en retención, incluso por pérdida de barrido. El ciclo
+ACTIVE debe solicitarlo sin esperar el fallo de progreso. Mantener los
+controles del permiso, el freno y el mínimo de 1,2 m/s. Una llegada sin
+retención no demuestra una mejora de latencia.
+
+### Consolidación de Polo para una vuelta completa
+
+Activar en el perfil consolidado de Gazebo la búsqueda, adopción y retención
+del desvío validado. Al quedar detenido por una reducción inferior a la
+velocidad mínima, pedir un nuevo plan una vez por transición. Esta señal
+solo invalida planes anteriores. Mantener las cuatro zonas de Nav2, sin
+reconstruir velocidades a partir de la orden segura. Acortar solo la primera
+espera por separación degradada sin colisión. Conservar los demás plazos y
+la validación de datos. Comprobar el cierre después del último checkpoint.

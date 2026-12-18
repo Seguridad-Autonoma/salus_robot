@@ -1747,7 +1747,7 @@ def test_polo_recovery_retains_checkpoint_and_hold_identity(retry, fresh):
     chunk = RouteChunk(points, 0, len(points)-1, 2, (2,))
     mission = RouteMission(prepared=PreparedRoute(points, True, 40, 35., 120., 5), loop_iteration=2)
     node = SimpleNamespace(
-        _mission=mission, _pose_sample=SimpleNamespace(x=0., y=0.),
+        _mission=mission, _reached_occurrences=set(), _pose_sample=SimpleNamespace(x=0., y=0.),
         _pose_sample_is_fresh=lambda: fresh, _publish_paths=Mock(), _send_chunk=Mock(),
         get_parameter=lambda name: SimpleNamespace(value=5. if 'segment' in name else 1.2))
     if retry:

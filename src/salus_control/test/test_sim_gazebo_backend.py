@@ -9,6 +9,7 @@ from salus_control.control_logic import DesiredCommand
 from salus_control.rpy_esp32_comms.controller import CommandState
 from salus_control.rpy_esp32_comms.telemetry import ControlSource
 from salus_control.sim_gazebo_backend import (
+    Breakaway,
     OdomSample,
     SIM_BATTERY_PRESETS,
     SimGazeboBackend,
@@ -405,3 +406,13 @@ def test_fortress_command_uses_yaw_rate_and_preserves_ackermann_radius(speed, st
         invert_actuation_steer_sign=False)
     expected_radius = .94 / math.tan(math.radians(30) * steer_pct / 100)
     assert v / rate == pytest.approx(expected_radius)
+
+
+def test_static_resistance_rejects_short_pulse_and_brake_resets():
+    b = Breakaway()
+    assert not b.allow(0., 1.2, 0.)
+    assert not b.allow(.09, 0., 0.)
+    assert not b.allow(.5, .9, 0.)
+    assert not b.allow(.6, 1.2, 0.)
+    assert b.allow(1., 1.2, 0.)
+    assert not b.allow(1.01, 0., .2)

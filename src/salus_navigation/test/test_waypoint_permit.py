@@ -317,3 +317,106 @@ def test_steady_timer_only_arms_for_eligible_request_and_rearms_after_release():
         if node is not None:
             node.destroy_node()
         rclpy.shutdown()
+
+
+def cleared_successor():
+    from geometry_msgs.msg import PoseStamped
+    from salus_interfaces.msg import PathHealth, WaypointArrival
+    from salus_navigation.route_model import RouteChunk, RouteWaypoint
+
+    route, server, cmd = setup_transition()
+    route._mission.parent_patrol_id = "patrol"
+    original = RouteWaypoint(0., 0., 0., 22, map_x=2., map_y=1.)
+    successor = RouteWaypoint(0., 0., 0., 23, map_x=9., map_y=1.)
+    route._chunk = RouteChunk((successor,), 23, 23, 0, (0,))
+    job = route._waypoint_bypass
+    job.update(original_point=original, replacement=route._chunk)
+    route._pending_waypoint_for_occupancy = lambda: (job["key"], original)
+    route._waypoint_occupancy = Obj(confirmed=lambda *a, **kw: False,
+                                    cleared=lambda *a, **kw: True)
+    route._arrival_dispatch_ns = 11_100_000_000
+    route._arrival_plan_ns = None
+    route._goal_epoch = job["dispatch_epoch"] = 7
+    route._cancel_goal = Mock()
+    route.get_parameter = lambda name: Obj(value=2.)
+    goal = PoseStamped()
+    goal.header.frame_id = "map"
+    goal.header.stamp = Time(sec=11, nanosec=500_000_000)
+    goal.pose.position.x, goal.pose.position.y = 9., 1.
+    route._on_bypass_terminal(goal)
+    adopted = WaypointArrival(kind=WaypointArrival.PLAN_ADOPTED, plan_stamp=goal.header.stamp)
+    adopted.header.frame_id = "map"
+    route._on_arrival_evidence(adopted)
+    route._path_health = PathHealth(state=PathHealth.KEEP_PATH, reason="path_healthy",
+                                    checked_samples=30, stamp=Time(sec=11, nanosec=900_000_000))
+    return route, server, cmd
+
+
+def test_keep_adopted_successor_when_transit_checkpoint_clears():
+    route, server, cmd = cleared_successor()
+    route._tick_waypoint_bypass()
+    route._cancel_goal.call_async.assert_not_called()
+    route._publish_bypass_permit()
+    assert server._try_restart_locked(cmd, 10.)
+    route._on_bypass_event(Obj(
+        component="nav_command_server", code="COLLISION_HOLD_RELEASED",
+        stamp=Time(sec=12), details=[Obj(key="waypoint_hold_id", value="early-1")]))
+    assert route._waypoint_bypass is None
+    assert route._transit_visit.key == ("p", 0, 22)
+    assert route._transit_visit.successor == ("p", 0, 23)
+
+
+@pytest.mark.parametrize("fault", [
+    "no_plan", "wrong_plan", "old_health", "replan", "empty", "action", "epoch",
+    "wrong_terminal", "late_invalid", "unknown",
+])
+def test_cleared_checkpoint_never_authorizes_invalid_successor(fault):
+    from dataclasses import replace
+    route, server, cmd = cleared_successor()
+    job = route._waypoint_bypass
+    if fault == "no_plan":
+        route._arrival_plan_ns = None
+    elif fault == "wrong_plan":
+        route._arrival_plan_ns += 1
+    elif fault == "old_health":
+        route._path_health.stamp = Time(sec=11)
+    elif fault == "replan":
+        route._path_health.state = 1
+    elif fault == "empty":
+        route._path_health.checked_samples = 0
+    elif fault == "action":
+        job["original_point"] = replace(job["original_point"], action_json="{}")
+    elif fault == "epoch":
+        route._goal_epoch += 1
+    elif fault == "wrong_terminal":
+        route._chunk = job["replacement"] = replace(
+            route._chunk, waypoints=(replace(route._chunk.waypoints[0], map_x=8.),))
+    elif fault == "unknown":
+        route._waypoint_occupancy.cleared = lambda *a, **kw: False
+    else:
+        route._tick_waypoint_bypass()
+        route._path_health.state = 2
+    route._publish_bypass_permit()
+    assert not server._try_restart_locked(cmd, 10.)
+    server._publish.assert_not_called()
+    route._tick_waypoint_bypass()
+    if fault != "unknown":
+        route._cancel_goal.call_async.assert_called_once()
+
+
+def test_retained_successor_permit_expires_with_health_before_normal_budget():
+    route, server, cmd = cleared_successor()
+    route._path_health.stamp = Time(sec=11, nanosec=510_000_000)
+    route._publish_bypass_permit()
+    assert not server._permit_block(12_009_000_000, 10.009)
+    assert server._permit_block(12_010_000_000, 10.010)
+
+
+def test_retention_is_rechecked_after_clearance_and_before_handoff():
+    route, server, cmd = cleared_successor()
+    route._tick_waypoint_bypass()
+    route._path_health.state = 2
+    route._on_bypass_event(Obj(
+        component="nav_command_server", code="COLLISION_HOLD_RELEASED",
+        stamp=Time(sec=12), details=[Obj(key="waypoint_hold_id", value="early-1")]))
+    route._fail_waypoint_bypass.assert_called_once_with("WAYPOINT_BYPASS_INVALID_AT_HANDOFF")

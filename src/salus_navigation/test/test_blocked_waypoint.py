@@ -143,7 +143,8 @@ def test_early_bypass_arms_timer_only_after_fresh_map(monkeypatch, transit):
         _recovery_clears=None,
         _pending_waypoint_for_occupancy=pending,
         _steady_now=Mock(return_value=10.),
-        _waypoint_occupancy=SimpleNamespace(confirmed=Mock(return_value=True)),
+        _waypoint_occupancy=SimpleNamespace(
+            confirmed=Mock(return_value=True), ready_for_preview=Mock(return_value=True)),
         _chunk=SimpleNamespace(checkpoint_occurrences=((0, 36, 1),)),
         _mission=SimpleNamespace(
             prepared=SimpleNamespace(loop=True), mission_id="mission",
@@ -169,6 +170,11 @@ def test_early_bypass_arms_timer_only_after_fresh_map(monkeypatch, transit):
     node._guide_map = (grid(stamp=9.), 10.)
     assert not RouteExecutorNode._begin_waypoint_bypass(node, "", transit=transit)
     node._guide_map = (grid(stamp=10.), 10.)
+    if transit is None:
+        node._waypoint_occupancy.ready_for_preview.return_value = False
+        assert not RouteExecutorNode._begin_waypoint_bypass(node, "")
+        cancel.assert_not_called()
+        node._waypoint_occupancy.ready_for_preview.return_value = True
     node._permit_timer.reset.assert_not_called()
     assert RouteExecutorNode._begin_waypoint_bypass(node, "", transit=transit)
     node._permit_timer.reset.assert_called_once_with()
@@ -250,6 +256,13 @@ def test_cleared_occupancy_after_hold_revalidates_original_goal():
 def test_cleared_occupancy_during_successor_validation_cancels_provisional_goal():
     key = ("mission", 1, 36)
     point = RouteWaypoint(0., 0., 0., 36, map_x=0., map_y=0.)
+    evidence = WaypointOccupancy()
+    for stamp in (10., 11.):
+        evidence.observe(key, point, grid((1.35, .1, 254), stamp=stamp), received_at=stamp)
+    assert evidence.confirmed(key, now=11.)
+    free = grid(stamp=12.)
+    evidence.observe(key, point, free, received_at=12.)
+    assert not evidence.confirmed(key, now=12.)
     cancel_future = object()
     job = {"key": key, "stage": "validating", "early": True, "reverted": False,
            "deadline": 30., "hold_id": "hold-1"}
@@ -259,9 +272,8 @@ def test_cleared_occupancy_during_successor_validation_cancels_provisional_goal(
         _pose_sample_is_fresh=Mock(return_value=True),
         _retry_data_block=Mock(return_value=""),
         _pending_waypoint_for_occupancy=Mock(return_value=(key, point)),
-        _bypass_occupancy_cleared=Mock(return_value=True),
-        _guide_map=(grid(stamp=12.), 12.),
-        _waypoint_occupancy=SimpleNamespace(cleared=Mock(return_value=True)),
+        _guide_map=(free, 12.),
+        _waypoint_occupancy=evidence,
         _cancel_goal=SimpleNamespace(call_async=cancel),
         get_clock=Mock(return_value=SimpleNamespace(
             now=Mock(return_value=SimpleNamespace(nanoseconds=12_000_000_000)),
@@ -270,6 +282,7 @@ def test_cleared_occupancy_during_successor_validation_cancels_provisional_goal(
         _fail_waypoint_bypass=Mock(),
     )
 
+    node._bypass_occupancy_cleared = RouteExecutorNode._bypass_occupancy_cleared.__get__(node)
     RouteExecutorNode._tick_waypoint_bypass(node)
 
     assert job["stage"] == "revert_cancel"
@@ -746,3 +759,60 @@ def test_detour_only_skips_unobserved_visit_at_successor():
         assert not RouteExecutorNode._record_checkpoint_reached(node, target, "nav2_succeeded")
         assert node._transit_visit is None
         assert node._record_skip.call_count == int(not reached)
+
+
+@pytest.mark.parametrize("credit, lateral, cut", [
+    (("mission", 0, 50), 0., 2),
+    (("mission", 0, 50), 5., 1),
+    (("mission", 1, 50), 0., 0),
+    (("other", 0, 50), 0., 0),
+    (("mission", 1, 0), 0., 0),
+])
+def test_restore_after_occupancy_clear_respects_loop_progress(credit, lateral, cut):
+    from salus_navigation.route_model import RouteChunk
+
+    anchor = RouteWaypoint(0., 0., 0., 50, map_x=0., map_y=0.)
+    guide = replace(anchor, key=False, map_x=31.)
+    target = replace(anchor, input_index=0, map_x=62.)
+    original = RouteChunk((anchor, guide, target), 50, 0, 0, (0, 1))
+    job = {"original": (original, 50, 0)}
+    node = SimpleNamespace(
+        _mission=SimpleNamespace(mission_id="mission", prepared=SimpleNamespace(
+            waypoints=(target,) * 50 + (anchor, guide), loop=True)),
+        _reached_occurrences={credit}, _pose_sample_is_fresh=lambda: True,
+        _pose_sample=SimpleNamespace(x=49., y=lateral),
+        get_parameter=lambda name: SimpleNamespace(value=2.),
+    )
+    RouteExecutorNode._restore_bypass_chunk(node, job)
+
+    assert node._chunk.waypoints == original.waypoints[cut:]
+    assert node._chunk.start == node._mission.target_index == (50 + cut) % 52
+    assert node._chunk.iteration == node._mission.loop_iteration == int(cut > 0)
+    assert node._chunk.checkpoint_occurrences[-1] == (2 - cut, 0, 1)
+    assert job["original"][0] is node._chunk
+    assert node._reached_occurrences == {credit}
+
+
+@pytest.mark.parametrize("last, ready", [(254, True), (0, False), (253, False), (255, False)])
+def test_single_cell_preview_requires_another_distinct_map(last, ready):
+    evidence = WaypointOccupancy()
+    point = RouteWaypoint(0., 0., 0., 0, map_x=0., map_y=0.)
+    key = ("mission", 1, 0)
+    for stamp in (77.4, 78.045, 78.705, 78.705):
+        evidence.observe(key, point, grid((.3, .1, 254), stamp=stamp), received_at=stamp)
+        assert not evidence.ready_for_preview(key, now=stamp)
+    assert evidence.confirmed(key, now=78.705)
+    evidence.observe(key, point, grid((.3, .1, last), stamp=79.296), received_at=79.296)
+    assert evidence.ready_for_preview(key, now=79.296) is ready
+    assert evidence.cleared(key, now=79.296) is (last == 0)
+    assert not evidence.ready_for_preview(key, now=80.4)
+    assert not evidence.ready_for_preview(("mission", 2, 0), now=79.296)
+
+
+def test_multiple_lethal_cells_need_only_normal_confirmation():
+    evidence = WaypointOccupancy()
+    point = RouteWaypoint(0., 0., 0., 0, map_x=0., map_y=0.)
+    for stamp in (10., 11.):
+        sample = grid((.3, .1, 254), (.6, .1, 254), stamp=stamp)
+        evidence.observe(0, point, sample, received_at=stamp)
+        assert evidence.ready_for_preview(0, now=stamp) is (stamp == 11.)
