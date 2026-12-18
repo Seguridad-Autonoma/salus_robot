@@ -254,6 +254,7 @@ class NavCommandServer(Node):
         self._restart_pending = None
         self._odom_lock = threading.Lock()
         self._restart_odometry = None
+        self._odom_received_ns = None
         self._odom_receiver = None
         self._odom_executor = None
         self._odom_worker = None
@@ -602,8 +603,10 @@ class NavCommandServer(Node):
 
     def _on_restart_odometry(self, message):
         # Only swap the reference. No logging, services or arbitration under this lock.
+        received_ns = self.get_clock().now().nanoseconds
         with self._odom_lock:
             self._restart_odometry = message
+            self._odom_received_ns = received_ns
 
     def _latest_odometry(self):
         with self._odom_lock:
@@ -734,11 +737,19 @@ class NavCommandServer(Node):
                 return
             command, reason = self._arbiter.automatic_output(message, now_s)
             if polo:
-                odom = self._latest_odometry()
+                with self._odom_lock:
+                    odom = self._restart_odometry
+                    received_ns = self._odom_received_ns
                 speed = None
+                stamp_ns = callback_age_ns = held_ns = None
                 age_ns = None
                 if odom is not None:
-                    age_ns = self.get_clock().now().nanoseconds - self._stamp_ns(odom.header.stamp)
+                    stamp_ns = self._stamp_ns(odom.header.stamp)
+                    decision_ns = self.get_clock().now().nanoseconds
+                    age_ns = decision_ns - stamp_ns
+                    if received_ns is not None:
+                        callback_age_ns = received_ns - stamp_ns
+                        held_ns = decision_ns - received_ns
                 if age_ns is not None and 0 <= age_ns <= 250_000_000:
                     speed = odom.twist.twist.linear.x
                 command, state = polo_motion_limit(
@@ -749,7 +760,9 @@ class NavCommandServer(Node):
                     self._motion_state = state
                     self.get_logger().info(
                         f"POLO_MOTION state={state or 'normal'} safe={message.linear.x:.3f} "
-                        f"reason={self._arbiter.path_health_reason} odom_age_ns={age_ns}")
+                        f"reason={self._arbiter.path_health_reason} odom_age_ns={age_ns} "
+                        f"odom_stamp_ns={stamp_ns} callback_age_ns={callback_age_ns} "
+                        f"held_ns={held_ns}")
             self._failure_code, self._failure_component = (("SAFETY_SCAN_STALE", "perception") if reason == "scan_stale" else ("COLLISION_STOP", "collision_monitor") if reason == "collision_stop" else ("", ""))
             if command is not None:
                 self._publish(command)

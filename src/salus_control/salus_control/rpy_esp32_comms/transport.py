@@ -34,8 +34,10 @@ class SteeringTransaction:
     frame: bytes
     deadline: float
     send_by: float
+    patrol: bool = False
     sent: bool = False
     result: bytes | None = None
+    failure: str = ""
 
 
 class CommsClient:
@@ -222,11 +224,48 @@ class CommsClient:
                 raise RuntimeError("serial not open")
             self._serial.write(payload)
 
+    def _write_patrol_pair(self, motion: bytes, forward: bool) -> bool:
+        """Consume at most one fresh ticket. Never wait for maintenance locks."""
+        if not self._steering_lock.acquire(blocking=False):
+            return False
+        try:
+            tx = self._steering_transaction
+            if not tx or not tx.patrol or tx.sent or tx.failure:
+                return False
+            if not forward or self._stop_event.is_set():
+                tx.failure = "patrol motion ineligible"
+                return False
+            with self._serial_lock:
+                port = self._serial
+                try:
+                    if not port or not port.is_open or port.out_waiting:
+                        return False
+                    packet = motion + tx.frame
+                    fd = port.fileno()
+                    if self._stop_event.is_set() or time.monotonic() >= tx.send_by:
+                        return False
+                    count = os.write(fd, packet)
+                except (OSError, serial.SerialException) as exc:
+                    tx.failure = f"write failed ({type(exc).__name__})"
+                    return False
+                if count == len(packet):
+                    tx.sent = True
+                else:
+                    tx.failure = f"write failed ({count}/{len(packet)} bytes)"
+                # Never replay a partial extension. A truncated drive frame
+                # must be resynchronized by a complete motion-only frame.
+                return count >= len(motion)
+        finally:
+            self._steering_lock.release()
+
     def _write_current_frame(self) -> None:
         state = self._state_snapshot()
         frame = encode_pi_frame(state)
         try:
-            self._serial_write(frame)
+            forward = (state.drive_enabled and not state.estop and not state.brake_pct
+                       and state.speed_mps > 0 and bool(frame[3] or frame[4]))
+            if not (self.steering_maintenance_enabled and self._write_patrol_pair(frame, forward)):
+                self._serial_write(frame)
             with self._stats_lock:
                 self._stats.tx_frames_ok += 1
             if self._log_enabled:
@@ -256,10 +295,15 @@ class CommsClient:
                 if pending.result is not None:
                     self._steering_transaction = None
                     return ticket, pending.result
-                if now >= pending.deadline:
+                failure = pending.failure
+                if not failure and not pending.sent and now >= pending.send_by:
+                    failure = "not sent before dispatch deadline"
+                if not failure and now >= pending.deadline:
+                    failure = "no acknowledgement before timeout"
+                if failure:
                     self._steering_transaction = None
                     self._steering_compatible = False
-                    raise ValueError("steering UART transaction timed out")
+                    raise ValueError(f"steering UART ticket {ticket}: {failure}")
                 return ticket, None
             if pending is not None and now < pending.deadline:
                 raise ValueError("steering UART transaction already pending")
@@ -276,6 +320,8 @@ class CommsClient:
             if operation == CONFIGURE and payload[6] in (4, 5) and (
                 self._observer_version < (4 if payload[6] == 5 else 2) or not (
                     128 <= payload[7] <= 219 or (self._observer_version >= 3 and payload[7] == 255)
+                    or (payload[6] == 5 and payload[7] in (253, 254)
+                        and payload[4:6] == b"\x01\x00")
                 )
             ):
                 raise ValueError("invalid active compensation request")
@@ -285,28 +331,47 @@ class CommsClient:
             active = operation == CONFIGURE and payload[6] in (4, 5)
             timeout = 0.38 if active else 0.85
             self._steering_transaction = SteeringTransaction(
-                ticket, operation, frame, now + timeout, now + (0.08 if active else timeout))
+                ticket, operation, frame, now + timeout, now + (0.08 if active else timeout),
+                patrol=active and payload[6] == 5)
             return ticket, None
 
     def _send_steering_request(self, next_tick: float) -> None:
-        now = time.monotonic()
-        if next_tick - now < 0.008:
-            return
+        # Poll only before the first write. Keep the 8 ms motion reserve
+        # and the original send deadline, even after a delayed wakeup.
+        for _ in range(5):
+            if not self._try_steering_write(next_tick) or self._stop_event.wait(0.002):
+                return
+        self._try_steering_write(next_tick)
+
+    def _try_steering_write(self, next_tick: float) -> bool:
+        """Return true only when the port was busy before any write was attempted."""
         with self._steering_lock:
             tx = self._steering_transaction
-            if tx is None or tx.sent or now >= tx.send_by:
-                return
+            if tx is None or tx.patrol or tx.sent or tx.failure or time.monotonic() >= tx.send_by:
+                return False
             with self._serial_lock:
-                serial_port = self._serial
+                port = self._serial
                 try:
-                    if serial_port is None or not serial_port.is_open or serial_port.out_waiting:
-                        return
-                    # PySerial opens the POSIX device nonblocking. Do not change
-                    # termios or wait for a partial sideband write.
-                    os.write(serial_port.fileno(), tx.frame)
-                except (OSError, serial.SerialException):
-                    pass
-            tx.sent = True
+                    now = time.monotonic()
+                    if (port is None or not port.is_open or now >= tx.send_by
+                            or next_tick - now < 0.008 or self._stop_event.is_set()):
+                        return False
+                    if port.out_waiting:
+                        return next_tick - now >= 0.010 and tx.send_by - now > 0.002
+                    fd = port.fileno()
+                    now = time.monotonic()
+                    if now >= tx.send_by or next_tick - now < 0.008:
+                        return False
+                    # Keep the nonblocking descriptor. A short write may have
+                    # reached the device, so never replay it or its suffix.
+                    count = os.write(fd, tx.frame)
+                    if count == len(tx.frame):
+                        tx.sent = True
+                    else:
+                        tx.failure = f"write failed ({count}/{len(tx.frame)} bytes)"
+                except (OSError, serial.SerialException) as exc:
+                    tx.failure = f"write failed ({type(exc).__name__})"
+        return False
 
     def _read_steering_response(self, frame: bytes) -> None:
         try:
@@ -315,7 +380,8 @@ class CommsClient:
             return
         with self._steering_lock:
             tx = self._steering_transaction
-            if tx is not None and tx.sent and (tx.ticket, tx.operation) == (ticket, operation):
+            if (tx is not None and tx.sent and time.monotonic() < tx.deadline
+                    and (tx.ticket, tx.operation) == (ticket, operation)):
                 tx.result = payload
                 if operation in (STATUS, CONFIGURE, STOP):
                     self._observer_token = None

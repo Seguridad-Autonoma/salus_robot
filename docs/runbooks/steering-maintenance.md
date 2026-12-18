@@ -152,7 +152,7 @@ Con validación de banco previa y autonomía estable, la orden explícita para
 la sesión continua es `ros2 run salus_control steering_maintenance compensar-patrulla`.
 Mantener el cliente en ejecución. Usa ventana de plan de 400 ms por defecto,
 pausa ante pérdida del plan y dos mensajes nuevos para recuperar. No inicia
-la navegación. No reinicia sesiones. No programar reinicio automático del cliente.
+la navegación. Por defecto no reinicia sesiones. No reiniciar el proceso automáticamente.
 El ensayo conserva todas las restricciones de avance y telemetría.
 Freno, pérdida de avance, fin del objetivo, control manual, parada de emergencia,
 inhibición local, vencimiento o pérdida de conexión terminan la compensación.
@@ -167,7 +167,153 @@ El PI es el perfil de base existente y puede tener ganancias guardadas.
 
 La secuencia de 16 bits avanza desde 1. Tras aceptar 65535 se rota el token
 sin abandonar el modo y se continúa en 1. Los dos contadores de diagnóstico
-se saturan en 65535. La renovación nominal es de 280 ms. Sin renovación válida
+se saturan en 65535. La renovación de patrulla sin recuperación de vencimiento es de 260 ms.
+Con recuperación se solicita al cumplirse 200 ms o al recibir la respuesta
+anterior, lo que ocurra más tarde. Solo hay una operación en curso.
+ACTIVA y FIN en stderr delimitan confirmaciones de ajustes activos. El tiempo
+excluye armado y pausas y no mide pulsos físicos del motor. Sin renovación válida
 por 400 ms la ESP32 cancela en el siguiente ciclo de control o consulta.
 La ventana del plan y la de UART son independientes. El apagado por UART
 depende del enlace y no equivale a una parada de emergencia.
+
+En patrulla la Jetson espera la respuesta anterior antes de renovar.
+Para ObserveSet de perfil 5, el transmisor de 50 Hz antepone los 7 bytes
+de movimiento a los 26 de mantenimiento en una sola escritura no bloqueante
+si el puerto está libre y hay avance habilitado sin freno ni E-stop.
+Se mantienen ambos CRC y el token y secuencia de sesión. Las tramas se
+validan por separado. No hay atomicidad de recepción. Cada ticket se intenta
+una sola vez y nunca se reutiliza el último ajuste al perder el cliente.
+Una escritura parcial cancela el ticket. Si faltan bytes de movimiento se
+envía una trama completa solo de movimiento para resincronizar.
+El límite de envío activo sigue en 80 ms y el de respuesta en 380 ms.
+
+Con ESP32_SALUS cee1531c la separación mínima de respuestas de patrulla
+aceptadas baja de 250 a 100 ms. El resto conserva 250 ms. No se cambia el
+PID ni su frecuencia. A 115200 8N1 los 33 bytes ocupan unos 2,86 ms de línea.
+Verificar en banco los tiempos de control, corte a 400 ms, freno, E-stop,
+parada remota, sensor y desconexión antes de evaluar en movimiento.
+Ejecutar en ESP32_SALUS `bash tools/test_steering_observer.sh /ruta/salus_robot`
+y `bash tools/test_sensor_pause.sh /ruta/salus_robot`. El ensayo de 600 s
+usa reloj sintético, separa la trama de movimiento antes del receptor C++
+y no reproduce el controlador USB, el parser de movimiento ni la carga ROS.
+
+Ante una interrupción, conservar el primer mensaje de error y el ticket.
+`not sent` indica falta de oportunidad para enviar. `write failed` indica
+escritura fallida o parcial. `no acknowledgement` indica escritura completa
+sin respuesta válida a tiempo. Verificar revisión y modo antes de un nuevo
+ensayo. No reactivar una sesión vencida automáticamente.
+
+### Recuperación supervisada de un vencimiento aislado (experimental)
+
+La opción de Jetson `--recuperar-vencimiento` de `compensar-patrulla` está
+desactivada por defecto. No cambia los 400 ms en la ESP32. Al vencer se
+pierde la autorización y vuelve el PID base. Una renovación activa admite recuperación tras rechazo explícito v4 o
+si el controlador retiró el ticket exacto sin intentar escribir antes de 80 ms.
+En este último caso se requieren dos lecturas v4 separadas por al menos
+260 ms con modo cero, motivo 3 y token sucesor exacto. No se retransmite
+la orden. Una escritura parcial o sin respuesta sigue siendo terminal. No se recupera una solicitud inicial,
+una pausa, un rechazo distinto, un silencio ni un corte del cliente.
+
+### Pausa por separación entre órdenes de avance
+
+Con las dos recuperaciones supervisadas, después del ACK de armado 254,
+el cliente mide los intervalos de recepción de /cmd_vel_final con reloj
+monotónico. Más de 200 ms obliga a suspender pulsos (255) en la siguiente
+renovación si todavía faltan evidencias. Nunca se retransmite movimiento.
+La pausa conserva el token. A partir de 400 ms de silencio se cancela la sesión.
+El plazo UART de 400 ms de la ESP32 es independiente y no se modifica.
+Sin armado se mantienen los controles previos de antigüedad y continuidad.
+
+Para reanudar se requieren órdenes de avance válidas durante al menos 100 ms,
+telemetría de avance y navegación posteriores al retorno, edad de cmd_vel_safe
+de hasta 200 ms y un plan aceptado generado después del retorno. Un veto de
+seguridad durante el hueco o 1,2 s sin recuperar cancelan el intento.
+La recepción en la Jetson no mide el tiempo exacto de generación en Nav2.
+
+### Comprobaciones al abrir otra sesión tras vencer UART
+
+El cliente exige continuidad de la acción y del contador de resultados de
+Nav2, avance automático, telemetría válida, sin freno ni parada. Los vetos
+observados quedan registrados durante el proceso. Exige recta estable,
+dos planes nuevos, revisión idéntica, ausencia de perfil temporal y una
+segunda confirmación del estado de la ESP32. La comprobación dura entre
+1,2 y 3 segundos. Con el nuevo token se empieza en secuencia 1.
+Un segundo vencimiento antes de 60 segundos desde la última recuperación
+confirmada cancela el ensayo. Este intervalo experimental limita reintentos,
+no limita la duración de la patrulla. No habilitar sin supervisión.
+
+### Pausa supervisada por lectura AS5600 aislada
+
+`compensar-patrulla --recuperar-sensor` requiere firmware compatible
+(ESP32_SALUS b878776) y emparejamiento de revisión. Es opcional. Código
+254 en el primer ObserveSet de perfil 5 y secuencia 1 arranca sin pulsos.
+Una placa anterior rechaza la activación. No hay reintento degradado.
+
+Si la Jetson observa dirección inválida durante la sesión solicita pausa
+255 hasta recibir tres muestras distintas válidas, sin freno aplicado y
+separadas en conjunto por al menos 200 ms. Si el intervalo alcanza 2 s se
+cancela. Una orden de freno, cambio de misión, pérdida de autoridad o parada
+no permite reanudar. La ESP32 aplica su propio filtro a frecuencia de PID y
+exige un segundo desde la falla y una renovación nueva. La ventana UART
+sigue en 400 ms. Una segunda anomalía en menos de 60 s cancela la sesión.
+El bloqueo de tracción por falla persistente sigue siendo independiente.
+La opción de vencimiento es separada y puede quedar vetada tras datos
+inválidos. No se vuelve a abrir una sesión por pérdida del sensor.
+
+### Modo continuo supervisado durante una patrulla
+
+Versión de banco con ESP32_SALUS `7f0766ab`. Se selecciona explícitamente
+en una recta estable con `compensar-patrulla --continuo` en el cliente
+`steering_maintenance` ya emparejado. Incluye recuperación de sensor, plan,
+huecos de mando y vencimiento aislado. La preferencia dura mientras el
+cliente supervisado sigue vivo dentro de esa patrulla. No se persiste en
+NVS ni se arranca automáticamente al reiniciar. No ordena movimiento ni
+cambia el freno o las ganancias. Para cancelar, usar `pid-original` y
+confirmar estado, perfil y salida del cliente, incluso entre segmentos.
+
+El armado 253 del perfil 5, secuencia 1, no produce pulsos. La ESP32
+mantiene los 400 ms y descarta la autorización al parar. Solo velocidad cero
+aislada (máscara 16, sin pausa de sensor) antes del vencimiento deja motivo
+5 en modo 0. Las demás pérdidas conservan su tratamiento. Un firmware
+anterior rechaza el nuevo armado. El perfil supervisado previo usa 254.
+
+* Con avance y frenado local se solicita pausa 255. La reanudación no
+  libera el freno. Una orden explícita de frenado cancela el cliente.
+* Al terminar con éxito un objetivo se admite velocidad cero y fuente
+  inactiva entre tramos con telemetría vigente y enlace PI confirmado.
+  Se exige observar la orden cero, verificar la misma misión por
+  `/route_executor/get_patrol_mission_state`, revisión, perfil base, modo 0,
+  motivo 5 y token sucesor exacto. Se comprueban durante la espera y antes
+  de usar el nuevo token. Cambiar de misión, pasar a manual, cancelar,
+  pedir retorno, perder enlace o detectar emergencia bloquea el rearmado.
+* Para el nuevo segmento se exige avance autónomo real, sin freno, ventana
+  estable de 1,2 s y dos planes nuevos. El primer envío vuelve a ser 253.
+  Una lectura ambigua o un veto requiere nueva intervención del operador.
+
+Pruebas sin hardware desde ESP32_SALUS con
+`bash tools/test_continuous_patrol.sh /ruta/salus_robot`. Se inyectan tres
+paradas normales y un veto terminal. La reproducción independiente de cuatro
+transiciones grabadas habilitó el chequeo de retorno después de 5,44, 3,37,
+2,29 y 4,23 s. Esa grabación no contiene respuestas del firmware nuevo.
+Falta validar las dos partes juntas en banco y después en patrulla.
+
+### Diagnóstico de odometría de Polo
+
+En la captura del 17/12/2026 hubo tres eventos de odometría vencida entre
+las 21:35 y las 21:43 de Argentina. Al decidir, el árbitro informó 270, 261
+y 279 ms de edad. El grabador ya había recibido muestras de 79, 83 y 48 ms
+de edad aproximada respecto del instante del log. El grabador y el receptor
+son suscriptores diferentes. El registro no demuestra si hubo demora de
+DDS, del ejecutor, del proceso o entre la decisión y su log.
+
+En transiciones POLO_MOTION contrastar odom_stamp_ns con el sello de
+/odometry/local. callback_age_ns incluye desde el sello hasta la entrada al
+callback. held_ns cubre desde la entrada al callback hasta consultar el dato.
+Su suma es odom_age_ns. El umbral de 250 ms y la frenada siguen intactos.
+
+Para una ruta en bucle independiente, seleccionar explícitamente
+`compensar-patrulla --continuo --ruta-bucle ID` con el campo `mission_id`
+de `/route_executor/get_route_mission_state`. Se exige el mismo identificador
+al entrar y al recuperar tras cada parada. Se rechazan rutas pausadas, con
+acción en curso, bloqueadas, con error, con retorno a HOME, batería baja o
+con una patrulla padre. No hay selección automática de otra misión.

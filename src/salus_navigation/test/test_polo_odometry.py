@@ -142,3 +142,26 @@ def test_polo_receiver_under_load_and_publisher_loss(monkeypatch):
     finally:
         node.destroy_node()
         rclpy.shutdown()
+
+
+def test_stale_odometry_reports_callback_age_and_hold_separately(monkeypatch):
+    rclpy.init(args=['--ros-args', '-p', 'experimental_collision_hold:=true',
+                     '-p', 'optional_prefix_bt:=polo', '-p', 'obstacle_detection_required:=false'])
+    node = NavCommandServer()
+    try:
+        lines = []
+        now = 10_000_000_000
+        monkeypatch.setattr(node.get_clock(), 'now', lambda: Time(nanoseconds=now))
+        monkeypatch.setattr(node.get_logger(), 'info', lines.append)
+        sample = Odometry()
+        sample.header.stamp = Time(nanoseconds=now-90_000_000).to_msg()
+        node._on_restart_odometry(sample)
+        now += 180_000_000
+        request = Twist()
+        request.linear.x = 1.6
+        node._on_safe(request)
+        assert any("state=stale_odometry" in line and "odom_age_ns=270000000" in line
+                   and "callback_age_ns=90000000 held_ns=180000000" in line for line in lines)
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
