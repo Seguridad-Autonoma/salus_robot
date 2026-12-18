@@ -153,3 +153,36 @@ TEST(PlannerClearanceCosts, NormalizeOnlyPreferenceAboveDestinationCost)
   EXPECT_THROW(PlannerClearanceCosts::normalize_goal(
     source, derived.data(), derived.size(), 6), std::invalid_argument);
 }
+
+TEST(PlannerClearanceCosts, CornerPreferenceIsSoftLocalAndResetBetweenSnapshots)
+{
+  PlannerClearanceCosts policy(6.);
+  constexpr size_t width = 60;
+  constexpr size_t center = 30 * width + 30;
+  std::vector<uint8_t> raw(width * width, 0), output(raw.size());
+  raw[center] = 254;
+  raw[center + 4] = 105;
+  raw[center + 8] = 96;
+  raw[center + 8 + width] = 255;
+  raw[center + 8 - width] = 253;
+  const auto original = raw;
+  auto plan = [&](size_t goal) {
+      policy.transform(raw, width, width, .25, 2., .9, .43, output.data(), output.size(), goal);
+    };
+  plan(0);
+  EXPECT_EQ(raw, original);
+  EXPECT_EQ(output[center], 254);
+  EXPECT_EQ(output[center + 8], 105);
+  EXPECT_EQ(output[center + 9], 0);
+  EXPECT_EQ(output[center + 8 + width], 255);
+  EXPECT_EQ(output[center + 8 - width], 253);
+  plan(center + 8);
+  EXPECT_EQ(output[center + 8], 96);
+  raw[center + 4] = 99;
+  plan(0);
+  EXPECT_EQ(output[center + 8], 96);
+  raw[center + 4] = 105;
+  for (size_t row = 0; row < width; ++row) {raw[row * width + 30] = 254;}
+  plan(0);
+  EXPECT_EQ(output, raw);
+}

@@ -14,5 +14,5 @@ services:
     tty: true
     environment:
       DISPLAY: ${DISPLAY:-}
-      RMW_IMPLEMENTATION: rmw_fastrtps_cpp
+      RMW_IMPLEMENTATION: ${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}
       FASTDDS_BUILTIN_TRANSPORTS: ${FASTDDS_BUILTIN_TRANSPORTS:-DEFAULT}

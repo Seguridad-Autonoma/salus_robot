@@ -2,6 +2,7 @@
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 profile=${1:?Indicar directorio con los datos privados de Polo}
+source "$repo/tools/polo/dds_profile.sh"
 profile=$(realpath "$profile")
 case "${2:-}" in
     "") obstacles=false ;;
@@ -13,10 +14,12 @@ for file in launch_args_private.txt free_georeferenced_private.world patrol_miss
 done
 trial=$(mktemp -d /tmp/salus-polo.XXXXXXXX)
 echo "Registros de esta prueba en $trial"
-sed -E 's@^world:=.*@world:=/polo/free_georeferenced_private.world@;s@^web_waypoints_file:=.*@web_waypoints_file:=/polo/waypoints_private.yaml@' "$profile/launch_args_private.txt" > "$trial/launch.txt"
+cp "$profile/free_georeferenced_private.world" "$trial/replay.world"
+polo_set_trial_speed "$trial/replay.world"
+sed -E 's@^world:=.*@world:=/trial/replay.world@;s@^web_waypoints_file:=.*@web_waypoints_file:=/polo/waypoints_private.yaml@' "$profile/launch_args_private.txt" > "$trial/launch.txt"
 docker run -d --name salus-polo-sim --network none --shm-size=1g \
     -e SALUS_POLO_OBSTACLES="$obstacles" -e SALUS_SIM_CONTINUITY="$obstacles" \
-    -e FASTRTPS_DEFAULT_PROFILES_FILE=/ros2_ws/tools/polo/fastdds_udp.xml \
+    "${polo_dds_args[@]}" \
     -e ROS_DOMAIN_ID=118 -e ROS_LOCALHOST_ONLY=0 -e DISPLAY="${DISPLAY:?Se requiere una sesión gráfica}" \
     -e XAUTHORITY=/rviz.xauth -e LIBGL_ALWAYS_SOFTWARE=1 \
     -v "${XAUTHORITY:-/run/user/$(id -u)/gdm/Xauthority}:/rviz.xauth:ro" \

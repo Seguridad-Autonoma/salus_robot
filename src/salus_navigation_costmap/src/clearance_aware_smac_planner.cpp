@@ -126,8 +126,7 @@ public:
       throw std::runtime_error("clearance goal outside snapshot");
     }
     costs_.transform(snapshot_, width, height, resolution_, radius_, scale_, .43,
-      target->getCharMap(), snapshot_.size());
-    costs_.normalize_goal(snapshot_, target->getCharMap(), snapshot_.size(), target->getIndex(gx, gy));
+      target->getCharMap(), snapshot_.size(), target->getIndex(gx, gy));
     return planner_->createPlan(start, goal);
   }
 

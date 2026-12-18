@@ -1,0 +1,9 @@
+<!-- ROS_LOCALHOST_ONLY already selects lo. Allow large simulations to discover
+     all processes when the local interface cannot use multicast. -->
+<CycloneDDS>
+  <Domain>
+    <Discovery>
+      <MaxAutoParticipantIndex>64</MaxAutoParticipantIndex>
+    </Discovery>
+  </Domain>
+</CycloneDDS>

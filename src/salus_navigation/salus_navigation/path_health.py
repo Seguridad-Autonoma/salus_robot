@@ -418,7 +418,7 @@ class PathHealthNode(Node):
         )
         health = self._policy.evaluate(
             path, robot_x=point.x, robot_y=point.y, costmap=grid,
-            now_s=now_s, track_active_state=False,
+            now_s=now_s, track_active_state=False, inspect_full_candidate=True,
         )
         endpoint = path.poses[-1].pose
         last = endpoint.orientation

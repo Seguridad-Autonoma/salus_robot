@@ -78,6 +78,12 @@ RUN . /opt/ros/${ROS_DISTRO}/setup.sh \
 # bridge runtime and its real transport tests.
 RUN python3 -m pip install --no-cache-dir websockets==10.4
 
+# All development and Gazebo processes use the same RMW as the rover.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ros-humble-rmw-cyclonedds-cpp \
+    && rm -rf /var/lib/apt/lists/*
+ENV RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+
 ARG USERNAME=ros
 ARG USER_UID=1000
 ARG USER_GID=1000

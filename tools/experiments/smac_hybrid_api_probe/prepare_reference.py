@@ -13,6 +13,9 @@ def derive(raw, meta, goal, radius=2., scaling=.9, extent=6.):
     result = grid.copy()
     pending = set(zip(*np.where(grid == 254)))
     reach = math.ceil(radius / resolution)
+    corner_radius = math.hypot(1.05, .38)
+    n = math.ceil(corner_radius / resolution)
+    seeds = np.zeros_like(grid, dtype=bool)
     while pending:
         component = [pending.pop()]
         for y, x in component:
@@ -21,7 +24,11 @@ def derive(raw, meta, goal, radius=2., scaling=.9, extent=6.):
                     if (yy, xx) in pending:
                         pending.remove((yy, xx))
                         component.append((yy, xx))
-        if np.ptp(component, axis=0).max() * resolution >= extent:
+        span = np.ptp(component, axis=0).max() * resolution
+        if span < extent + 2 * corner_radius:
+            for y, x in component:
+                seeds[max(0, y - n):y + n + 1, max(0, x - n):x + n + 1] = True
+        if span >= extent:
             continue
         for y, x in component:
             sy = slice(max(0, y - reach), min(grid.shape[0], y + reach + 1))
@@ -37,6 +44,14 @@ def derive(raw, meta, goal, radius=2., scaling=.9, extent=6.):
     floor = int(result[gy, gx])
     if 0 < floor < 253:
         result = np.maximum(grid, result.astype(np.int16) - floor).astype(np.uint8)
+    destination = result[gy, gx]
+    for y, x in zip(*np.where(seeds & (grid >= 100) & (grid < 253))):
+        sy = slice(max(0, y - n), min(grid.shape[0], y + n + 1))
+        sx = slice(max(0, x - n), min(grid.shape[1], x + n + 1))
+        rows, cols = np.ogrid[sy, sx]
+        inside = np.hypot(rows - y, cols - x) * resolution <= corner_radius
+        np.maximum(result[sy, sx], grid[y, x], out=result[sy, sx], where=inside)
+    result[gy, gx] = destination
     return result.tobytes()
 
 

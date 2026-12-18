@@ -338,9 +338,11 @@ class RealStackIntegrationHarness(Node):
             self.cmd_pub.publish(command)
 
 
-def _start_launch(command: tuple[str, ...], log_path: Path) -> tuple[subprocess.Popen, object]:
+def _start_launch(
+    command: tuple[str, ...], log_path: Path, domain_id: int,
+) -> tuple[subprocess.Popen, object]:
     environment = os.environ.copy()
-    environment["ROS_DOMAIN_ID"] = _DOMAIN_ID
+    environment["ROS_DOMAIN_ID"] = str(domain_id)
     environment["RCUTILS_COLORIZED_OUTPUT"] = "0"
     log_handle = log_path.open("w", encoding="utf-8")
     process = subprocess.Popen(
@@ -401,7 +403,11 @@ def _publishers(harness: Node, topic: str) -> set[str]:
 
 
 def _run_integration(log_root: Path, runtime_dir: Path, turn_profile: str) -> None:
-    rclpy.init(domain_id=int(_DOMAIN_ID))
+    # Keep discovery from the previous profile out of the TF authority check.
+    domain_id = int(_DOMAIN_ID)
+    if turn_profile == "r3":
+        domain_id = domain_id + 1 if domain_id < 232 else domain_id - 1
+    rclpy.init(domain_id=domain_id)
     harness = RealStackIntegrationHarness()
     executor = SingleThreadedExecutor()
     executor.add_node(harness)
@@ -410,14 +416,14 @@ def _run_integration(log_root: Path, runtime_dir: Path, turn_profile: str) -> No
     processes: list[tuple[subprocess.Popen, object]] = []
     try:
         for name, command in LAUNCHES:
-            processes.append(_start_launch(command, log_root / f"{name}.log"))
+            processes.append(_start_launch(command, log_root / f"{name}.log", domain_id))
         navigation_command = NAVIGATION_LAUNCH[1] + (
             "use_keepout:=true",
             f"zones_runtime_dir:={runtime_dir}",
             f"patrol_turn_profile:={turn_profile}",
             *(("route_preference:=false",) if turn_profile == "standard" else ()),
         )
-        processes.append(_start_launch(navigation_command, log_root / "navigation.log"))
+        processes.append(_start_launch(navigation_command, log_root / "navigation.log", domain_id))
 
         harness.wait_for(
             lambda: EXPECTED_NODES.issubset(set(harness.get_node_names())),

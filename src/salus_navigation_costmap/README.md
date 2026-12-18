@@ -64,3 +64,32 @@ descuenta el costo no reservado del destino de las preferencias, siempre
 con el costo original como límite inferior. Los valores 253–255 se conservan.
 El verificador sigue usando el maestro. Ver las
 [pruebas y limitaciones](../../docs/migration-evidence/intent/planner-clearance-costs.md).
+
+### Preferencia de separación en las esquinas
+
+En la copia privada, después del ajuste del destino, GridBased extiende el
+costo original de las celdas de 100 a 252 cercanas a obstáculos compactos.
+Usa el radio de la esquina delantera de Polo, √(1,05² + 0,38²) ≈ 1,12 m.
+Para cada componente letal con extensión inferior al diámetro de giro más
+dos radios de esquina, considera las celdas situadas hasta un radio redondeado
+hacia arriba por eje. Cada costo se proyecta sobre un disco de un radio.
+Se conserva el máximo, sin propagar costos derivados ni alterar el destino.
+Es una aproximación independiente del rumbo. La admisión de la ruta sigue
+a cargo del verificador sobre el mapa original.
+
+Validación offline del 17/12/2026 con Smac Hybrid de Humble, radio de giro
+de 3 m y 64 orientaciones. Las diez solicitudes de WP36 proceden de cinco
+ensayos. Las orientaciones se reconstruyeron en los sectores 28 y 24.
+La referencia reprodujo las diez trayectorias XY y mapas privados originales.
+Con penalización 6,90 pasaron de 4 a 10 rutas válidas. Con 3,50 también
+pasaron las diez tras el cambio. Las 17 capturas históricas de WP36 siguieron
+siendo válidas con ambas penalizaciones.
+
+| Penalización | Históricos (30) | Pasillos (24) | Variaciones (576) | Rutas antes válidas perdidas |
+|---|---:|---:|---:|---:|
+| 3,50 | 26 | 11 | 244 | 0 |
+| 6,90 | 26 | 11 | 252 | 0 |
+
+Las cifras cuentan rutas aceptadas con la misma penalización antes y después.
+La prueba no mide tiempos de arranque, latencia en la Jetson ni desplazamiento
+dinámico. Los archivos de campo se mantienen fuera del repositorio.

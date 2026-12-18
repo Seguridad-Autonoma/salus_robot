@@ -22,7 +22,8 @@ capture_localhost=1
 [[ "$capture_network" != bridge ]] || capture_localhost=0
 capture_status=0
 docker run --rm --network "$capture_network" --cpus "${HEADING_CPUS:-4}" \
-  "${extra_mounts[@]}" -e HEADING_PHYSICAL_TRUTH -e HEADING_MANUAL_ENVELOPE -e HEADING_RECIPE -e HEADING_SEED -e HEADING_GLOBAL_CONFIG -e FASTDDS_BUILTIN_TRANSPORTS="${HEADING_FASTDDS_TRANSPORTS:-DEFAULT}" -e ROS_LOCALHOST_ONLY="$capture_localhost" -e ROS_DOMAIN_ID="$capture_domain" \
+  "${extra_mounts[@]}" -e HEADING_PHYSICAL_TRUTH -e HEADING_MANUAL_ENVELOPE -e HEADING_RECIPE -e HEADING_SEED -e HEADING_GLOBAL_CONFIG -e FASTDDS_BUILTIN_TRANSPORTS="${HEADING_FASTDDS_TRANSPORTS:-DEFAULT}" -e CYCLONEDDS_URI=file:///ros2_ws/tools/cyclone_localhost.xml \
+  -e ROS_LOCALHOST_ONLY="$capture_localhost" -e ROS_DOMAIN_ID="$capture_domain" \
   -e GZ_PARTITION="salus-${capture_name}-${capture_domain}" \
   -e IGN_PARTITION="salus-${capture_name}-${capture_domain}" \
   -e SMOKE_ARTIFACT_ROOT="/ros2_ws/${capture_dir}/smokes" -e SMOKE_RUN_TOKEN="$capture_name" -e SMOKE_RUNTIME_DIR="/tmp/${capture_name}" \
