@@ -87,7 +87,7 @@ def generate_launch_description() -> LaunchDescription:
             Node(
                 package="salus_incident", executable="incident_recorder",
                 condition=IfCondition(LaunchConfiguration("incident_recording")),
-                output="screen", prefix="nice -n 10 ionice -c 3",
+                output="screen", prefix="ionice -c 3",
                 parameters=[{
                     "root": LaunchConfiguration("incident_root"),
                     "active_queries": ParameterValue(
