@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import os
 import threading
 import time
 from dataclasses import dataclass
@@ -19,6 +20,30 @@ from salus_control.rpy_esp32_comms.telemetry import (
 )
 from salus_control.rpy_esp32_comms.transport import CommsStats
 from salus_control.control_logic import DesiredCommand
+
+
+class Breakaway:
+    """Static resistance in the consolidated Gazebo profile only."""
+    def __init__(self, dwell=.35):
+        self.dwell = dwell
+        self.since = None
+        self.free = False
+
+    def allow(self, now, request, speed):
+        if request <= 0:
+            self.free = False
+            self.since = None
+            return False
+        if abs(speed) > .05:
+            self.free = True
+        elif request < 1.2:
+            self.free = False
+            self.since = None
+        elif self.since is None:
+            self.since = now
+        elif now - self.since >= self.dwell:
+            self.free = True
+        return self.free
 
 
 DEFAULT_SIM_WHEELBASE_M = 0.94
@@ -397,6 +422,7 @@ class SimGazeboBackend:
         max_joint_odom_delta_rad: float = DEFAULT_MAX_JOINT_ODOM_STEER_DELTA_RAD,
     ) -> None:
         self._node = node
+        self._breakaway = Breakaway() if os.environ.get("SALUS_POLO_CONSOLIDATED") == "true" else None
         self._tx_period_s = 1.0 / max(1.0, float(tx_hz))
         self._telemetry_timeout_s = max(0.05, float(telemetry_timeout_s))
         self._front_left_steer_joint = str(front_left_steer_joint)
@@ -616,6 +642,7 @@ class SimGazeboBackend:
             if not self._running:
                 return
             command_state = CommandState(**self._state.to_dict())
+            speed = self._latest_odom.linear_x_mps if self._latest_odom else 0.
         out = Twist()
         out.linear.x, out.angular.z = translate_command_state_to_gazebo_twist(
             command_state=command_state,
@@ -623,6 +650,10 @@ class SimGazeboBackend:
             invert_actuation_steer_sign=self._invert_actuation_steer_sign,
             wheelbase_m=self._wheelbase_m,
         )
+        if self._breakaway is not None:
+            now = self._node.get_clock().now().nanoseconds / 1e9
+            if not self._breakaway.allow(now, out.linear.x, speed):
+                out = Twist()
         self._pub.publish(out)
         with self._state_lock:
             self._stats.tx_frames_ok += 1

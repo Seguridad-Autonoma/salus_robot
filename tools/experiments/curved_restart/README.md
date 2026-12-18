@@ -37,6 +37,12 @@ al avance sostenido, la reentrada del rectángulo, la dirección real frente a l
 solicitada, los obstáculos móviles y el monitor original con todas sus fuentes.
 No sustituir cmd_vel_safe por una orden calculada a partir de cmd_vel.
 
+## Perfil actual y experimentos históricos
+
+Desde el PR 401, build_polo.sh compila el código de la rama sin aplicar
+parches. Ver docs/SIMULACION_PATRULLA_POLO.md. Para reproducir las variantes
+descritas a continuación usar la revisión histórica dddd269.
+
 ## Arranque sostenido en Gazebo
 
 El script build_polo.sh aplica gazebo-only.patch a una copia de las fuentes

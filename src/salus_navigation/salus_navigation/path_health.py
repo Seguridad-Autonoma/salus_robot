@@ -320,6 +320,10 @@ class PathHealthNode(Node):
                                      self._on_restart_local_costmap, 10)
             self.create_subscription(ControllerPathEvent, "/controller_server/path_events",
                                      self._on_restart_controller_event, 10)
+            if (self.get_parameter("use_sim_time").value
+                    and self.declare_parameter("polo_replan", False).value):
+                from builtin_interfaces.msg import Time
+                self.create_subscription(Time, "/polo/slow_replan", self._on_slow_replan, 1)
             self.create_service(ValidateCollisionRestart, "/path_health/validate_collision_restart",
                                 self._on_validate_collision_restart)
         self._evidence_pub = self.create_publisher(DiagnosticArray, "/diagnostics", 10)
@@ -358,6 +362,21 @@ class PathHealthNode(Node):
         if message.kind == ControllerPathEvent.COLLISION_PREDICTED:
             self._restart_after_ns = message.stamp.sec * 1_000_000_000 + message.stamp.nanosec
             self._restart_candidate = None
+
+    def _on_slow_replan(self, stamp):
+        # Invalidate only the old plan. ACTIVE evaluation drives the normal
+        # planner branch. This request cannot grant a restart permission.
+        blocked = stamp.sec * 1_000_000_000 + stamp.nanosec
+        age = self.get_clock().now().nanoseconds - blocked
+        if (not 0 <= age < 1_000_000_000 or blocked <= self._restart_after_ns
+                or self._restart_candidate is None):
+            return
+        plan = self._restart_candidate[0].header.stamp
+        if not 0 < plan.sec * 1_000_000_000 + plan.nanosec <= blocked:
+            return
+        self._restart_after_ns = blocked
+        self._restart_candidate = None
+        self.get_logger().info(f"SLOW_REPLAN accepted ns={blocked}")
 
     def _on_restart_local_costmap(self, message):
         self._restart_local_grid = (message.header.frame_id, costmap_view_from_message(message))

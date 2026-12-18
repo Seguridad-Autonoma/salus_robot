@@ -43,6 +43,7 @@ def generate_launch_description() -> LaunchDescription:
                     str(config.parent / "navigation_optional_prefix.xml")
                     if os.environ.get("SALUS_DIRECT_PATH_PROBE") == "true" else ""
                 ),
+                "polo_replan": os.environ.get("SALUS_POLO_CONSOLIDATED") == "true",
                 "experimental_collision_hold": ParameterValue(
                     LaunchConfiguration("experimental_collision_hold"), value_type=bool),
             }],

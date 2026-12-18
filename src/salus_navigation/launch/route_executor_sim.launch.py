@@ -44,6 +44,9 @@ def generate_launch_description():
                     LaunchConfiguration("require_route_preference_ack"), value_type=bool),
                 "preview_patrol_entry": ParameterValue(
                     LaunchConfiguration("preview_patrol_entry"), value_type=bool),
+                "short_clearance_retry": ParameterValue(
+                    EnvironmentVariable("SALUS_POLO_CONSOLIDATED", default_value="false"),
+                    value_type=bool),
                 "experimental_adopt_successor": ParameterValue(
                     EnvironmentVariable("SALUS_SIM_ADOPT_SUCCESSOR", default_value="false"),
                     value_type=bool),

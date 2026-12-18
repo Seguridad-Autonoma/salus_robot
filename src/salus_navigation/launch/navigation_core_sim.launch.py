@@ -133,6 +133,8 @@ def generate_launch_description() -> LaunchDescription:
             "maneuver_wait_s": ParameterValue(
                 LaunchConfiguration("maneuver_wait_s"), value_type=float),
             "max_distance_m": 18.0,
+            "polo_replan": ParameterValue(
+                EnvironmentVariable("SALUS_POLO_CONSOLIDATED", default_value="false"), value_type=bool),
             "experimental_restart_evidence": ParameterValue(
                 experimental_collision_hold, value_type=bool),
         }],

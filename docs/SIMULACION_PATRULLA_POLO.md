@@ -42,15 +42,16 @@ confirmación predeterminada de Humble (20 ms) y el verificador de 500 ms.
 Quedan fuera la variante de 100 ms, el búfer UDP ampliado, la inyección de
 pérdidas, las trazas con LD_PRELOAD y las copias de mapas por solicitud.
 
-La base incluye main 7cfe1aa con el temporizador bajo demanda de #395,
-la odometría separada de #384 y la cancelación de #394. El parche de Gazebo
-usa la lectura de odometría protegida y respeta el bloqueo por cancelación
-antes de procesar el rearranque. Solo en esa copia, la zona lenta normal
-se evalúa en el receptor de la orden segura. Nav2 conserva la huella,
-la parada y la reducción crítica. El modelo de resistencia estática y la
-zona curva siguen siendo experimentales. No instalar este directorio en
-el rover. La reproducción fija los insumos y la configuración. Los tiempos
-y los resultados dinámicos pueden variar.
+El perfil consolidado compila el commit sin parches ni sustituciones de módulos.
+Usa odometría de ruedas a 20 Hz, DirectCandidate con 0,5 s y GridBased con 6 s.
+Habilita búsqueda, adopción y retención del desvío validado. Solo el primer
+reintento por separación degradada sin colisión reduce su espera a 0,5 s.
+Cuando una orden segura resulta insuficiente para arrancar, la transición
+al estado de espera solicita un plan nuevo sin levantar el freno.
+Nav2 mantiene las cuatro zonas, incluida la zona lenta rectangular. La zona
+curva y el aumento temporal de velocidad del ensayo anterior quedan fuera.
+El modelo de resistencia de 0,35 s solo se usa en el backend de Gazebo de
+este perfil. No instalar la compilación de pruebas en el rover.
 
 ## Qué corregimos y cómo detectar una regresión
 

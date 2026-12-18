@@ -359,3 +359,13 @@ una vez al entrar en retención, incluso por pérdida de barrido. El ciclo
 ACTIVE debe solicitarlo sin esperar el fallo de progreso. Mantener los
 controles del permiso, el freno y el mínimo de 1,2 m/s. Una llegada sin
 retención no demuestra una mejora de latencia.
+
+### Consolidación de Polo para una vuelta completa
+
+Activar en el perfil consolidado de Gazebo la búsqueda, adopción y retención
+del desvío validado. Al quedar detenido por una reducción inferior a la
+velocidad mínima, pedir un nuevo plan una vez por transición. Esta señal
+solo invalida planes anteriores. Mantener las cuatro zonas de Nav2, sin
+reconstruir velocidades a partir de la orden segura. Acortar solo la primera
+espera por separación degradada sin colisión. Conservar los demás plazos y
+la validación de datos. Comprobar el cierre después del último checkpoint.

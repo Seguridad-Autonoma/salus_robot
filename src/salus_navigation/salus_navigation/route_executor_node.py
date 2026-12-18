@@ -246,6 +246,9 @@ class RouteExecutorNode(Node):
         self._collision_stop = False
         self._nav_failure_code = ""
         self._recovery = BlockedRecoveryPolicy(
+            short_clearance_retry=bool(
+                self.get_parameter("use_sim_time").value
+                and self.declare_parameter("short_clearance_retry", False).value),
             persistence_s=float(self.get_parameter("blocked_persistence_s").value),
             retry_wait_s=float(self.get_parameter("blocked_retry_wait_s").value),
             max_attempts=int(self.get_parameter("blocked_retry_max_attempts").value),
