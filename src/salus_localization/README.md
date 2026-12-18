@@ -105,8 +105,11 @@ Esta validación no afirma paridad en movimiento ni localización global.
 Arranca exactamente `ackermann_odometry` y `robot_localization/ekf_node`
 (`salus_local_ekf`):
 
-- `DriveTelemetry` desde `/controller/drive_telemetry` alimenta el adaptador
-  compatible, que publica `/wheel/odometry` y `/vehicle/twist`;
+- El adaptador Ackermann consume una sola entrada `DriveTelemetry` con QoS
+  fiable, volátil y profundidad 10. Por separado usa `/controller/drive_telemetry`.
+  En `real_mvp.launch.py`, el argumento `wheel_input_topic` remapea esa entrada
+  a `/controller/wheel_samples` a 20 Hz. Se mantienen `/wheel/odometry` y
+  `/vehicle/twist` como salidas.
 - el EKF consume `/wheel/odometry` y `/salus/imu/data`, publica
   `/odometry/local` y es la única autoridad de `odom → base_footprint`;
 - el perfil fija el wheelbase legacy `0.94`, la inversión de signo medida y

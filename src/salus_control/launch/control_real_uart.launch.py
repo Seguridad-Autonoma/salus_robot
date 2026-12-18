@@ -21,6 +21,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("allow_steering_friction_trial", default_value="false"),
             DeclareLaunchArgument("steering_maintenance_enabled", default_value="false"),
             DeclareLaunchArgument("serial_port", default_value="auto"),
+            DeclareLaunchArgument("enable_wheel_samples", default_value="false"),
             DeclareLaunchArgument("battery_source", default_value="external"),
             DeclareLaunchArgument("enable_uart_remote_stop", default_value="false"),
             DeclareLaunchArgument("remote_stop_state_file", default_value=""),
@@ -33,6 +34,9 @@ def generate_launch_description() -> LaunchDescription:
                     {
                         "use_sim_time": False,
                         "transport_backend": "uart",
+                        "enable_wheel_samples": ParameterValue(
+                            LaunchConfiguration("enable_wheel_samples"), value_type=bool
+                        ),
                         "steering_firmware_revision": LaunchConfiguration(
                             "steering_firmware_revision"
                         ),
