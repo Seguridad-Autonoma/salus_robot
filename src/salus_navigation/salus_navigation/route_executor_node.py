@@ -13,7 +13,7 @@ from dataclasses import replace
 from math import atan2, cos, degrees, hypot, isfinite, radians, sin
 
 import rclpy
-from diagnostic_msgs.msg import DiagnosticStatus, KeyValue
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from geometry_msgs.msg import PoseStamped
 from action_msgs.msg import GoalStatus
 from nav2_msgs.action import ComputePathThroughPoses
@@ -139,6 +139,24 @@ def chunk_goal_request(
     return request
 
 
+class RouteStartGuard:
+    """Require positive authorization from a live active guard on both clocks."""
+
+    def __init__(self):
+        self.sample = None
+
+    def update(self, stamp, received, values):
+        self.sample = None
+        if values.get("mode") == "active" and values.get("route_ready") == "True":
+            self.sample = stamp, received
+
+    def ready(self, now, steady):
+        if self.sample is None:
+            return False
+        stamp, received = self.sample
+        return stamp > 0 and 0 <= now - stamp <= .5 and 0 <= steady - received <= .5
+
+
 class RouteExecutorNode(Node):
     """Keep a pending preparation separate from the active mission."""
 
@@ -151,6 +169,8 @@ class RouteExecutorNode(Node):
         self.declare_parameter("nav_goal_horizon_m", 120.0)
         self.declare_parameter("route_progress_pose_max_age_s", 0.5)
         self.declare_parameter("require_fresh_route_start_pose", False)
+        required = self.declare_parameter("require_gnss_route_ready", False).value
+        self._route_start_guard = RouteStartGuard() if required else None
         self.declare_parameter("fromll_timeout_s", 2.0)
         self.declare_parameter("blocked_persistence_s", 1.5)
         self._checkpoint_wait = None
@@ -317,6 +337,9 @@ class RouteExecutorNode(Node):
         self.create_subscription(
             Bool, "/localization/gnss_guard/pause_due", self._on_localization_pause, route_path_qos,
         )
+        if self._route_start_guard is not None:
+            self.create_subscription(DiagnosticArray, "/localization/gnss_guard/status",
+                                     self._on_guard_status, 1)
         self._mission_path = self.create_publisher(
             Path, "/route_executor/mission_path", route_path_qos
         )
@@ -422,6 +445,21 @@ class RouteExecutorNode(Node):
                     "fresh_odometry_radius",
                     distance_m=evidence.distance_m,
                 )
+
+    def _on_guard_status(self, message):
+        stamp = message.header.stamp
+        values = {}
+        for status in message.status:
+            if status.name == "salus/gnss_guard":
+                values = {item.key: item.value for item in status.values}
+                break
+        with self._lock:
+            self._route_start_guard.update(
+                stamp.sec + stamp.nanosec * 1e-9, self._steady_now(), values)
+
+    def _route_start_ready(self):
+        return self._route_start_guard.ready(
+            self.get_clock().now().nanoseconds * 1e-9, self._steady_now())
 
     def _pose_sample_is_fresh(self) -> bool:
         """Require a finite position with current ROS and receipt times."""
@@ -536,6 +574,9 @@ class RouteExecutorNode(Node):
             if getattr(self, "_localization_paused", False):
                 response.ok, response.error = False, "localization pause is active"
                 return response
+            if getattr(self, "_route_start_guard", None) and not self._route_start_ready():
+                response.ok, response.error = False, "localization_not_ready"
+                return response
             self._preparation_epoch += 1
             self._preparation_rejection = ""
             response.preparation_id = self._preparation_epoch
@@ -604,6 +645,9 @@ class RouteExecutorNode(Node):
         )
 
     def _activate_prepared(self, job) -> None:
+        if getattr(self, "_route_start_guard", None) and not self._route_start_ready():
+            self._reject_preparation(job, "localization_not_ready")
+            return
         if (self.get_parameter("require_fresh_route_start_pose").value
                 and not self._pose_sample_is_fresh()):
             self._reject_preparation(job, "localization_pose_unavailable")
