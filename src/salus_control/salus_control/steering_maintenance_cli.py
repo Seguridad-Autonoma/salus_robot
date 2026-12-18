@@ -98,7 +98,10 @@ class Observer:
 
     def on_drive(self, message):
         if self.continuous:
-            self.continuous.drive(time.monotonic(), message)
+            now = time.monotonic()
+            stamp = message.stamp.sec + message.stamp.nanosec * 1e-9
+            self.continuous.timing["drive_dispatch_ms"] = (time.time() - stamp) * 1000
+            self.continuous.drive(now, message)
         if self.sensor_pause:
             self.sensor_pause.drive(time.monotonic(), message)
         if self.recovery:
@@ -127,7 +130,11 @@ class Observer:
     def on_controller(self, message):
         data = json.loads(message.data)
         if self.continuous:
-            self.continuous.link(time.monotonic(), data.get("telemetry"))
+            now = time.monotonic()
+            published = data.get("timestamp")
+            if isinstance(published, (int, float)):
+                self.continuous.timing["link_dispatch_ms"] = (time.time() - published) * 1000
+            self.continuous.link(now, data.get("telemetry"))
         stamp = data.get("timestamp", time.time())
         self.commands.append((stamp, data.get("requested_auto_command")))
 
@@ -138,7 +145,12 @@ class Observer:
             if self.executor is None:
                 rclpy.spin_once(self.node, timeout_sec=timeout)
             else:
+                started = time.monotonic()
                 self.executor.spin_once(timeout_sec=timeout)
+                elapsed = time.monotonic() - started
+                if self.continuous and elapsed > .075:
+                    self.continuous.timing.update(
+                        slow_spin_start_s=started, slow_spin_ms=elapsed * 1000)
 
     def request(self, operation, payload=b""):
         req = SteeringMaintenance.Request()

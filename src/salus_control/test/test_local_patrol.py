@@ -148,3 +148,50 @@ def test_local_renewal_keeps_running_without_ros_ticket_service(monkeypatch):
         local.policy.observe(observer, 'patrulla', None, clock=lambda: now[0])
     assert len(writes) == 20 and stopped[0]
     assert max(b - a for a, b in zip(writes, writes[1:])) < .26
+
+
+def test_controller_logs_first_veto_after_cleanup(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    import rclpy
+    from rclpy.context import Context
+    from salus_control import local_patrol as local
+    from salus_control.steering_maintenance_cli import Observer
+
+    context = Context()
+    rclpy.init(context=context)
+    events = []
+
+    def uart(ticket, op, data):
+        return 1, b'7f0766ab' if op == 11 else bytes(8)
+
+    def observe(client, mode, duration):
+        client.patrol_identity()
+        client.request(11)
+        client.on_controller(SimpleNamespace(data=json.dumps({
+            'timestamp': time.time(),
+            'telemetry': {'pi_fresh': True, 'estop_active': True, 'failsafe_active': False},
+        })))
+        try:
+            client.continuous.check(time.monotonic())
+        finally:
+            client.request(15)
+            events.append('cleanup')
+
+    monkeypatch.setattr(Observer, 'patrol_identity', lambda self: 'mission')
+    monkeypatch.setattr(local.policy, 'observe', observe)
+    controller = SimpleNamespace(
+        context=context, _remote_stop_active=False, _client=SimpleNamespace(
+            steering_transaction=uart), get_logger=lambda: SimpleNamespace(warning=events.append))
+    try:
+        with pytest.raises(RuntimeError, match='continuous patrol safety veto'):
+            local.run_session(controller, None, 400, None)
+        assert len(events) == 2 and events[0] == 'cleanup'
+        assert events[1].startswith('PATROL_VETO ')
+        report = json.loads(events[1].split(' ', 1)[1])
+        assert report['cause'] == 'link.estop'
+        assert report['timing']['uart_op'] == 11
+        assert 'mission_ms' in report['timing']
+        assert 'link_dispatch_ms' in report['timing']
+    finally:
+        context.shutdown()

@@ -343,3 +343,42 @@ Probar en aislamiento con `test_local_patrol.py` y las pruebas de firmware
 de patrulla continua. En hardware comparar los intervalos de confirmación,
 los motivos de salida y los retornos tras paradas normales. La prueba con
 reloj simulado no mide la latencia real del planificador de la Jetson.
+
+### Diagnóstico del primer veto de patrulla
+
+En la Jetson con el controlador instrumentado, buscar la línea de la sesión
+en el diario de la unidad y en el tópico de registros ROS.
+
+```bash
+journalctl -u salus-robot-real.service -o short-unix --since today | grep -E 'PATROL_VETO|Continuous patrol ended'
+```
+
+La línea `PATROL_VETO` contiene un objeto JSON con la primera condición
+detectada por ContinuousPatrol. Se conserva aunque entren datos sanos o
+aparezcan otras fallas antes de la salida. La escritura se hace al salir
+del observador, tras el intento de desactivación cuando corresponde.
+Usar `wall_s` para cruzar con rosbag. La hora del diario puede ser posterior.
+No hay escrituras a disco por muestra ni tráfico UART adicional.
+
+* `cause` distingue canal y condición. Por ejemplo, `drive.gap` marca un
+  intervalo excesivo o negativo **entre callbacks**. Se guarda la edad
+  anterior antes de actualizarla. `drive.stale` indica datos vencidos al
+  evaluar y `drive.missing` que no llegó ninguna muestra. Para enlace y
+  navegación se usan los prefijos `link` y `nav`. Consultar `limit_ms`.
+* `monotonic_s` y `age_ms` usan el reloj monotónico de la Jetson. El
+  instante de recepción es el de procesamiento en el ejecutor privado.
+  No indica cuándo el middleware recibió el mensaje. Las demoras de
+  publicación a callback de tracción y enlace aparecen en
+  `timing.drive_dispatch_ms` y `timing.link_dispatch_ms`. Se calculan con
+  reloj de sistema en hardware real y no gobiernan el veto.
+* `timing` también guarda duración de la última consulta de misión,
+  operación y duración de la última transacción UART completada y el
+  último spin de más de 75 ms si ocurrió. Comparar su inicio monotónico
+  con el del fallo. Son indicios, no una atribución causal.
+* `stopping`, `completed`, `zero`, `event`, `plans` y `window_ms`
+  contextualizan la espera de una nueva recta. Los cambios de misión y
+  las discrepancias del estado de parada se registran sin exponer el token.
+
+Si la sesión termina por otra excepción, consultar también la línea
+`Continuous patrol ended`. El diagnóstico no modifica el veto, los tiempos
+de elegibilidad ni la protección de 400 ms de la ESP32.

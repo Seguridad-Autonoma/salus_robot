@@ -194,6 +194,14 @@ def run_session(controller, lease, window, loop):
                 pass  # A status reader must never block renewal or STOP.
 
     class LocalObserver(Observer):
+        def patrol_identity(self):
+            started = time.monotonic()
+            try:
+                return super().patrol_identity()
+            finally:
+                if self.continuous:
+                    self.continuous.timing["mission_ms"] = (time.monotonic() - started) * 1000
+
         def check(self):
             lease.check()
             if controller._remote_stop_active or not controller.context.ok():
@@ -211,8 +219,14 @@ def run_session(controller, lease, window, loop):
             # even if the supervisor exits while waiting for its ACK.
             if operation == policy.CONFIGURE:
                 self.check()
-            return transaction(controller._client.steering_transaction, super().wait,
-                               operation, payload)
+            started = time.monotonic()
+            try:
+                return transaction(controller._client.steering_transaction, super().wait,
+                                   operation, payload)
+            finally:
+                if self.continuous:
+                    self.continuous.timing.update(
+                        uart_op=operation, uart_ms=(time.monotonic() - started) * 1000)
 
     node = rclpy.create_node('steering_patrol', context=controller.context,
                              use_global_arguments=False)
@@ -229,7 +243,13 @@ def run_session(controller, lease, window, loop):
         client.continuous = ContinuousPatrol(client.patrol_identity())
         client.sensor_pause = SensorPause()
         client.recovery = PatrolRecovery()
-        policy.observe(client, 'patrulla', None)
+        try:
+            policy.observe(client, 'patrulla', None)
+        finally:
+            # Log off the renewal path, after the policy has attempted STOP.
+            if client.continuous.veto:
+                controller.get_logger().warning(
+                    'PATROL_VETO ' + json.dumps(client.continuous.veto, separators=(',', ':')))
     finally:
         executor.shutdown()
         node.destroy_node()
