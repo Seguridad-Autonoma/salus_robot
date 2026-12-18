@@ -37,3 +37,38 @@ class Renderer(unittest.TestCase):
     def test_explicit_failure(self):
         for mode in ("nvidia", "typo"):
             self.assertNotEqual(self.select(mode, False).returncode, 0)
+
+    def test_generic_launchers(self):
+        for script in ("sim.sh", "sim_operational.sh"):
+            for mode, headless in (("auto", True), ("auto", False), ("cpu", True)):
+                result = subprocess.run(
+                    ["bash", "-ec", '''
+                    docker() {
+                        case "$*" in
+                            *"config --images"*) echo image ;;
+                            *" -f - run "*) cat; echo "$*" ;;
+                            *" exec "*) echo "$*" ;;
+                        esac
+                    }
+                    xhost() { :; }
+                    source() {
+                        builtin source "$@"
+                        polo_probe_nvidia() { candidate=(--device=/dev/nvidia0 -v /lib/a:/lib/a:ro); }
+                    }
+                    export -f docker xhost source
+                    bash "tools/$1" --generic ${2}
+                    ''', "test", script, "--headless" if headless else ""],
+                    cwd=Path(__file__).resolve().parents[2],
+                    env=dict(os.environ, SALUS_POLO_RENDERER=mode),
+                    text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if mode == "cpu":
+                    self.assertIn("LP_NUM_THREADS=2", result.stdout)
+                    self.assertNotIn("--headless-rendering", result.stdout)
+                else:
+                    self.assertIn("SALUS_POLO_RENDERER=nvidia", result.stdout)
+                    self.assertIn("/dev/nvidia0", result.stdout)
+                    if not headless:
+                        self.assertIn("__GLX_VENDOR_LIBRARY_NAME=nvidia", result.stdout)
+                    elif script == "sim.sh":
+                        self.assertIn("--headless-rendering", result.stdout)

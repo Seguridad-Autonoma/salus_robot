@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Host-side helper for the isolated x86_64 Polo containers.
+# Host-side helper for the x86_64 simulation containers.
 polo_probe_nvidia() {
     local image=$1 probe lib version file device vendor render=""
     probe=$(realpath "$(dirname "${BASH_SOURCE[0]}")/egl_probe.cpp") || return 1
@@ -47,4 +47,39 @@ polo_select_renderer() {
     esac
     echo "Polo usa llvmpipe con dos hilos." >&2
     polo_render_args=(-e SALUS_POLO_RENDERER=cpu -e LIBGL_ALWAYS_SOFTWARE=1 -e LP_NUM_THREADS=2)
+}
+
+# Keep the development service available to cmd_vel_sim.sh. Only the
+# one-off simulation container receives the graphics devices and mounts.
+sim_select_renderer() {
+    local headless=$1 image arg
+    image=$(docker compose config --images ros2)
+    polo_select_renderer "$image"
+    sim_gz_extra=""
+    sim_env=()
+    sim_devices=()
+    for arg in "${polo_render_args[@]}"; do
+        case "$arg" in
+            --device=*) sim_devices+=("${arg#--device=}") ;;
+            *) sim_env+=("$arg") ;;
+        esac
+    done
+    if (( ${#sim_devices[@]} )); then
+        if [[ $headless == true ]]; then
+            sim_gz_extra="\ --headless-rendering"
+            sim_env+=(-e DISPLAY= -e __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json)
+        else
+            sim_env+=(-e __NV_PRIME_RENDER_OFFLOAD=1 -e __GLX_VENDOR_LIBRARY_NAME=nvidia)
+        fi
+    fi
+}
+
+sim_run() {
+    if (( ${#sim_devices[@]} )); then
+        # Compose run accepts volumes and environment, but devices need a service override.
+        printf 'services:\n  ros2:\n    devices:\n'
+        printf '      - %s\n' "${sim_devices[@]}"
+    else
+        printf 'services: {}\n'
+    fi | docker compose -f compose.yaml -f - run --rm --no-deps -T "${sim_env[@]}" ros2 "$@"
 }

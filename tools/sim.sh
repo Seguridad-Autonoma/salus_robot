@@ -67,20 +67,23 @@ elif [[ "${generic_world}" == "false" ]]; then
 fi
 
 docker compose up -d --build
+source tools/polo/renderer.sh
 
 if [[ "${visual}" == "true" ]]; then
+  sim_select_renderer false
   xhost +local:docker >/dev/null
   trap 'xhost -local:docker >/dev/null 2>&1 || true' EXIT
   launch_args="gz_args:=-r rviz:=true"
 else
-  launch_args="gz_args:=-r\ -s rviz:=false"
+  sim_select_renderer true
+  launch_args="gz_args:=-r\ -s${sim_gz_extra} rviz:=false"
 fi
 if [[ "${adaptive_dense}" == "true" ]]; then
   launch_args+=" route_execution_mode:=adaptive_dense adaptive_dense_leg_max_m:=${adaptive_dense_leg_max_m} adaptive_dense_horizon_m:=${adaptive_dense_horizon_m}"
 fi
 launch_args+="${georeferenced_args}"
 
-docker compose exec ros2 bash -lc "
+sim_run bash -lc "
   set -e
   source /opt/ros/humble/setup.bash
   cd /ros2_ws

@@ -839,6 +839,9 @@ components:
       - src/salus_bringup/launch/sim_operational.launch.py
       - docs/migration-evidence/intent/canonical-command-motion-composition.md
       - docs/migration-evidence/intent/sim-operational-bringup.md
+      - docs/migration-evidence/intent/polo-renderer.md
+      - tools/polo/renderer.sh
+      - src/salus_perception/test/test_classifier_defaults.py
       - tools/smoke_integration_sim.sh
       - tools/smoke_sim_operational.sh
       - tools/smoke_operational_persistence.sh
