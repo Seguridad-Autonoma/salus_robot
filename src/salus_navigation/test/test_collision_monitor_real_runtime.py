@@ -21,9 +21,10 @@ from pathlib import Path
 
 # Set the domain before importing or initializing rclpy so no DDS participant
 # can be created in the caller's default domain.
+# Keep DDS ports (7400 + 250 * domain + offset) below Linux ephemeral ports.
 _DOMAIN_ID = os.environ.get(
     "SALUS_COLLISION_MONITOR_REAL_DOMAIN_ID",
-    str(1 + (os.getpid() % 230)),
+    str(40 + (os.getpid() % 30)),
 )
 os.environ["ROS_DOMAIN_ID"] = _DOMAIN_ID
 
