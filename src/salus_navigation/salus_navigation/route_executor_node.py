@@ -183,6 +183,7 @@ class RouteExecutorNode(Node):
         self._lookahead_occupancy_key = None
         self._reported_lookahead_occupied_waypoint = None
         self._waypoint_bypass = None
+        self._permit_timer = None
         self._reported_occupied_waypoint = None
         self._early_occupied_bypass = bool(
             self.declare_parameter("early_occupied_bypass", False).value)
@@ -318,8 +319,10 @@ class RouteExecutorNode(Node):
                     Trigger, "/nav_command_server/hold_for_early_bypass")
                 self._permit_pub = self.create_publisher(
                     WaypointBypassPermit, "/route_executor/bypass_permit", 1)
-                self.create_timer(.025, self._publish_bypass_permit,
-                                  clock=Clock(clock_type=ClockType.STEADY_TIME))
+                self._permit_timer = self.create_timer(
+                    .025, self._publish_bypass_permit,
+                    clock=Clock(clock_type=ClockType.STEADY_TIME))
+                self._permit_timer.cancel()
             self.create_subscription(NavEvent, "/nav_command_server/events",
                                      self._on_bypass_event, 10)
             self.create_subscription(Costmap, "/global_costmap/costmap_raw",
@@ -1157,6 +1160,9 @@ class RouteExecutorNode(Node):
             "future": self._cancel_goal.call_async(CancelNavGoal.Request()),
             "deadline": now + float(self.get_parameter("nav_cancel_timeout_s").value),
         }
+        # Arm before the hold handshake. The callback still requires a hold ID.
+        if early:
+            self._permit_timer.reset()
         self._event(
             DiagnosticStatus.WARN, "WAYPOINT_BYPASS_PREVIEW_STARTED",
             "confirmed occupied checkpoint is being bypassed",
@@ -1208,7 +1214,13 @@ class RouteExecutorNode(Node):
             return "" if self._waypoint_occupancy.cleared(job["key"], now=now) else "not_clear"
         return "" if self._waypoint_occupancy.confirmed(job["key"], now=now) else "unconfirmed"
 
+    def _stop_permit_timer(self):
+        timer = getattr(self, "_permit_timer", None)
+        if timer is not None and not timer.is_canceled():
+            timer.cancel()
+
     def _revoke_bypass_permit(self):
+        RouteExecutorNode._stop_permit_timer(self)
         job = getattr(self, "_waypoint_bypass", None)
         if job and job.get("early") and job.get("hold_id"):
             stamp = self.get_clock().now().to_msg()
@@ -1357,6 +1369,7 @@ class RouteExecutorNode(Node):
                 # Re-evaluate that same goal when the obstacle clears during
                 # the cancellation handshake.
                 RouteExecutorNode._restore_bypass_chunk(self, job)
+                RouteExecutorNode._stop_permit_timer(self)
                 self._waypoint_bypass = None
                 self._prepare_checkpoint_tracker()
                 self._publish_paths()
@@ -1420,6 +1433,7 @@ class RouteExecutorNode(Node):
                 # The hold just released, so stop and retain the original checkpoint.
                 self._fail_waypoint_bypass("WAYPOINT_BYPASS_INVALID_AT_HANDOFF")
                 return
+            RouteExecutorNode._stop_permit_timer(self)
             self._waypoint_bypass = None
             if job.get("reverted"):
                 self._event(
