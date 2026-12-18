@@ -1,41 +1,60 @@
-# CI de Pull Requests
+# CI de SALUS
 
-Cada PR ejecuta `classify-changes` y termina con `ci-gate`. El primero valida el
-repositorio, prueba el selector y calcula la selección sobre el diff de la rama.
-El segundo exige éxito del clasificador y de cada job seleccionado. Solo acepta
-`skipped` cuando el plan lo indica. Este es el nombre estable para una futura
-regla de protección de rama.
+El CI de PR busca fallos rápidos y comprueba las fronteras de mayor riesgo.
+La validación local sigue incluyendo `./tools/build.sh`, `./tools/test.sh` y
+los smokes afectados. El push a main verifica la suite completa de paquetes
+sobre el commit integrado, incluso si fue un push directo. Un PR verde por sí
+solo no habilita un despliegue.
 
-## Cuándo se compila
+| Contexto | Comprobaciones | Compilaciones del workspace |
+| --- | --- | ---: |
+| PR `ESSENTIAL` | Estructura, selector, sintaxis Python y 330 pruebas independientes de ROS al introducir este perfil | 0 |
+| PR `FULL` | Las anteriores, build Humble limpio, pruebas de interfaces y plugins, arbitraje de comandos, safety e integration | 1 |
+| Push a main | `build-unit` con la suite de paquetes y seis smokes en dos grupos | 3 |
+| CI manual | `build-unit` y 15 escenarios individuales | 16 |
 
-Un PR que modifica únicamente el README de la raíz o Markdown directamente en
-`docs/` puede terminar sin Docker. Los runbooks, las fichas de intención y
-otros documentos anidados pueden ser entradas de pruebas y conservan el build.
-Cualquier cambio adicional se evalúa con el selector conservador.
+## Antes del merge
 
-`build-unit` ejecuta `tools/test.sh`, que valida la estructura, compila el
-workspace, ejecuta pruebas de herramientas, lint y tests de paquetes, y verifica
-el harness. Los tiempos de compilación y pruebas se registran por separado.
-Los smokes arrancan en paralelo con este job.
+`classify-changes` valida el árbol sin dependencias importadas y ejecuta las
+pruebas del selector. En PR también ejecuta `tools/ci_essential.sh` con
+Python 3.10, pytest y PyYAML. La lista explícita incluye lógica de control,
+pérdida de enlace, parada remota, navegación, GNSS, web, incidentes, hardware
+y evaluación. Al faltar un archivo o aparecer una dependencia ROS en esa
+lista, falla la colección. Para reproducirla desde un entorno virtual limpio:
 
-## Matriz de selección
+```bash
+python3 -m pip install pytest==8.4.2 PyYAML==6.0.3
+bash tools/ci_essential.sh
+```
 
-| Cambio | Smokes seleccionados |
-| --- | --- |
-| `docs/**`, `README.md`, `AGENTS.md`, metadatos editoriales conocidos | ninguno, con build salvo la excepción anterior |
-| `src/salus_control/**` | control, safety, integration |
-| `src/salus_localization/**` | canonical localization, sensor selection, integration, canonical navigation |
-| `src/salus_navigation/**` | safety, integration, canonical navigation |
-| `src/salus_navigation_bt/**` | integration y canonical navigation |
-| `src/salus_perception/**` | integration, canonical navigation |
-| `src/salus_web/**` | integration; protocolo/gateway/lease Web quedan además cubiertos por el fast gate unitario |
-| `src/salus_evaluation/**` | ninguno; actualmente no posee un runtime smoke, por lo que queda cubierto por build/lint/unit del fast gate |
+El selector `essential_path` en `tools/ci_select_smokes.py` decide por ruta.
+La vía sin Docker solo se aplica si **todas** las rutas son conocidas. Incluye
+documentación narrativa, evidencia de migración con excepciones, utilidades de
+experimentos y módulos Python de web, incidentes, evaluación y una lista
+acotada de rutas, patrulla y snapshots. En estos cambios la validación de
+adaptadores ROS y las pruebas de sistema dependen del trabajo local y de main.
 
-La inclusión de navegación para cambios de localización valida que la pose
-producida siga alimentando Nav2. La inclusión de navegación para percepción
-valida la cadena de obstáculos más allá del smoke LiDAR aislado.
-`salus_navigation` incluye el smoke de safety porque ese paquete posee el
-arbitraje de seguridad.
+Un diff vacío, cualquier ruta desconocida, cambios en CI, launch, configuración,
+compilación, interfaces, hardware, percepción, localización, control, arbitraje
+o salud de ruta activan el job `smoke / essential-ros`. El diff sin detección
+de renombres incluye el origen de los archivos movidos. El job compila una
+vez, ejecuta `tools/ci_ros.sh` y reutiliza ese workspace para dos smokes.
+Los errores de compilación, pruebas o escenarios bloquean el resultado final.
+Para reproducir el perfil con las dependencias importadas:
+
+```bash
+./tools/build.sh
+bash tools/ci_ros.sh
+python3 tools/run_ci_group.py --context ci safety integration
+```
+
+`ci-gate` verifica el clasificador y los resultados esperados. En ambos
+perfiles de PR se omite intencionalmente el job independiente `build-unit`.
+El resumen indica si se requiere compilación dentro del grupo ROS.
+En el contexto PR, `FULL` significa ambos smokes de PR. En main el conjunto
+incluye también control, localización canónica, selección de sensores y
+navegación canónica. Para validar un cambio de estas áreas antes de fusionar,
+ejecutar localmente sus escenarios y adjuntar la evidencia al PR.
 
 ## Full operational Cockpit: stress/reliability, no gate funcional
 
@@ -63,49 +82,19 @@ convertir el escenario en gate obligatorio. La cobertura funcional Web
 determinista permanece en `build-unit` (protocol, gateway, lease, state
 projection y WebSocket server) y en el smoke `integration`.
 
-## Fronteras que fuerzan FULL CI
-
-Cualquiera de estas rutas fuerza la clasificación `FULL`. La matriz efectiva
-depende del contexto: `pull_request` usa el universo `pr`, `push` a `main` usa
-el universo `main` y `workflow_dispatch` usa el universo `full`. Por eso `FULL`
-selecciona todos los escenarios habilitados para ese contexto, no toda la
-matriz registrada:
-
-- `src/salus_interfaces/**`;
-- `src/salus_bringup/**`;
-- `src/salus_description/**`;
-- `src/salus_simulation/**`;
-- `src/salus_hardware/**`;
-- `.github/workflows/**`;
-- `tools/**`;
-- `Dockerfile`;
-- `compose.yaml`;
-- `dependencies.repos`;
-- `entrypoint.sh`;
-- `docs/package-map.yaml` (fuente de verdad de ownership y dependencias).
-
-También se fuerza `FULL` si no hay lista de cambios disponible o aparece una
-ruta que el selector no reconoce. Un path nuevo nunca se interpreta como seguro
-por defecto. El diff desactiva la detección de renames para clasificar tanto la
-ruta eliminada como la nueva; mover un archivo no puede ocultar su frontera de
-origen.
-
 ## Grupos y resultados
 
-Para PR y push a main se distribuyen los escenarios seleccionados por orden
-alternado del registro en hasta dos runners. Un cambio estructural ejecuta
-seis escenarios con tres compilaciones totales, contando la de build-unit.
-El push conserva la cobertura sobre el commit integrado, incluso si fue directo.
-El disparo manual de CI mantiene los 15 escenarios de `full` en jobs individuales.
+En main los seis escenarios se asignan por orden alternado del registro a
+dos runners. El disparo manual conserva un job por escenario.
 
 `tools/run_ci_group.py` invoca el runner registrado en procesos independientes.
 Cada escenario conserva dominio DDS, partición de simulación, presupuesto,
 limpieza y evidencia propios. Si falla uno, los demás continúan y el grupo
 termina en rojo. El resumen muestra el resultado y la duración por escenario.
-Los artefactos se descargan por grupo. Para reproducir el plan completo de PR:
+Los artefactos se descargan por grupo. Para reproducir los grupos de main:
 
 ```bash
-python3 tools/ci_select_smokes.py --context pr --full-reason local --json
+python3 tools/ci_select_smokes.py --context main --full-reason local --json
 python3 tools/run_ci_group.py --context ci control sensor_selection integration
 python3 tools/run_ci_group.py --context ci localization_canonical safety navigation_canonical
 ```
