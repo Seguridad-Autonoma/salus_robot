@@ -317,3 +317,29 @@ de `/route_executor/get_route_mission_state`. Se exige el mismo identificador
 al entrar y al recuperar tras cada parada. Se rechazan rutas pausadas, con
 acción en curso, bloqueadas, con error, con retorno a HOME, batería baja o
 con una patrulla padre. No hay selección automática de otra misión.
+
+### Renovación local de la patrulla continua
+
+Ejecutar la misma CLI con `--continuo` dentro del contenedor del controlador,
+con el mismo UID y dominio ROS. Mantenerla abierta. El socket Unix local
+comprueba el UID y recibe supervisión cada 75 ms. No transporta órdenes
+de movimiento ni ajustes de PWM. Cerrar la consola o perder la supervisión
+durante 380 ms cancela la sesión. Para volver al perfil base ejecutar
+`pid-original` allí mismo y verificar modo 0 y perfil sin cambios temporales.
+Durante la sesión el canal de mantenimiento queda reservado. La consola
+muestra ACTIVA y FIN entre confirmaciones y el registro del controlador
+conserva los motivos de salida y las esperas entre segmentos.
+
+El controlador usa un ejecutor ROS separado para telemetría, planes y
+misión. Lee el ticket directamente del transporte UART cada 5 ms mientras
+espera respuesta. Se mantiene un solo envío emparejado por secuencia,
+80 ms para enviarlo, 380 ms para la respuesta y 400 ms desde la última
+renovación válida en la ESP32. Los tiempos de supervisión y de la ESP32
+se cuentan desde eventos distintos. La pérdida de supervisión no implica
+una parada de emergencia. No hay renovación automática con datos viejos.
+Los demás ensayos conservan el servicio ROS de mantenimiento.
+
+Probar en aislamiento con `test_local_patrol.py` y las pruebas de firmware
+de patrulla continua. En hardware comparar los intervalos de confirmación,
+los motivos de salida y los retornos tras paradas normales. La prueba con
+reloj simulado no mide la latencia real del planificador de la Jetson.

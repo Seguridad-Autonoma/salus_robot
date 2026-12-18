@@ -156,7 +156,7 @@ def observe(client, mode, seconds, clock=time.monotonic):
     recovery = getattr(client, "recovery", None) if patrol else None
     sensor = getattr(client, "sensor_pause", None) if patrol else None
     continuous = getattr(client, "continuous", None) if patrol else None
-    display = PatrolDisplay()
+    display = getattr(client, "display", None) or PatrolDisplay()
     if recovery:
         # One outstanding request. The ESP32 throttles replies, not renewals.
         interval = 0.200

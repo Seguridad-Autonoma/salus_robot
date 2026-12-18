@@ -11,7 +11,7 @@ from nav_msgs.msg import Path as NavPath
 from rclpy.qos import qos_profile_sensor_data
 from salus_control.steering_curvature import PlanFilter, TrialPlan, WINDOWS_MS
 from salus_control import steering_observer
-from salus_control.continuous_patrol import ContinuousPatrol, loop_identity
+from salus_control.continuous_patrol import loop_identity
 from salus_control.steering_recovery import PatrolRecovery, SensorPause
 from salus_interfaces.msg import CmdVelFinal, DriveTelemetry, NavTelemetry
 from salus_interfaces.srv import SteeringMaintenance
@@ -19,9 +19,12 @@ from std_msgs.msg import String
 
 
 class Observer:
-    def __init__(self, node):
+    def __init__(self, node, executor=None):
+        self.executor = executor
         self.node = node
-        self.client = node.create_client(SteeringMaintenance, "/controller/steering_maintenance")
+        if executor is None:
+            self.client = node.create_client(
+                SteeringMaintenance, "/controller/steering_maintenance")
         self.continuous = None
         self.loop_id = None
         self.recovery = None
@@ -51,7 +54,7 @@ class Observer:
         if not self.patrol_client.wait_for_service(timeout_sec=1):
             raise RuntimeError("patrol state unavailable")
         future = self.patrol_client.call_async(service.Request())
-        rclpy.spin_until_future_complete(self.node, future, timeout_sec=1)
+        self.executor.spin_until_future_complete(future, timeout_sec=1)
         if not future.done():
             self.patrol_client.remove_pending_request(future)
             raise RuntimeError("patrol query timed out")
@@ -131,7 +134,11 @@ class Observer:
     def wait(self, seconds):
         until = time.monotonic() + seconds
         while time.monotonic() < until:
-            rclpy.spin_once(self.node, timeout_sec=min(0.05, max(0.0, until - time.monotonic())))
+            timeout = min(0.05, max(0.0, until - time.monotonic()))
+            if self.executor is None:
+                rclpy.spin_once(self.node, timeout_sec=timeout)
+            else:
+                self.executor.spin_once(timeout_sec=timeout)
 
     def request(self, operation, payload=b""):
         req = SteeringMaintenance.Request()
@@ -342,6 +349,14 @@ def main():
     if getattr(args, "ruta_bucle", None) is not None and (
             not args.continuo or not args.ruta_bucle.strip()):
         parser.error("--ruta-bucle requires --continuo and a nonempty mission ID")
+    from .local_patrol import supervise
+    try:
+        if getattr(args, "continuo", False):
+            return supervise(args.plan_ms, args.ruta_bucle)
+        if args.operation in ("pid-original", "detener-observador"):
+            supervise()
+    except (RuntimeError, OSError, ValueError) as exc:
+        parser.exit(1, f"{exc}\n")
     rclpy.init(args=[])
     node = rclpy.create_node("steering_maintenance_cli")
     try:
@@ -373,10 +388,6 @@ def main():
                 observer.subscribe_plan(args.plan_ms, args.reactivar)
             if initial["temporary"]:
                 raise RuntimeError("temporary gain trial active")
-            if getattr(args, "continuo", False):
-                observer.loop_id = args.ruta_bucle
-                observer.continuous = ContinuousPatrol(observer.patrol_identity())
-                args.recuperar_sensor = args.recuperar_vencimiento = True
             if getattr(args, "recuperar_sensor", False):
                 observer.sensor_pause = SensorPause()
             if getattr(args, "recuperar_vencimiento", False):
