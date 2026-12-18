@@ -416,7 +416,10 @@ class CommsClient:
                 continue
 
             try:
-                chunk = ser.read(128)
+                # The only RX reader can drain queued bytes without waiting for
+                # a full batch. On an idle line block for one byte with the
+                # existing timeout. The streaming parser keeps partial frames.
+                chunk = ser.read(min(128, ser.in_waiting or 1))
             except Exception:
                 self._stop_event.wait(0.02)
                 continue

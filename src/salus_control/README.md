@@ -151,3 +151,11 @@ recuperación exige una nueva respuesta HTTP 204 del endpoint.
 El [diagnóstico de fricción](../../docs/runbooks/steering-maintenance.md)
 reutiliza SteeringMaintenance y el único propietario de UART. Permanece
 inactivo al arrancar. La extensión v4 permite compensación explícita con ensayo de hasta 60 s (modo 4) o patrulla renovable (modo 5).
+
+## Recepción UART
+
+El receptor espera un byte al quedar inactivo y procesa hasta 128 bytes
+disponibles por lectura. Conserva los fragmentos entre lecturas y el timeout
+de 50 ms. La publicación ROS mantiene su frecuencia. El contador
+`rx_parse_drops` contabiliza bytes descartados durante la resincronización.
+Ver [ensayos y límites de la recepción UART](../../docs/migration-evidence/intent/uart-bounded-rx.md).
