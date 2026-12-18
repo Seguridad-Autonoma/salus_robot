@@ -207,7 +207,9 @@ def test_probe_returns_measured_evidence_without_publishing():
     node._pub.publish.assert_not_called()
 
 
-def test_reference_waits_for_hold_and_exact_preference_ack():
+@pytest.mark.parametrize("stage", ["hold", "cancel"])
+@pytest.mark.parametrize("expired", [False, True])
+def test_reference_waits_for_hold_and_exact_preference_ack(stage, expired):
     from types import SimpleNamespace as Obj
     from unittest.mock import Mock
     from salus_navigation.route_executor_node import RouteExecutorNode
@@ -240,6 +242,30 @@ def test_reference_waits_for_hold_and_exact_preference_ack():
     assert node._chunk is original
     node._send_chunk.assert_not_called()
     future.done.return_value = True
+    future.result.return_value.ok = True
+    node._early_hold = Mock()
+    node._fail_waypoint_bypass = Mock()
+    node._waypoint_bypass["stage"] = stage
+    for stamp, received in [(8.959, 9.4), (9.8, 9.)]:
+        node._guide_map = (Obj(stamp_s=stamp), received)
+        node._tick_waypoint_bypass()
+        node._fail_waypoint_bypass.assert_not_called()
+        node._early_hold.call_async.assert_not_called()
+        node._send_chunk.assert_not_called()
+        assert node._chunk is original
+    if expired:
+        node._steady_now = lambda: 11.
+        node._tick_waypoint_bypass()
+        node._fail_waypoint_bypass.assert_called_once_with("WAYPOINT_BYPASS_TIMEOUT")
+        node._early_hold.call_async.assert_not_called()
+        node._send_chunk.assert_not_called()
+        return
+    node._guide_map = (Obj(stamp_s=9.9), 9.9)
+    if stage == "cancel":
+        node._early_hold.call_async.return_value = future
+        node._tick_waypoint_bypass()
+        node._early_hold.call_async.assert_called_once()
+        node._send_chunk.assert_not_called()
     node._tick_waypoint_bypass()
     assert node._chunk is chunk and node._preference_points() == reference
     node._preference_publication = (10_000_000_000, reference)

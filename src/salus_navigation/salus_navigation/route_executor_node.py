@@ -1593,6 +1593,11 @@ class RouteExecutorNode(Node):
                 return
             age = (self.get_clock().now().nanoseconds / 1e9 - self._guide_map[0].stamp_s
                    if self._guide_map is not None else float("inf"))
+            if (job.get("reference") and job["stage"] in ("cancel", "hold")
+                    and (not 0 <= age < 1. or not 0 <= now - self._guide_map[1] < 1.)):
+                # Wait for a fresh map without extending the handshake deadline.
+                # No reference, goal or release permit is issued while waiting.
+                return
             if not 0 <= age < 1.0 or not (
                     job.get("transit") or self._waypoint_occupancy.confirmed(job["key"], now=now)
                     or self._waypoint_occupancy.cleared(job["key"], now=now)):

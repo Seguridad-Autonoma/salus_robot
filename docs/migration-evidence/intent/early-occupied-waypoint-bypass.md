@@ -331,3 +331,17 @@ La curva es una preferencia, no una orden para el controlador. El ensayo
 debe comparar el plan adoptado y el recorrido físico con la referencia,
 además de verificar liberación, paso por el punto original y llegada al
 sucesor. El resultado no está validado en hardware.
+
+### WP36 · Gazebo 20 Hz · 31a2957
+
+A los 61,59 s se eligió el desvío izquierdo a 13,62 m. La cancelación
+se confirmó a los 61,773 s. A los 62,403 s el mapa de 61,362 s ya tenía
+1,041 s y se rechazó la transición por WAYPOINT_OCCUPANCY_UNCONFIRMED.
+El siguiente mapa llegó a los 62,622 s. No se publicó el desvío ni hubo
+plan de Nav2 hacia WP37. La caja seguía presente.
+
+Para la referencia experimental durante cancelación o retención, esperar
+una actualización dentro del plazo original de la fase. Exigir edad menor
+a un segundo en ambos relojes antes de avanzar. Mantener los controles de
+pose, objetivo, entradas, ACK y permiso. Si vence el plazo, bloquear.
+Repetir el mismo escenario antes de evaluar el seguimiento del desvío.
