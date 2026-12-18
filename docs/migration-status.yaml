@@ -522,6 +522,8 @@ components:
     evidence:
       - src/salus_control/test/test_uart_controller.py
       - src/salus_control/test/test_uart_protocol.py
+      - src/salus_control/test/test_uart_rx.py
+      - docs/migration-evidence/intent/uart-bounded-rx.md
     note: >-
       The explicit control_real_uart.launch.py profile owns exactly one UART
       controller and uses the legacy_cmd_vel authority at 115200 baud / 50 Hz.
