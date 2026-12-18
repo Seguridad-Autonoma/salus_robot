@@ -523,6 +523,8 @@ components:
       - src/salus_control/test/test_uart_controller.py
       - src/salus_control/test/test_uart_protocol.py
       - src/salus_control/test/test_uart_rx.py
+      - src/salus_control/test/test_wheel_samples.py
+      - docs/migration-evidence/intent/wheel-samples-20hz.md
       - docs/migration-evidence/intent/uart-bounded-rx.md
     note: >-
       The explicit control_real_uart.launch.py profile owns exactly one UART

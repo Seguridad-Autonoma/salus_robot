@@ -1,0 +1,92 @@
+"""Inert UART adapter tests. Never open the physical port."""
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+import rclpy
+
+import salus_control.controller_server_node as controller
+from salus_control.rpy_esp32_comms.telemetry import Telemetry
+from salus_control.rpy_esp32_comms.transport import CommsStats
+
+
+def sample(rx):
+    return Telemetry(0x27, 1.25, -3.0, 100, 125, -300, rx)
+
+
+@pytest.fixture
+def wheel(monkeypatch):
+    client = Mock()
+    client.get_command_state.return_value = {'speed_mps': -1.0}
+    client.get_latest_telemetry.return_value = None
+    client.get_stats.return_value = CommsStats()
+    monkeypatch.setattr(controller, 'create_transport_backend', lambda **kw: client)
+    monkeypatch.setattr(controller, 'resolve_serial_port',
+                        lambda _: SimpleNamespace(port='/dev/inert', reason='test'))
+    rclpy.init(args=['--ros-args', '-p', 'battery_source:=external',
+                     '-p', 'enable_wheel_samples:=true'])
+    node = controller.ControllerServerNode()
+    try:
+        node._wheel_pub = Mock()
+        node._drive_telemetry_pub = Mock()
+        node._telemetry_pub = Mock()
+        yield node, client
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+def test_fast_path_does_not_run_general_telemetry_or_command(wheel):
+    node, client = wheel
+    periods = [timer.timer_period_ns for timer in node.timers]
+    assert 50_000_000 in periods and 100_000_000 in periods
+    for _ in range(20):
+        client.get_latest_telemetry.return_value = sample(controller.time.monotonic())
+        node._wheel_tick()
+    assert node._wheel_pub.publish.call_count == 20
+    node._drive_telemetry_pub.publish.assert_not_called()
+    node._telemetry_pub.publish.assert_not_called()
+    client.get_stats.assert_not_called()
+    client.apply_command.assert_not_called()
+    msg = node._wheel_pub.publish.call_args.args[0]
+    assert msg.fresh and msg.speed_valid and msg.steer_valid
+    assert msg.reverse_requested and msg.estop and msg.control_source == 'RC'
+    assert msg.speed_mps_measured == 1.25 and msg.steer_deg_measured == -3.0
+    node._telemetry_tick()
+    node._drive_telemetry_pub.publish.assert_called_once()
+    node._telemetry_pub.publish.assert_called_once()
+    assert node._wheel_pub.publish.call_count == 20
+
+
+def test_no_duplicate_motion_and_stale_recovery(wheel):
+    node, client = wheel
+    node._wheel_tick()
+    node._wheel_pub.publish.assert_not_called()
+    rx = controller.time.monotonic()
+    client.get_latest_telemetry.return_value = sample(rx)
+    node._wheel_tick()
+    node._wheel_tick()
+    client.get_latest_telemetry.return_value = sample(rx - 0.01)
+    node._wheel_tick()
+    node._wheel_pub.publish.assert_called_once()
+    client.get_latest_telemetry.return_value = sample(rx - 1.0)
+    node._wheel_tick()
+    assert not node._wheel_pub.publish.call_args.args[0].fresh
+    client.get_latest_telemetry.return_value = sample(controller.time.monotonic())
+    node._wheel_tick()
+    assert node._wheel_pub.publish.call_args.args[0].fresh
+
+
+def test_invalid_rx_clocks_do_not_publish_and_age_is_preserved(wheel, monkeypatch):
+    node, client = wheel
+    monkeypatch.setattr(controller, 'time', SimpleNamespace(monotonic=lambda: 10.0))
+    for invalid in (float('nan'), float('inf'), 11.0):
+        client.get_latest_telemetry.return_value = sample(invalid)
+        node._wheel_tick()
+    node._wheel_pub.publish.assert_not_called()
+    before = node.get_clock().now().nanoseconds
+    client.get_latest_telemetry.return_value = sample(9.875)
+    node._wheel_tick()
+    after = node.get_clock().now().nanoseconds
+    stamp = node._wheel_pub.publish.call_args.args[0].stamp
+    assert before <= stamp.sec * 10**9 + stamp.nanosec + 125_000_000 <= after

@@ -172,6 +172,7 @@ def generate_launch_description() -> LaunchDescription:
             "control_real_uart.launch.py",
             {
                 "serial_port": serial_port,
+                "enable_wheel_samples": "true",
                 "steering_firmware_revision": LaunchConfiguration("steering_firmware_revision"),
                 "steering_maintenance_enabled": LaunchConfiguration(
                     "steering_maintenance_enabled"
@@ -186,7 +187,7 @@ def generate_launch_description() -> LaunchDescription:
         _include(
             "salus_localization",
             "localization_local_real.launch.py",
-            {},
+            {"wheel_input_topic": "/controller/wheel_samples"},
         ),
         _include(
             "salus_localization",
