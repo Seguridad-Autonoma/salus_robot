@@ -439,3 +439,14 @@ En esa serie histórica se usó Fast DDS con UDP original como control. El búfe
 pero no se demostró una mejora de latencia ni de continuidad en movimiento.
 El p95 corresponde al servicio RESET completo, incluida la espera de ejecución
 en los nodos. No mide directamente la latencia del LiDAR o de los frenos.
+
+### Presupuesto de búsqueda directa en Gazebo
+
+En el ensayo consolidado, `SALUS_POLO_SHORT_DIRECT=true` limita el presupuesto
+de búsqueda de DirectCandidate a 0,5 s. Por defecto es `false` y conserva
+los 6 s de GridBased. El launch simulado acepta el parámetro opcional
+`DirectCandidate.max_planning_time` en segundos, numérico positivo y finito,
+hasta el valor de GridBased inclusive. Smac comprueba el tiempo durante
+la búsqueda, por lo que la duración observada de la acción puede superar
+el presupuesto. La confirmación de acción, GridBased y el verificador
+conservan sus tiempos. El servicio real queda fuera del ensayo.

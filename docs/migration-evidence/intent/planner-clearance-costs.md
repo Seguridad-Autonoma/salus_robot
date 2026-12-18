@@ -186,3 +186,14 @@ la zona de reducción normal se evalúa en el servidor de comandos simulado.
 Esas modificaciones experimentales no se integran al servicio con este
 cambio. La prueba dirigida no demuestra equivalencia con el rover ni
 sustituye la patrulla completa o la validación de tiempos en hardware.
+
+### Ensayo de presupuesto directo en Polo · 18/12/2026
+
+En cuatro capturas dirigidas anteriores a la validación dinámica de #383,
+la acción directa aceptada más lenta tardó 0,350 s de reloj real. En la
+parada de 69,909 s simulados hubo cinco búsquedas directas sin ruta y dos
+de GridBased sin ruta. Se propone comparar 0,5 s con 6 s en DirectCandidate
+para acotar el costo de reintentos, manteniendo la alternativa GridBased
+y la validación independiente. Medir llegada a WP37, parada física,
+rechazos, duración por planificador y rearranque. El resultado dinámico
+y la transferencia al hardware siguen pendientes.
