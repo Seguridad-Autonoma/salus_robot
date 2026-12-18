@@ -1,0 +1,44 @@
+--- a/src/salus_navigation/salus_navigation/nav_command_server.py
++++ b/src/salus_navigation/salus_navigation/nav_command_server.py
+@@ -458,6 +458,10 @@
+                 (self.get_clock().now().nanoseconds - stamp_ns) / 1e9
+                 if stamp_ns > 0 else math.inf
+             )
++            if getattr(self, '_miss', 0)>0:
++                self._miss-=1
++                self.get_logger().info(f"GAP missing {stamp_ns}")
++                return
+             self._sim_scan = message
+             self._restart_scan_stamp_ns = stamp_ns
+             self._arbiter.set_scan_received(
+@@ -730,6 +734,9 @@
+     def _on_safe(self, message: Twist) -> None:
+         with self._lock:
+             now_s = self._now_s()
++            raw = message.linear.x
++            age0=(self.get_clock().now().nanoseconds-self._restart_scan_stamp_ns)/1e6
++            hits=-1
+             from zone import in_slow_zone
+             scan = getattr(self, "_sim_scan", None)
+             phase = getattr(self, "_launch_phase", None)
+@@ -781,6 +788,11 @@
+                         a = scan.angle_min + i*scan.angle_increment
+                         if in_slow_zone(r*math.cos(a),r*math.sin(a),k,held=held,stopped=stopped,validated=valid):
+                             hits += 1
++                    if hits>=3 and raw>=1.30 and not held and od and not hasattr(self,'_miss') and getattr(self,'_fast',False):
++                        self._miss=2
++                        self.get_logger().info(f"GAP begin speed={od.twist.twist.linear.x} hits={hits}")
++                    if raw>=1.30 and hits<3 and od and od.twist.twist.linear.x>1.2:
++                        self._fast=True
+                     if hits >= 3:
+                         self._launch_phase = None
+                         self._hold_for_slow_zone(message, k, od, stopped, now_ns, now_s, hits)
+@@ -813,6 +825,8 @@
+                     self.get_logger().info(
+                         f"POLO_MOTION state={state or 'normal'} safe={message.linear.x:.3f} "
+                         f"reason={self._arbiter.path_health_reason} odom_age_ns={age_ns}")
++            if command is not None:
++                self.get_logger().info(f"TRACE raw={raw:.3f} age={age0:.1f} hits={hits} filtered={message.linear.x:.3f} reason={reason} out={command.twist.linear.x:.3f} src={command.source}")
+             self._failure_code, self._failure_component = (("SAFETY_SCAN_STALE", "perception") if reason == "scan_stale" else ("COLLISION_STOP", "collision_monitor") if reason == "collision_stop" else ("", ""))
+             if command is not None:
+                 self._publish(command)

@@ -64,9 +64,13 @@ def _route(lats, lons, yaws, actions, label, *, allow_empty):
     if not action_values:
         action_values = [""] * len(lat_values)
     for index, action in enumerate(action_values):
-        _, _, error = parse_actions(action, index)
+        parsed, _, error = parse_actions(action, index)
         if error:
             return None, f"{label}: {error}"
+        # The gateway encodes an empty action list as "[]". Classify by
+        # parsed actions, keeping the original payload of real commands.
+        if not parsed:
+            action_values[index] = ""
     return PatrolRoute(
         tuple(RouteWaypoint(lat, lon, yaw, index, True, action,
                             yaw_explicit=isfinite(yaw))

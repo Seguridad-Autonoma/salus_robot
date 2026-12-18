@@ -1,11 +1,13 @@
 import json, time
+import sys
 import rclpy
-from mission import polo_request
+from mission import polo_request, simulated_patrol_request
 from lifecycle_msgs.srv import GetState
 from salus_interfaces.srv import (
     GetPatrolMissionState,
     GetRouteMissionState,
     SetRouteMissionLL,
+    SetPatrolMissionLL,
 )
 
 rclpy.init()
@@ -49,19 +51,25 @@ def wait_active(name):
 for name in ("planner_server", "bt_navigator", "controller_server"):
     wait_active(name)
 
-start = client(SetRouteMissionLL, "/route_executor/set_route_mission_ll")
+coordinated = "--sim-patrol" in sys.argv
+start = (client(SetPatrolMissionLL, "/route_executor/set_patrol_mission_ll") if coordinated
+         else client(SetRouteMissionLL, "/route_executor/set_route_mission_ll"))
 patrol = client(GetPatrolMissionState, "/route_executor/get_patrol_mission_state")
 route = client(GetRouteMissionState, "/route_executor/get_route_mission_state")
-if call(route, GetRouteMissionState.Request()).active:
+if (call(route, GetRouteMissionState.Request()).active
+        or (coordinated and call(patrol, GetPatrolMissionState.Request()).active)):
     raise RuntimeError("Ya hay una patrulla activa")
 with open("/polo/patrol_mission_private.json") as stream:
     doc = json.load(stream)["PatrullaSencillaPolo"]
 points = doc["waypoints"]
 req = polo_request(points)
+if coordinated:
+    req = simulated_patrol_request(req)
 print(f"spacing={req.leg_spacing_m} span={req.chunk_span_m} max={req.chunk_max_waypoints}", flush=True)
 result = call(start, req)
+count = result.loop_input_waypoint_count if coordinated else result.input_waypoint_count
 print(
-    f"accepted={result.ok} preparation={result.preparation_id} waypoints={result.input_waypoint_count} error={result.error}",
+    f"accepted={result.ok} preparation={result.preparation_id} waypoints={count} error={result.error}",
     flush=True,
 )
 if not result.ok:

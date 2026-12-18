@@ -3,6 +3,7 @@
 import math
 
 from .restart_clearance import footprint_cells
+from .route_checkpoint_tracker import CheckpointOccurrence, IntermediateCheckpointTracker
 from .route_model import RouteChunk
 
 
@@ -139,3 +140,38 @@ def blocked_guide_count(points, grid, *, now_s):
         if not cells or 255 in cells or 254 not in cells:
             return index
     return 0
+
+
+def transit_failure(reason, previous, attempt):
+    """Only terminal maneuver decisions or a failed real retry justify a preview."""
+    maneuvers = {
+        "maneuver:NEEDS_OPERATOR:PLANNER_LOOP": "PLANNER_LOOP",
+        "maneuver:NEEDS_OPERATOR:PLANNER_U_TURN": "PLANNER_U_TURN",
+    }
+    if reason in maneuvers:
+        return maneuvers[reason]
+    failures = {
+        "candidate_invalid:clearance_degraded": "WAYPOINT_INSUFFICIENT_CLEARANCE",
+        "NO_VALID_PATH": "NO_VALID_PATH",
+    }
+    if attempt > 0 and previous in failures:
+        return failures.get(reason)
+    return None
+
+
+class TransitVisit:
+    """A provisional detour can credit the original point only from later odometry."""
+
+    def __init__(self, key, point, successor, reason, released_s, max_age_s):
+        self.key = key
+        self.successor = successor
+        self.reason = reason
+        self.released_s = released_s
+        occurrence = CheckpointOccurrence(key[2], key[1], point.map_x, point.map_y)
+        self.tracker = IntermediateCheckpointTracker((occurrence,), max_age_s=max_age_s)
+
+    def observe(self, sample, now_ros_s, now_steady_s):
+        if sample.source_stamp_s <= self.released_s:
+            return None
+        evidence = self.tracker.observe(sample, now_ros_s=now_ros_s, now_steady_s=now_steady_s)
+        return evidence if evidence.accepted else None

@@ -1,6 +1,6 @@
 # Patrulla Sencilla Polo en Gazebo y RViz
 
-Guía local del 13/12/2026. Desde una terminal del escritorio de SALUS, iniciá la ruta guardada de 51 puntos con un Rover virtual. La simulación corre aislada con Docker, red deshabilitada, ROS 2 Humble en dominio 118 y reloj simulado. La Jetson puede estar apagada.
+Guía actualizada el 18/12/2026. Desde una terminal del escritorio de SALUS, iniciá la ruta guardada de 51 puntos con un Rover virtual. La simulación corre aislada con Docker, red deshabilitada, ROS 2 Humble en dominio 118 y reloj simulado. La Jetson puede estar apagada.
 
 ## Qué corregimos y cómo detectar una regresión
 
@@ -23,11 +23,12 @@ Primero revisá si ya hay una sesión. Si figura como activa, pasá directamente
 docker ps -a --filter name=salus-polo-sim
 ```
 
-Usá el escritorio gráfico local con Docker, la imagen `salus-robot:humble-dev` y acceso a X11. El código está en la rama local `agent/polo-direct-planning`. Para repetir la prueba con tres obstáculos, continuidad y vista cenital, ejecutá el bloque completo. Para una referencia en terreno libre quitá únicamente `--obstacles`. Elegí un solo modo por corrida.
+Usá el escritorio gráfico local con Docker, la imagen `salus-robot:humble-dev` y acceso a X11. Ejecutá los comandos desde la raíz de la versión de salus_robot que querés probar. Para repetir la prueba con tres obstáculos, continuidad y vista cenital, ejecutá el bloque completo. Para una referencia en terreno libre quitá únicamente `--obstacles`. Elegí un solo modo por corrida.
 
 ```bash
-cd $HOME/.codex/worktrees/polo-direct-planning/salus_robot
-./tools/polo/start.sh $HOME/Desktop/SALUS/salus_robot/artifacts/georeferenced-patrulla-sencilla-polo-default --obstacles
+docker compose build ros2
+PERFIL="$HOME/Desktop/SALUS/salus_robot/artifacts/georeferenced-patrulla-sencilla-polo-default"
+./tools/polo/start.sh "$PERFIL" --obstacles
 ```
 
 El comando imprime la carpeta privada de la corrida y el identificador de Docker. Primero compila, después abre RViz y espera a que Nav2 esté activo. El simulador arranca en el primer waypoint. La ruta se envía una vez por `SetRouteMissionLL` en modo circular con orientación tangente. El archivo de Polo tiene vacías las listas de la misión con HOME. Por eso el estado de patrulla puede decir `IDLE` mientras la ruta dice `ACTIVE`.
@@ -116,12 +117,6 @@ docker rm salus-polo-sim
 Para empezar de cero repetí el bloque de inicio. Conservá los registros que quieras comparar fuera de /tmp. Los datos geográficos son privados.
 
 ## Recuperar los archivos
-
-Si desapareció el directorio de trabajo, recuperalo desde la rama local con este comando, ejecutado solo si el directorio ya no existe y la rama está disponible.
-
-```bash
-git -C $HOME/Desktop/SALUS/salus_robot worktree add $HOME/.codex/worktrees/polo-direct-planning/salus_robot agent/polo-direct-planning
-```
 
 Si faltan los archivos del escenario, regenerá el perfil desde la copia privada original. Ejecutá esto desde el repositorio principal, con el archivo privado presente.
 
@@ -318,11 +313,44 @@ hay que repetir la prueba de obstáculos para evaluar su comportamiento.
 
 ### Transporte en el contenedor aislado de Polo
 
-El lanzador usa `--network none` y el perfil `tools/polo/fastdds_udp.xml`.
-El perfil limita UDPv4 a 127.0.0.1 dentro del contenedor. En esta imagen
-Humble, ROS_LOCALHOST_ONLY=1 vuelve a habilitar memoria compartida a pesar
-del perfil. Por eso el lanzador usa 0 dentro de este espacio de red aislado.
-No trasladar esta configuración a la red del Rover.
+Polo y sus pruebas dirigidas arrancan con **Cyclone DDS y velocidad ×2**.
+El lanzador modifica una copia temporal del mundo y conserva el perfil privado.
+La velocidad es un objetivo de Gazebo y depende de la capacidad del equipo.
+Dos pruebas cortas del 18/12/2026 alcanzaron ×1,91 y ×1,92 en marcha.
+Cada una llegó a seis puntos con 120/120 respuestas, sin bloqueos, descartes
+UDP de recepción ni frenadas por odometría atrasada. La segunda usó la
+imagen de desarrollo recompilada con Cyclone DDS 0.10.5 y registró una
+latencia p95 de 19,95 ms y máxima de 39,93 ms. Hubo avisos de saturación
+de dirección y de frecuencia del árbol de comportamiento. Falta validar
+vueltas completas a ×2.
+
+Para cada ensayo elegí una sola línea con el perfil privado indicado arriba.
+
+```bash
+./tools/polo/start.sh "$PERFIL" --obstacles
+SALUS_POLO_SPEED=1 ./tools/polo/start.sh "$PERFIL" --obstacles
+SALUS_POLO_DDS=udp ./tools/polo/start.sh "$PERFIL" --obstacles
+```
+
+`SALUS_POLO_SPEED` admite 1, 1.5 y 2. En run_polo.sh el cuarto argumento
+explícito tiene prioridad. `SALUS_POLO_DDS=cyclone` selecciona el valor
+predeterminado. Para comparar Fast DDS, `udp` usa el búfer original,
+`udp4m` solicita 4 MiB y `shm` habilita memoria compartida con IPC privado.
+El cambio requiere un nuevo contenedor. Los umbrales de seguridad se conservan.
+
+En Polo, Docker usa `--network none`. El archivo `tools/polo/cyclone_loopback.xml`
+habilita el descubrimiento SPDP por la interfaz local dentro del contenedor.
+El lanzador configura `ROS_LOCALHOST_ONLY=0` porque el XML ya selecciona
+la interfaz. No copies ese XML al rover. Consultá el transporte desde el
+contenedor con la misma configuración que Nav2.
+
+```bash
+docker exec salus-polo-sim bash -c 'source /opt/ros/humble/setup.bash && python3 -c "from rclpy.utilities import get_rmw_implementation_identifier as rmw; print(rmw())"'
+docker exec salus-polo-sim tail -n 5 /trial/r3.log
+```
+
+Esperá `rmw_cyclonedds_cpp` en la primera salida. Ver también la
+[comparación con Fast DDS](../tools/experiments/path_latency/README.md#comparación-de-cyclone-dds-y-fast-dds).
 
 Si la patrulla se detiene por SAFETY_SCAN_STALE, revisar la recepción real
 de /scan_3d_raw, /scan_3d, /obstacles_cloud, /scan y /scan_clean en ese
@@ -330,3 +358,34 @@ orden. La presencia del publicador no garantiza flujo. No anular el freno
 ni reenviar muestras vencidas. En los ensayos con observe_sim.py, comparar
 el contador de scan y max_scan_gap_s en observer.log. Para comprobar el
 transporte, contar los archivos fastrtps en /dev/shm dentro del contenedor.
+
+#### Comparación del 18/12/2026 en Gazebo
+
+Seis contenedores secuenciales aislados, mismo mundo y configuración de
+Polo. Vehículo quieto sin misión. Una copia instrumentada del servidor de
+órdenes solicitó RESET al verificador real cada 190 ms por reloj de pared
+tras 16 s de calentamiento, desde el grupo de servicios. Espera de 1 s.
+Nunca ejecutar este sondeo sobre una misión activa porque RESET invalida
+la admisión vigente. El monitor siguió activo y se mantuvieron los límites
+de seguridad. Se comprobó la respuesta new_goal_pending_path en 753/753
+solicitudes. No se reprodujo el vencimiento de WP15.
+
+| Factor pedido | Perfil | Solicitudes | p95 / máx. (ms) | Descartes UDP iniciales / durante medición | Mapas recibidos (Hz simulados) | Factor efectivo |
+|---|---|---:|---:|---:|---:|---:|
+| 1,5 | UDP anterior | 130 | 64,2 / 101,8 | 665447 / 1738 | 2,41 | 0,60 |
+| 1,5 | UDP 4 MiB | 128 | 72,8 / 110,3 | 39947 / 0 | 2,36 | 0,59 |
+| 1,5 | SHM + UDP 4 MiB | 128 | 66,5 / 90,0 | 175541 / 0 | 2,42 | 0,58 |
+| 1,0 | SHM + UDP 4 MiB | 111 | 342,3 / 350,5 | 392697 / 0 | 1,64 | 0,95 |
+| 1,0 | UDP 4 MiB | 130 | 49,3 / 67,5 | 165202 / 0 | 1,81 | 0,81 |
+| 1,0 | UDP anterior | 126 | 8,7 / 13,4 | 701432 / 1082 | 1,65 | 1,00 |
+
+Los descartes son RcvbufErrors de todo el contenedor antes de la primera
+lectura y su incremento hasta la lectura final. No identifican el servicio
+afectado. El observador calcula Hz a partir de las marcas del costmap global.
+Los seis YAML fueron idénticos con actualización y publicación a 3 Hz.
+La carga del equipo varió, con otra simulación durante la primera serie.
+Una corrida por combinación no aísla el efecto del transporte en latencia.
+En esa serie histórica se usó Fast DDS con UDP original como control. El búfer ampliado redujo descartes,
+pero no se demostró una mejora de latencia ni de continuidad en movimiento.
+El p95 corresponde al servicio RESET completo, incluida la espera de ejecución
+en los nodos. No mide directamente la latencia del LiDAR o de los frenos.

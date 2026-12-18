@@ -9,7 +9,8 @@ fi
 docker compose run --rm "${overlay[@]}" \
   -v "${experiment_dir}:/experiment:ro" \
   -e ROS_DOMAIN_ID="${SMOKE_ROS_DOMAIN_ID:-119}" \
-  -e GZ_PARTITION="salus-truck-$$" -e IGN_PARTITION="salus-truck-$$" -e ROS_LOCALHOST_ONLY=1 \
+  -e GZ_PARTITION="salus-truck-$$" -e IGN_PARTITION="salus-truck-$$" -e CYCLONEDDS_URI=file:///experiment/cyclone_localhost.xml \
+  -e ROS_LOCALHOST_ONLY=1 \
   -v "${experiment_dir}/../src/salus_navigation/launch/navigation_core_sim.launch.py:/ros2_ws/build/salus_navigation/launch/navigation_core_sim.launch.py:ro" \
   -v "${experiment_dir}/../src/salus_bringup/launch/integration_sim.launch.py:/ros2_ws/src/salus_bringup/launch/integration_sim.launch.py:ro" \
   -v "${experiment_dir}/../src/salus_navigation/launch/safety_arbitration_sim.launch.py:/ros2_ws/build/salus_navigation/launch/safety_arbitration_sim.launch.py:ro" \

@@ -113,3 +113,16 @@ def test_replacement_does_not_adopt_route_from_the_previous_patrol():
 
     machine.pause.assert_not_called()
     assert coordinator._route_mission_id == ""
+
+
+def test_gateway_empty_arrays_do_not_force_hard_patrol_checkpoints():
+    from salus_navigation.patrol_domain import PatrolPhase, route_roles_for_phase
+
+    action = '[{"type":"brake_hold","duration_s":1.0,"brake_pct":30}]'
+    spec, error = patrol_spec_from_request(request(
+        loop_waypoint_action_jsons=["[]", action, "[ ]"],
+        loop_yaws_deg=[nan, nan, 90.0]), DEFAULTS)
+    assert not error
+    assert spec.loop.actions == ("", action, "")
+    assert route_roles_for_phase(PatrolPhase.PATROL, spec.loop) == ("normal", "hard", "hard")
+    assert route_roles_for_phase(PatrolPhase.RETURN_HOME, spec.loop)[-1] == "hard"

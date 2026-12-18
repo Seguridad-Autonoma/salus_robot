@@ -646,3 +646,94 @@ def test_clear_approach_then_lethal_on_arrival_bypasses_before_nav2():
             node._begin_waypoint_bypass.assert_not_called()
     node._begin_waypoint_bypass.assert_called_once()
     assert node._checkpoint_wait is None
+
+
+def test_clearance_bypass_requires_independent_current_patrol_retry():
+    from salus_navigation.route_executor_node import RoutePhase
+
+    reason = "candidate_invalid:clearance_degraded"
+    point = RouteWaypoint(0., 0., 0., 36, map_x=12., map_y=0.)
+    retry = SimpleNamespace(attempt=1, reason=reason)
+    node = SimpleNamespace(
+        _recovery=SimpleNamespace(snapshot=lambda now: retry),
+        _candidate_rejection=reason, _candidate_retry_at_ns=1_000_000_000,
+        _collision_stop=False, _waypoint_bypass=None,
+        _mission=SimpleNamespace(phase=RoutePhase.ACTIVE, parent_patrol_id="patrol"),
+        _path_health=SimpleNamespace(reason=reason, stamp=SimpleNamespace(sec=2, nanosec=0)),
+        _pose_sample_is_fresh=lambda: True, _pose_heading_deg=0.,
+        _pose_sample=SimpleNamespace(x=0., y=0.),
+        _waypoint_occupancy=WaypointOccupancy(), _chunk=SimpleNamespace(waypoints=[point]),
+        _begin_waypoint_bypass=Mock(return_value=True))
+    node._pending_waypoint_for_occupancy = lambda: (("m", 0, 36), node._chunk.waypoints[0])
+    for obj, field, invalid in (
+            (retry, "attempt", 0), (retry, "reason", "TF_STALE"),
+            (node, "_collision_stop", True), (node, "_candidate_rejection", ""),
+            (node, "_candidate_retry_at_ns", 2_000_000_000),
+            (node, "_pose_sample_is_fresh", lambda: False),
+            (node._mission, "parent_patrol_id", ""),
+            (node._chunk, "waypoints", [replace(point, action_json="{}")]),
+            (node._chunk, "waypoints", [replace(point, yaw_explicit=True)]),
+            (node._chunk, "waypoints", [replace(point, role="hard")]),
+            (node._chunk, "waypoints", [replace(point, map_x=21.)])):
+        old = getattr(obj, field)
+        setattr(obj, field, invalid)
+        assert not RouteExecutorNode._try_transit_bypass(node, 2., node._candidate_rejection)
+        setattr(obj, field, old)
+    node._begin_waypoint_bypass.assert_not_called()
+    assert RouteExecutorNode._try_transit_bypass(node, 2., node._candidate_rejection)
+    node._begin_waypoint_bypass.assert_called_once_with(
+        reason, transit="WAYPOINT_INSUFFICIENT_CLEARANCE")
+    node._path_health.reason = "new_goal_pending_path"
+    assert RouteExecutorNode._try_transit_bypass(node, 2., "NO_VALID_PATH")
+    node._path_health.reason = "tf_unavailable"
+    assert not RouteExecutorNode._try_transit_bypass(node, 2., "NO_VALID_PATH")
+    retry.attempt, retry.reason = 0, "NO_VALID_PATH"
+    node._path_health.reason = "maneuver:NEEDS_OPERATOR:PLANNER_U_TURN"
+    assert RouteExecutorNode._try_transit_bypass(node, 2., node._path_health.reason)
+    node._transit_visit = object()
+    assert not RouteExecutorNode._try_transit_bypass(node, 2., node._path_health.reason)
+
+
+def test_transit_requires_terminal_geometry_or_persistent_planning_failure():
+    from salus_navigation.blocked_waypoint import transit_failure
+
+    clearance = "candidate_invalid:clearance_degraded"
+    for first in ("NO_VALID_PATH", clearance):
+        for second in ("NO_VALID_PATH", clearance):
+            assert transit_failure(second, first, 1)
+            assert not transit_failure(second, first, 0)
+    for cause in ("PLANNER_U_TURN", "PLANNER_LOOP"):
+        assert transit_failure("maneuver:NEEDS_OPERATOR:" + cause, "", 0) == cause
+        assert not transit_failure("maneuver:WAITING_REPLAN:" + cause, clearance, 2)
+    for reason in ("TF_STALE", "COLLISION_STOP", "candidate_invalid:path_collision",
+                   "maneuver:NEEDS_OPERATOR:MANEUVER_GEOMETRY_INVALID", "NAV_ABORTED"):
+        assert not transit_failure(reason, clearance, 3)
+
+
+def test_transit_visit_requires_new_fresh_odometry_and_credits_once():
+    from salus_navigation.blocked_waypoint import TransitVisit
+    from salus_navigation.route_checkpoint_tracker import PoseSample
+
+    point = RouteWaypoint(0., 0., 0., 36, map_x=0., map_y=0.)
+    visit = TransitVisit(("m", 0, 36), point, ("m", 0, 37), "NO_VALID_PATH", 10., .5)
+    assert not visit.observe(PoseSample(0., 0., 10., 10.), 10., 10.)
+    assert not visit.observe(PoseSample(0., 0., 11., 11.), 12., 12.)
+    assert not visit.observe(PoseSample(2.51, 0., 12., 12.), 12., 12.)
+    assert visit.observe(PoseSample(2.18, 0., 13., 13.), 13., 13.).occurrence.input_index == 36
+    assert not visit.observe(PoseSample(0., 0., 14., 14.), 14., 14.)
+
+
+def test_detour_only_skips_unobserved_visit_at_successor():
+    from salus_navigation.route_checkpoint_tracker import CheckpointOccurrence
+
+    for reached in (False, True):
+        visit = SimpleNamespace(key=("m", 0, 36), successor=("m", 0, 37), reason="NO_VALID_PATH")
+        node = SimpleNamespace(
+            _transit_visit=visit, _reached_occurrences={visit.key} if reached else set(),
+            _mission=SimpleNamespace(mission_id="m", reached=0, parent_patrol_id="p", chunk_id=1),
+            _event=Mock(), _record_skip=Mock())
+        target = CheckpointOccurrence(37, 0, 0., 0.)
+        assert RouteExecutorNode._record_checkpoint_reached(node, target, "nav2_succeeded")
+        assert not RouteExecutorNode._record_checkpoint_reached(node, target, "nav2_succeeded")
+        assert node._transit_visit is None
+        assert node._record_skip.call_count == int(not reached)

@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
 # All simulation inputs stay in private temporary storage.
 set -euo pipefail
+source tools/polo/dds_profile.sh
 profile=$(realpath "${1:?Polo profile}")
 trial=$(realpath "${2:?Polo workspace with a completed Release build}")
 replay=$(realpath "${3:?directory with val.json}")
-factor=${4:-1}
-case "$factor" in 1|2) ;; *) exit 2;; esac
 d=$(mktemp -d /tmp/salus-full-XXXXXXXX)
 probe=tools/experiments/smac_hybrid_api_probe
 python "$probe/prepare_gazebo.py" "$replay" "$profile" "$d" approach
 cp "$profile/patrol_mission_private.json" "$d/"
 sed -E 's@^world:=.*@world:=/polo/replay.world@;s@^web_waypoints_file:=.*@web_waypoints_file:=/polo/waypoints_private.yaml@' "$profile/launch_args_private.txt" > "$d/launch.txt"
-sed -i "s/<real_time_factor>1<\//<real_time_factor>$factor<\//" "$d/replay.world"
-grep -q "<real_time_factor>$factor<" "$d/replay.world"
+polo_set_trial_speed "$d/replay.world" "${4:-}"
 # Physical box centered at the transformed goal in the Polo world.
 sed '/^polo_c /a polo_wp22 319.96 -180.87' tools/polo/obstacles.sh > "$d/obstacles.sh"
 cat > "$d/full.sh" <<'EOF'
@@ -40,7 +38,7 @@ fi
 docker run "${viewer[@]}" -d --name "$(basename "$d")" --network none --shm-size=1g \
   -e SALUS_TRIAL_RVIZ="${SALUS_TRIAL_RVIZ:-true}" \
   -e SALUS_SIM_CONTINUITY=true -e SALUS_PLANNER_CLEARANCE=true \
-  -e FASTRTPS_DEFAULT_PROFILES_FILE=/ros2_ws/tools/polo/fastdds_udp.xml \
+  "${polo_dds_args[@]}" \
   -e ROS_DOMAIN_ID=118 -e ROS_LOCALHOST_ONLY=0 -e LIBGL_ALWAYS_SOFTWARE=1 \
   -v "$PWD:/ros2_ws:ro" \
   -v "$d:/polo:ro" -v "$d:/trial" -v "$trial/install:/trial/install:ro" \

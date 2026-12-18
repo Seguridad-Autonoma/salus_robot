@@ -23,3 +23,20 @@ def test_polo_long_leg_keeps_original_checkpoint_after_horizon_cut():
     assert not cut.checkpoint_offsets
     following = route.waypoints[next_start(route, cut)]
     assert following.key and following.input_index == 33
+
+
+def test_simulated_patrol_uses_coordinator_and_preserves_route_defaults():
+    from mission import simulated_patrol_request
+    from salus_interfaces.srv import SetPatrolMissionLL
+
+    points = [{"x": 1.0, "y": 2.0}, {"x": 1.001, "y": 2.0}]
+    route = polo_request(points)
+    patrol = simulated_patrol_request(route)
+    assert isinstance(patrol, SetPatrolMissionLL.Request)
+    assert patrol.depart_entry_loop_index == len(points) - 1
+    assert (patrol.home_lat, patrol.home_lon) == (1., 2.)
+    assert patrol.loop_lats == route.lats and patrol.loop_lons == route.lons
+    assert patrol.loop_waypoint_action_jsons == route.waypoint_action_jsons
+    assert patrol.chunk_span_m == route.chunk_span_m
+    assert patrol.leg_spacing_m == route.leg_spacing_m
+    assert patrol.chunk_max_waypoints == route.chunk_max_waypoints
