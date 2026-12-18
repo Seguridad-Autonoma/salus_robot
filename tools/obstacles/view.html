@@ -1,0 +1,59 @@
+<!doctype html><html lang="es"><meta charset="utf-8">
+<style>
+body{max-width:1150px;margin:3% auto;background:#f4f7f8;color:#193445;font:16px/1.5 system-ui}
+canvas{background:white;width:100%;border-radius:8px}input{width:74%}pre{white-space:pre-wrap}a{color:teal}
+summary,button{cursor:pointer}button{padding:7px 16px}td{padding:3px 10px;border-bottom:1px solid #dce4e7}
+</style>
+<a href="../index.html">← Matriz</a><h1 id="title"></h1><p id="desc"></p>
+<b style="color:#687383">Referencia discontinua</b> · <b style="color:#da7200">Último plan publicado</b> · <b style="color:#00776d">Recorrido</b> · retornos LiDAR en azul
+<canvas id="map" width="1160" height="310"></canvas>
+<button id="play">Reproducir</button> <input id="timer" type="range" step=".02"><output id="time"></output>
+<p id="state"></p>
+<canvas id="speed" width="1160" height="200"></canvas>
+<p>m/s · <b style="color:#00776d">real Gazebo</b> · <b style="color:#b16200">Nav2</b> · <b style="color:#255ba2">segura</b> · <b style="color:#992883">final</b>. Las líneas verticales marcan eventos. Clic en el gráfico para cambiar de instante.</p>
+<details open><summary>Eventos por recepción ROS</summary><table id="events"></table></details>
+<details><summary>Métricas y señales ausentes</summary><pre id="raw"></pre></details>
+<p>El rectángulo representa la envolvente con ruedas. Sin medición directa de contacto, zonas prohibidas ni cámara simulada. El barrido se alinea por su sello con una pose a menos de 0,1 s. El plan se muestra desde su recepción.</p>
+<script>
+const [c,m,s]=DATA_HERE, el=id=>document.getElementById(id), timer=el('timer'), end=s.truth.at(-1)?.[0]||1
+el('title').textContent=c.id+' · '+m.result
+el('desc').textContent=c.source+' · '+c.expect+' · '+c.profile+' ×'+c.rtf+' · semilla '+c.seed
+el('raw').textContent=JSON.stringify({...m,events:undefined},null,2)
+for(let e of m.events){let row=el('events').insertRow();for(let v of e)row.insertCell().textContent=v;row.onclick=()=>set(e[0])}
+const height=c.corner?790:310
+el('map').height=height
+timer.max=end
+function set(t){timer.value=t;draw()}
+function line(g,p,col,w=2){g.beginPath();for(let [x,y] of p)g.lineTo(x,y);g.strokeStyle=col;g.lineWidth=w;g.stroke()}
+function draw(){
+ const t=+timer.value, last=k=>s[k]?.findLast(r=>r[0]<=t), pose=last('truth'), plan=last('plan'), scan=last('scan')
+ el('time').textContent=t.toFixed(2)+' s ROS'
+ const g=el('map').getContext('2d'),scale=Math.min(18,1080/(c.route[c.finish][0]+5)), X=x=>42+scale*x,Y=y=>height-146-scale*y
+ g.clearRect(0,0,1160,height);g.font='13px system-ui'
+ for(let i=0;i<=c.route[c.finish][0]+5;i+=5){line(g,[[X(i),0],[X(i),height-30]],'#e1e6ea',1);g.fillStyle='#445566';g.fillText(i+' m',X(i),height-10)}
+ let active=(c.trigger==='x12')===(m.trigger!=null && t>=m.trigger)
+ for(let [x,y,l,w] of c.edges.concat(active?c.boxes:[])){g.fillStyle='#506177';g.fillRect(X(x-l/2),Y(y+w/2),Math.max(1,l*scale),Math.max(1,w*scale))}
+ const xy=([x,y])=>[X(x),Y(y)]
+ let route=c.route.slice(0,c.finish+1)
+ g.setLineDash([6,5]);line(g,route.map(xy),'#687383');g.setLineDash([])
+ route.forEach(([x,y],i)=>{g.fillStyle='#283c4c';g.fillRect(X(x)-3,Y(y)-3,6,6);g.fillText(c.corner?'Punto '+(21+i):'P'+i,X(x),Y(y)-13)})
+ if(plan)line(g,plan[1].map(xy),'#da7200',3)
+ if(scan){let r=s.truth.findLast(r=>r[0]<=t && r[5]<=scan[1])
+ if(r && scan[1]-r[5]<.1){g.fillStyle='#398de5';for(let [a,d] of scan[2])g.fillRect(X(r[1]+d*Math.cos(r[3]+a)),Y(r[2]+d*Math.sin(r[3]+a)),2,2)}}
+ line(g,s.truth.filter(r=>r[0]<=t).map(r=>xy(r.slice(1))),'#00776d',3)
+ if(pose){g.save();g.translate(X(pose[1]),Y(pose[2]));g.rotate(-pose[3]);g.fillStyle='#008b79';g.fillRect(-.24*scale,-.565*scale,1.434*scale,1.13*scale);g.restore()}
+ el('state').textContent='Plan recibido '+(plan?plan[0].toFixed(2)+' s':'—')+' · Estado '+(last('health')?.[1]||'—')+' · '+(m.events.findLast(e=>e[0]<=t)?.[1]||'')
+ let h=el('speed').getContext('2d'),T=v=>40+1090*v/end
+ h.clearRect(0,0,1160,200);h.font='12px system-ui'
+ for(let i=0;i<=2;i+=.5){line(h,[[40,165-70*i],[1130,165-70*i]],'#dae0e3',1);h.fillText(i,6,165-70*i)}
+ for(let i=0;i<=end;i+=end>90?20:5)h.fillText(i+'s',T(i),188)
+ for(let [a] of m.events)line(h,[[T(a),12],[T(a),165]],'#e6d6bf',1)
+ for(let [k,col] of [['/cmd_vel','#b16200'],['/cmd_vel_safe','#255ba2'],['final','#992883'],['truth','#00776d']]){
+ let p=[];for(let r of s[k]||[]){if(p.length && T(r[0])-p.at(-1)[0]>1090*.4/end){line(h,p,col);p=[]}p.push([T(r[0]),165-70*r[k==='truth'?4:1]])}line(h,p,col)}
+ line(h,[[T(t),0],[T(t),174]],'#1d2935')
+}
+el('speed').onclick=e=>set((e.offsetX*1160/e.target.clientWidth-40)*end/1090)
+let loop
+el('play').onclick=()=>{if(loop){clearInterval(loop);loop=null;return}if(+timer.value>=end-.03)set(0);loop=setInterval(()=>{set(+timer.value+.1);if(+timer.value>=end-.03)el('play').click()},100)}
+timer.oninput=draw;set(end)
+</script></html>

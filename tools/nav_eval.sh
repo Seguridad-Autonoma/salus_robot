@@ -12,6 +12,7 @@ usage() {
 }
 mode="${1:-}"
 case "${mode}" in
+  obstacles) shift; cd "$repo_dir"; exec bash tools/obstacles/queue.sh "$@" ;;
   run)
     scenario="${2:-}"; test -n "${scenario}" || { usage; exit 2; }
     output="${3:-${repo_dir}/artifacts/evaluations/run-$(date -u +%Y%m%dT%H%M%S)}"

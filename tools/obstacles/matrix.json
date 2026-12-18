@@ -1,0 +1,25 @@
+{
+  "version":1, "profile":"polo-consolidated", "seed":6400, "rtf":2,
+  "start":[0,0,0,0], "limit_s":155,
+  "route":[[0,0],[11,0],[30,-0.4],[49,0],[85,0],[85,35],[0,35]],
+  "finish":3,
+  "edges":[[35,-3.35,110,0.2],[35,6.15,110,0.2]],
+  "cases":{
+    "libre":{"source":"control sintético","expect":"sin paradas","boxes":[]},
+    "camion":{"source":"barridos reales, ajuste parcial ±0.4 m","expect":"izquierda y retorno","boxes":[[29.5,-1.55,9,2.5]]},
+    "polo":{"source":"aproximación anónima WP35–37, confianza media","expect":"anticipar y acreditar 36 y 37","route":[[0,0],[12,0],[72,0],[161,2],[182,3],[182,45],[0,45]],"edges":[],"limit_s":240,"boxes":[[69,-0.85,1.5,1.6]]},
+    "esquina_libre":{"corner":true,"route":[[0,0],[40.85,0],[50.13,4.61],[52.05,32.85],[55.3,83.9],[12,84],[0,48]],"edges":[[14,-3.2,56,0.2],[14,6.15,56,0.2],[42.9,6.65,1.8,1.2],[43.8,8.2,0.2,2],[44.5,21,0.2,24],[46,68,0.2,70],[54.4,20,0.2,72],[57,78,0.2,44]],"limit_s":190,"source":"control del giro de 86 grados","expect":"acreditar los tres puntos sin omisión","boxes":[]},
+    "esquina_remolque":{"corner":true,"route":[[0,0],[40.85,0],[50.13,4.61],[52.05,32.85],[55.3,83.9],[12,84],[0,48]],"edges":[[14,-3.2,56,0.2],[14,6.15,56,0.2],[42.9,6.65,1.8,1.2],[43.8,8.2,0.2,2],[44.5,21,0.2,24],[46,68,0.2,70],[54.4,20,0.2,72],[57,78,0.2,44]],"limit_s":190,"source":"esquina observada, ajuste parcial de barridos y video","expect":"omitir solo el punto ocupado y acreditar el siguiente sin retorno","boxes":[[51.25,11.5,2.5,17]]},
+    "wp22":{"source":"control recto sintético, sin atribución a la esquina","expect":"omitir solo por ocupación confirmada","route":[[0,0],[11,0],[62,0],[136,0],[160,0],[160,35],[0,35]],"limit_s":220,"edges":[[75,-3.35,190,0.2],[75,6.15,190,0.2]],"boxes":[[62,0,1.6,2]]},
+    "medio":{"source":"sintético","expect":"rodear con destino libre","boxes":[[20,0,2,2]]},
+    "cierre":{"source":"sintético","expect":"bloqueo observable y quietud","boxes":[[24,1.4,1,9.6]]},
+    "retirada":{"version":3,"source":"sintético","expect":"continuar sin retorno","trigger":"adopted_successor","boxes":[[30,-0.4,2,2]]},
+    "estrecho":{"source":"sintético","expect":"paso de 2.4 m","boxes":[[23,-2,5,2],[23,2.4,5,2]]},
+    "doble":{"source":"sintético","expect":"superar ambos","boxes":[[20,-1,2,2.5],[39,1,2,2.5]]},
+    "camion_cerca":{"source":"sensibilidad, borde +0.4 m","expect":"izquierda y retorno","boxes":[[29.5,-1.15,9,2.5]]},
+    "ancho85":{"source":"sensibilidad, ancho aparente 8.5 m","expect":"izquierda y retorno","edges":[[35,-3.35,110,0.2],[35,5.35,110,0.2]],"boxes":[[29.5,-1.55,9,2.5]]},
+    "ancho60":{"source":"sensibilidad de paso reducido, sin inferir pavimento","expect":"izquierda y retorno","edges":[[35,-3.35,110,0.2],[35,2.85,110,0.2]],"boxes":[[29.5,-1.55,9,2.5]]},
+    "retirada_lateral":{"version":3,"source":"sintético sobre caso lateral","expect":"continuar sin retorno","trigger":"adopted_successor","boxes":[[29.5,-1.55,9,2.5]]},
+    "repentino":{"version":3,"source":"sintético","expect":"evitar obstáculo nuevo","trigger":"x12","boxes":[[25,0,2,2]]}
+  }
+}
