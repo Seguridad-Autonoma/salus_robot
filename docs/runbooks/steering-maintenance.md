@@ -177,10 +177,25 @@ La ventana del plan y la de UART son independientes. El apagado por UART
 depende del enlace y no equivale a una parada de emergencia.
 
 En patrulla la Jetson espera la respuesta anterior antes de renovar.
-Si la cola de transmisión todavía contiene la orden de movimiento, vuelve a
-consultarla una vez tras 2 ms dentro del mismo ciclo. Conserva al menos 8 ms
-antes del siguiente ciclo al decidir escribir. No duplica escrituras parciales.
+Para ObserveSet de perfil 5, el transmisor de 50 Hz antepone los 7 bytes
+de movimiento a los 26 de mantenimiento en una sola escritura no bloqueante
+si el puerto está libre y hay avance habilitado sin freno ni E-stop.
+Se mantienen ambos CRC y el token y secuencia de sesión. Las tramas se
+validan por separado. No hay atomicidad de recepción. Cada ticket se intenta
+una sola vez y nunca se reutiliza el último ajuste al perder el cliente.
+Una escritura parcial cancela el ticket. Si faltan bytes de movimiento se
+envía una trama completa solo de movimiento para resincronizar.
 El límite de envío activo sigue en 80 ms y el de respuesta en 380 ms.
+
+Con ESP32_SALUS cee1531c la separación mínima de respuestas de patrulla
+aceptadas baja de 250 a 100 ms. El resto conserva 250 ms. No se cambia el
+PID ni su frecuencia. A 115200 8N1 los 33 bytes ocupan unos 2,86 ms de línea.
+Verificar en banco los tiempos de control, corte a 400 ms, freno, E-stop,
+parada remota, sensor y desconexión antes de evaluar en movimiento.
+Ejecutar en ESP32_SALUS `bash tools/test_steering_observer.sh /ruta/salus_robot`
+y `bash tools/test_sensor_pause.sh /ruta/salus_robot`. El ensayo de 600 s
+usa reloj sintético, separa la trama de movimiento antes del receptor C++
+y no reproduce el controlador USB, el parser de movimiento ni la carga ROS.
 
 Ante una interrupción, conservar el primer mensaje de error y el ticket.
 `not sent` indica falta de oportunidad para enviar. `write failed` indica
