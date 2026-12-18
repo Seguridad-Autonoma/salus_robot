@@ -1,23 +1,8 @@
---- a/src/salus_control/salus_control/sim_gazebo_backend.py
-+++ b/src/salus_control/salus_control/sim_gazebo_backend.py
-@@ -623,6 +623,12 @@
-             invert_actuation_steer_sign=self._invert_actuation_steer_sign,
-             wheelbase_m=self._wheelbase_m,
-         )
-+        from launch_model import Breakaway
-+        if not hasattr(self, "_breakaway"):
-+            self._breakaway = Breakaway()
-+        speed = self._latest_odom.linear_x_mps if self._latest_odom else 0.
-+        if not self._breakaway.allow(self._node.get_clock().now().nanoseconds/1e9, out.linear.x, speed):
-+            out = Twist()
-         self._pub.publish(out)
-         with self._state_lock:
-             self._stats.tx_frames_ok += 1
 --- a/src/salus_navigation/salus_navigation/nav_command_server.py
 +++ b/src/salus_navigation/salus_navigation/nav_command_server.py
 @@ -8,6 +8,8 @@
  import uuid
- 
+
  import rclpy
 +from .path_health import costmap_view_from_message
 +from .restart_clearance import restart_arc_is_clear
@@ -32,10 +17,10 @@
          self._motion_state = ""
          self._experimental_collision_restart = bool(p("experimental_collision_restart"))
          self._collision_event = None
-@@ -253,6 +256,11 @@
-         self._restart_permission = None
-         self._restart_pending = None
-         self._restart_odometry = None
+@@ -258,6 +261,11 @@
+         self._odom_receiver = None
+         self._odom_executor = None
+         self._odom_worker = None
 +        from nav2_msgs.msg import Costmap
 +        self._slow_hold_epoch = None
 +        self._phase_grid = None
@@ -44,7 +29,7 @@
          self._restart_scan_stamp_ns = 0
          self._restart_plan_sequence = 0
          self._last_safe: Twist | None = None
-@@ -450,6 +458,7 @@
+@@ -465,6 +473,7 @@
                  (self.get_clock().now().nanoseconds - stamp_ns) / 1e9
                  if stamp_ns > 0 else math.inf
              )
@@ -52,16 +37,16 @@
              self._restart_scan_stamp_ns = stamp_ns
              self._arbiter.set_scan_received(
                  self._now_s(), source_age_s=source_age_s
-@@ -536,7 +545,7 @@
+@@ -551,7 +560,7 @@
          return ""
- 
+
      def _restart_wait(self, reason):
 -        if self._waypoint_hold_id and self._restart_wait_reason != reason:
-+        if (self._waypoint_hold_id or self._slow_hold_epoch is not None) and self._restart_wait_reason != reason:
++        if (self._waypoint_hold_id or getattr(self, "_slow_hold_epoch", None) is not None) and self._restart_wait_reason != reason:
              self._restart_wait_reason = reason
              self.get_logger().info(
                  f"BYPASS_RESTART hold={self._waypoint_hold_id} reason={reason} "
-@@ -549,6 +558,7 @@
+@@ -564,6 +573,7 @@
              if self._arbiter.manual_enabled or self._goal_active_locked():
                  response.message = "waypoint bypass requires autonomous mode and a terminal goal"
                  return response
@@ -69,7 +54,7 @@
              self._collision_event = ControllerPathEvent(
                  stamp=self.get_clock().now().to_msg(), plan_sequence=self._restart_plan_sequence,
              )
-@@ -582,6 +592,7 @@
+@@ -628,6 +638,7 @@
                  return
              if message.kind != ControllerPathEvent.COLLISION_PREDICTED:
                  return
@@ -77,7 +62,7 @@
              self._collision_event = message
              self._restart_permission = None
              first = self._arbiter.latch_predicted_collision()
-@@ -656,6 +667,11 @@
+@@ -707,6 +718,11 @@
          curvature, started, goal_epoch, expiry_ns = permission
          now_ns = self.get_clock().now().nanoseconds
          age_ns = now_ns - self._stamp_ns(odom.header.stamp)
@@ -89,7 +74,7 @@
          if (goal_epoch != self._goal_epoch or not 0 <= now_s - started <= .25
                  or now_ns >= expiry_ns):
              return self._restart_wait("expired_arc")
-@@ -669,6 +685,12 @@
+@@ -720,6 +736,12 @@
          self._restart_permission = None
          self._waypoint_permit = None
          self._arbiter.predicted_collision_latched = False
@@ -101,11 +86,11 @@
 +            self._launch_phase = Launch(now_ns/1e9, self._goal_epoch, curvature)
          self._publish(self._arbiter.command(1.2, 1.2 * curvature, 0, CmdVelFinal.SOURCE_AUTO))
          return True
- 
-@@ -681,9 +703,91 @@
+
+@@ -732,6 +754,30 @@
              keepouts = self._projected_keepouts
          return projected_keepouts_contain(keepouts, x_m, y_m)
- 
+
 +    def _hold_for_slow_zone(self, message, k, od, stopped, now_ns, now_s, hits):
 +        """Request a fresh validation when the normal slowdown prevents starting."""
 +        if (self._experimental_collision_hold and self._experimental_collision_restart
@@ -133,14 +118,18 @@
      def _on_safe(self, message: Twist) -> None:
          with self._lock:
              now_s = self._now_s()
+@@ -739,6 +785,64 @@
+             # received during cancellation, including the gap after its result.
+             if self._auto_blocked_locked(now_s):
+                 return
 +            from zone import in_slow_zone
 +            scan = getattr(self, "_sim_scan", None)
 +            phase = getattr(self, "_launch_phase", None)
 +            if message.linear.x <= 0.:
 +                self._launch_phase = None
-+            if self._curved_restart and message.linear.x > 0.:
++            if getattr(self, "_curved_restart", False) and message.linear.x > 0.:
 +                k = message.angular.z / message.linear.x
-+                od = self._restart_odometry
++                od = self._latest_odometry()
 +                held = (self._waypoint_hold_id.startswith("early-")
 +                        or self._slow_hold_epoch == self._goal_epoch) and self._arbiter.predicted_collision_latched
 +                stopped = od is not None and abs(od.twist.twist.linear.x) <= .05
@@ -194,7 +183,7 @@
              self._last_safe, self._last_safe_stamp_s = message, now_s
              polo = getattr(self, "_polo_motion", False)
              pending = polo and self._arbiter.path_health_reason in OBSTACLE_REPLAN_REASONS
-@@ -794,6 +898,8 @@
+@@ -881,6 +985,8 @@
                      reason_code="MANUAL_TAKEOVER",
                  )
          with self._lock:
@@ -203,3 +192,79 @@
              if self._brake_cancel is not None:
                  self._brake_cancel.set()
                  self._brake_cancel = None
+--- a/src/salus_navigation/salus_navigation/restart_clearance.py
++++ b/src/salus_navigation/salus_navigation/restart_clearance.py
+@@ -2,6 +2,10 @@
+
+ from dataclasses import dataclass
+ import math
++import re
++from array import array
++
++_BLOCKED = re.compile(rb'[\xfd-\xff]')
+ from typing import TYPE_CHECKING
+
+ if TYPE_CHECKING:
+@@ -22,7 +26,7 @@
+         return self.speed_mps * self.reaction_s + self.speed_mps**2 / (2 * self.deceleration_mps2)
+
+
+-def footprint_cells(grid, x, y, yaw, separation):
++def footprint_cells(grid, x, y, yaw, separation, *, blocked_only=False):
+     # The footprint extends farther forward of base_footprint than backward.
+     cos_yaw, sin_yaw = math.cos(yaw), math.sin(yaw)
+     center_x = x + .465 * cos_yaw
+@@ -40,9 +44,17 @@
+     # Test the footprint axes against occupied grid squares in the bounding box.
+     cell_projection = grid.resolution * (abs(cos_yaw) + abs(sin_yaw)) / 2
+     cells = []
++    data = grid.data
++    fast = blocked_only and (isinstance(data, (bytes, bytearray)) or
++                             isinstance(data, array) and data.typecode == 'B')
+     for row in range(bottom, top + 1):
+         dy = grid.origin_y + (row + .5) * grid.resolution - center_y
+-        for col in range(left, right + 1):
++        offset = row * grid.width
++        cols = range(left, right + 1)
++        if fast:
++            cols = (m.start() - offset for m in
++                    _BLOCKED.finditer(data, offset + left, offset + right + 1))
++        for col in cols:
+             dx = grid.origin_x + (col + .5) * grid.resolution - center_x
+             if (abs(dx * cos_yaw + dy * sin_yaw) <= half_length + cell_projection
+                     and abs(-dx * sin_yaw + dy * cos_yaw) <= half_width + cell_projection):
+@@ -51,7 +63,7 @@
+
+
+ def _rectangle_is_free(grid, x, y, yaw, separation):
+-    cells = footprint_cells(grid, x, y, yaw, separation)
++    cells = footprint_cells(grid, x, y, yaw, separation, blocked_only=True)
+     return cells is not None and all(cost < 253 for cost in cells)
+
+
+--- a/src/salus_control/salus_control/sim_gazebo_backend.py
++++ b/src/salus_control/salus_control/sim_gazebo_backend.py
+@@ -623,6 +623,12 @@
+             invert_actuation_steer_sign=self._invert_actuation_steer_sign,
+             wheelbase_m=self._wheelbase_m,
+         )
++        from launch_model import Breakaway
++        if not hasattr(self, "_breakaway"):
++            self._breakaway = Breakaway()
++        speed = self._latest_odom.linear_x_mps if self._latest_odom else 0.
++        if not self._breakaway.allow(self._node.get_clock().now().nanoseconds/1e9, out.linear.x, speed):
++            out = Twist()
+         self._pub.publish(out)
+         with self._state_lock:
+             self._stats.tx_frames_ok += 1
+--- a/src/salus_navigation/config/collision_monitor.yaml
++++ b/src/salus_navigation/config/collision_monitor.yaml
+@@ -11,7 +11,7 @@
+     state_update_rate: 10.0
+     source_timeout: 1.0
+     stop_pub_timeout: 0.5
+-    polygons: [footprint, stop_zone, critical_slow_zone, slow_zone]
++    polygons: [footprint, stop_zone, critical_slow_zone]
+     footprint:
+       type: polygon
+       action_type: stop

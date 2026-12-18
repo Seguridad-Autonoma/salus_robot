@@ -4,12 +4,28 @@ set -euo pipefail
 source tools/polo/dds_profile.sh
 profile=$(realpath "${1:?Polo profile}")
 trial=$(realpath "${2:?Polo workspace with a completed Release build}")
-replay=$(realpath "${3:?directory with val.json}")
+
 d=$(mktemp -d /tmp/salus-full-XXXXXXXX)
 probe=tools/experiments/smac_hybrid_api_probe
-python "$probe/prepare_gazebo.py" "$replay" "$profile" "$d" approach
-cp "$profile/patrol_mission_private.json" "$d/"
-sed -E 's@^world:=.*@world:=/polo/replay.world@;s@^web_waypoints_file:=.*@web_waypoints_file:=/polo/waypoints_private.yaml@' "$profile/launch_args_private.txt" > "$d/launch.txt"
+image=salus-robot:humble-dev
+consolidated=false
+if [[ ${3:-} == --consolidated ]]; then
+    consolidated=true
+    image=$(cat "$trial/polo.image")
+    test "$(git rev-parse HEAD)" = "$(cat "$trial/polo.commit")" || {
+        echo "La compilación no corresponde al commit actual" >&2
+        exit 1
+    }
+    git diff --quiet HEAD -- src tools || { echo "Cambios locales en src o tools" >&2; exit 1; }
+    cp "$profile"/{launch.txt,waypoints_private.yaml,patrol_mission_private.json,replay.world} "$d/"
+    (cd "$d" && sha256sum --check -) < tools/experiments/curved_restart/polo.sha256
+else
+    test ! -e "$trial/polo.commit" || { echo "Usar --consolidated" >&2; exit 1; }
+    replay=$(realpath "${3:?directory with val.json}")
+    python "$probe/prepare_gazebo.py" "$replay" "$profile" "$d" approach
+    cp "$profile/patrol_mission_private.json" "$d/"
+    sed -E 's@^world:=.*@world:=/polo/replay.world@;s@^web_waypoints_file:=.*@web_waypoints_file:=/polo/waypoints_private.yaml@' "$profile/launch_args_private.txt" > "$d/launch.txt"
+fi
 polo_set_trial_speed "$d/replay.world" "${4:-}"
 # Physical box centered at the transformed goal in the Polo world.
 sed '/^polo_c /a polo_wp22 319.96 -180.87' tools/polo/obstacles.sh > "$d/obstacles.sh"
@@ -17,6 +33,11 @@ cat > "$d/full.sh" <<'EOF'
 set -e
 source /opt/ros/humble/setup.bash
 source /trial/install/setup.bash
+mission=()
+if [[ "$SALUS_POLO_CONSOLIDATED" == true ]]; then
+    export PYTHONPATH=/ros2_ws/tools/experiments/curved_restart:$PYTHONPATH
+    mission=(--sim-patrol)
+fi
 cd /ros2_ws
 probe=tools/experiments/smac_hybrid_api_probe
 python3 tools/polo/paths.py >/trial/paths.log 2>&1 &
@@ -26,7 +47,7 @@ python3 $probe/observe_bypass.py >/trial/bypass.log 2>&1 &
 if [[ ${SALUS_TRIAL_RVIZ:-true} == true ]]; then
 rviz2 -d tools/polo/top.rviz --ros-args -r __node:=polo_viewer -p use_sim_time:=true >/trial/viewer.log 2>&1 &
 fi
-(bash /trial/obstacles.sh >/trial/spawn.log 2>&1 && sleep 6 && python3 tools/polo/patrol.py >/trial/r3.log 2>&1) &
+(bash /trial/obstacles.sh >/trial/spawn.log 2>&1 && sleep 6 && python3 tools/polo/patrol.py "${mission[@]}" >/trial/r3.log 2>&1) &
 exec bash tools/polo_navigation_sim.sh /trial/launch.txt /trial/runtime > >(tee >(grep --line-buffered "SALUS_PLAN request=" > /trial/decisions.log)) 2>&1
 EOF
 echo "$d"
@@ -37,9 +58,9 @@ if [[ ${SALUS_TRIAL_RVIZ:-true} == true ]]; then
 fi
 docker run "${viewer[@]}" -d --name "$(basename "$d")" --network none --shm-size=1g \
   -e SALUS_TRIAL_RVIZ="${SALUS_TRIAL_RVIZ:-true}" \
-  -e SALUS_SIM_CONTINUITY=true -e SALUS_PLANNER_CLEARANCE=true \
+  -e SALUS_POLO_CONSOLIDATED="$consolidated" -e SALUS_SIM_CONTINUITY=true -e SALUS_PLANNER_CLEARANCE=true \
   "${polo_dds_args[@]}" \
   -e ROS_DOMAIN_ID=118 -e ROS_LOCALHOST_ONLY=0 -e LIBGL_ALWAYS_SOFTWARE=1 \
   -v "$PWD:/ros2_ws:ro" \
   -v "$d:/polo:ro" -v "$d:/trial" -v "$trial/install:/trial/install:ro" \
-  -v "$trial/build:/trial/build:ro" salus-robot:humble-dev bash /trial/full.sh
+  -v "$trial/build:/trial/build:ro" "$image" bash /trial/full.sh

@@ -1,7 +1,7 @@
 --- a/src/salus_navigation/salus_navigation/restart_clearance.py
 +++ b/src/salus_navigation/salus_navigation/restart_clearance.py
 @@ -2,6 +2,10 @@
- 
+
  from dataclasses import dataclass
  import math
 +import re
@@ -9,12 +9,12 @@
 +
 +_BLOCKED = re.compile(rb'[\xfd-\xff]')
  from typing import TYPE_CHECKING
- 
+
  if TYPE_CHECKING:
 @@ -22,7 +26,7 @@
          return self.speed_mps * self.reaction_s + self.speed_mps**2 / (2 * self.deceleration_mps2)
- 
- 
+
+
 -def footprint_cells(grid, x, y, yaw, separation):
 +def footprint_cells(grid, x, y, yaw, separation, *, blocked_only=False):
      # The footprint extends farther forward of base_footprint than backward.
@@ -40,14 +40,14 @@
              if (abs(dx * cos_yaw + dy * sin_yaw) <= half_length + cell_projection
                      and abs(-dx * sin_yaw + dy * cos_yaw) <= half_width + cell_projection):
 @@ -51,7 +63,7 @@
- 
- 
+
+
  def _rectangle_is_free(grid, x, y, yaw, separation):
 -    cells = footprint_cells(grid, x, y, yaw, separation)
 +    cells = footprint_cells(grid, x, y, yaw, separation, blocked_only=True)
      return cells is not None and all(cost < 253 for cost in cells)
- 
- 
+
+
 --- a/src/salus_navigation/salus_navigation/path_health.py
 +++ b/src/salus_navigation/salus_navigation/path_health.py
 @@ -622,6 +622,18 @@
@@ -96,5 +96,5 @@
 +    }
 +    return result;
    }
- 
+
  private:

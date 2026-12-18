@@ -11,6 +11,7 @@ from salus_interfaces.msg import PathHealth
 
 def stopped():
     _, node, _ = setup_transition()
+    node._odom_received_ns = None
     node._waypoint_hold_id = ""
     node._slow_hold_epoch = None
     node._restart_permission = None

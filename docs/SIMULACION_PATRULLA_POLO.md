@@ -2,6 +2,56 @@
 
 Guía actualizada el 18/12/2026. Desde una terminal del escritorio de SALUS, iniciá la ruta guardada de 51 puntos con un Rover virtual. La simulación corre aislada con Docker, red deshabilitada, ROS 2 Humble en dominio 118 y reloj simulado. La Jetson puede estar apagada.
 
+## Referencia consolidada de Polo del 18/12/2026
+
+Para repetir la patrulla con el escenario de WP36, usar esta receta desde
+la raíz del checkout. El lanzador habitual con el mundo libre y el ensayo
+histórico de WP49 usan escenarios distintos. El directorio privado
+`artifacts/polo-etapa1` contiene los cuatro archivos originales enumerados
+en [polo.sha256](../tools/experiments/curved_restart/polo.sha256). Conservarlo
+fuera de Git y copiarlo por un canal privado al cambiar de equipo. Incluye
+la misión de 51 puntos, el arranque y las 116 cajas de la captura en WP36.
+Durante el arranque se crean las otras cuatro cajas, incluida la de WP22.
+
+```bash
+docker compose build ros2
+build="$HOME/.cache/salus-polo-$(git rev-parse --short HEAD)"
+bash tools/experiments/curved_restart/build_polo.sh "$build"
+```
+
+La compilación requiere un directorio nuevo. Reutilizarlo en ejecuciones
+posteriores del mismo commit. Para iniciar la patrulla en bucle de forma
+explícita, ejecutar en la misma terminal
+
+```bash
+SALUS_TRIAL_RVIZ=false SALUS_POLO_DDS=cyclone \
+  bash tools/experiments/smac_hybrid_api_probe/run_polo.sh \
+  artifacts/polo-etapa1 "$build" --consolidated 2
+```
+
+El lanzador valida el commit y los cuatro archivos privados, utiliza el ID
+de imagen de la compilación y muestra el directorio de registros y el ID
+del contenedor. Consultar `r3.log`, `bypass.log`, `decisions.log` y
+`runtime/nav2_polo.yaml`. Detener con `docker stop ID_DEL_CONTENEDOR`.
+La carpeta temporal solo guarda salidas y copias de la ejecución.
+
+Se conserva el perfil R3 con DirectCandidate y GridBased, penalización 3,50,
+publicación global a 3 Hz y local a 5 Hz, alcance global de 19 m, velocidad
+solicitada de 1,333 m/s y arranque de 1,2 m/s. Se conserva la espera de
+confirmación predeterminada de Humble (20 ms) y el verificador de 500 ms.
+Quedan fuera la variante de 100 ms, el búfer UDP ampliado, la inyección de
+pérdidas, las trazas con LD_PRELOAD y las copias de mapas por solicitud.
+
+La base incluye main 7cfe1aa con el temporizador bajo demanda de #395,
+la odometría separada de #384 y la cancelación de #394. El parche de Gazebo
+usa la lectura de odometría protegida y respeta el bloqueo por cancelación
+antes de procesar el rearranque. Solo en esa copia, la zona lenta normal
+se evalúa en el receptor de la orden segura. Nav2 conserva la huella,
+la parada y la reducción crítica. El modelo de resistencia estática y la
+zona curva siguen siendo experimentales. No instalar este directorio en
+el rover. La reproducción fija los insumos y la configuración. Los tiempos
+y los resultados dinámicos pueden variar.
+
 ## Qué corregimos y cómo detectar una regresión
 
 | Problema observado | Corrección | Qué revisar en una corrida nueva |

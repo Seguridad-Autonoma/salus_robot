@@ -39,9 +39,9 @@ No sustituir cmd_vel_safe por una orden calculada a partir de cmd_vel.
 
 ## Arranque sostenido en Gazebo
 
-El parche gazebo-only.patch documenta los dos archivos que se montan en el
-contenedor aislado en vez de modificar el servicio. Se aplica sobre copias de
-las fuentes de 10e76c8. Añadir este directorio al PYTHONPATH del contenedor.
+El script build_polo.sh aplica gazebo-only.patch a una copia de las fuentes
+del commit actual en un directorio de compilación exclusivo de Gazebo.
+El lanzador añade este directorio al PYTHONPATH del contenedor.
 En la configuración simulada del monitor se traslada únicamente slow_zone al
 receptor de la salida. La huella, aproximación y reducción crítica siguen en
 Nav2. Este montaje de ensayo no debe instalarse en hardware.

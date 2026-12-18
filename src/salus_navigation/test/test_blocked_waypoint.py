@@ -3,6 +3,8 @@ from threading import Lock
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import pytest
+
 from diagnostic_msgs.msg import DiagnosticStatus
 
 from salus_navigation.blocked_waypoint import WaypointOccupancy
@@ -117,7 +119,8 @@ def test_costmap_callback_reports_confirmed_occupancy_once(monkeypatch):
     assert all(call.args == (key,) for call in node._observe_lookahead_checkpoint.call_args_list)
 
 
-def test_confirmed_occupancy_starts_bypass_before_nav_failure(monkeypatch):
+@pytest.mark.parametrize("transit", [None, "WAYPOINT_INSUFFICIENT_CLEARANCE"])
+def test_early_bypass_arms_timer_only_after_fresh_map(monkeypatch, transit):
     from salus_navigation.route_model import RouteChunk
 
     point = RouteWaypoint(0., 0., 0., 36, map_x=0., map_y=0.)
@@ -162,11 +165,12 @@ def test_confirmed_occupancy_starts_bypass_before_nav_failure(monkeypatch):
     node._early_occupied_bypass = False
     assert not RouteExecutorNode._begin_waypoint_bypass(node, "")
     node._early_occupied_bypass = True
+    node._waypoint_occupancy.confirmed.return_value = transit is None
     node._guide_map = (grid(stamp=9.), 10.)
-    assert not RouteExecutorNode._begin_waypoint_bypass(node, "")
+    assert not RouteExecutorNode._begin_waypoint_bypass(node, "", transit=transit)
     node._guide_map = (grid(stamp=10.), 10.)
     node._permit_timer.reset.assert_not_called()
-    assert RouteExecutorNode._begin_waypoint_bypass(node, "")
+    assert RouteExecutorNode._begin_waypoint_bypass(node, "", transit=transit)
     node._permit_timer.reset.assert_called_once_with()
     assert node._waypoint_bypass["stage"] == "cancel"
     assert node._waypoint_bypass["replacement"] is replacement
