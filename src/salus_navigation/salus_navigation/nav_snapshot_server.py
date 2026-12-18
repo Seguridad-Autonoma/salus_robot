@@ -126,12 +126,12 @@ def apply_grid_update(grid: OccupancyGrid, update: OccupancyGridUpdate) -> Optio
             or len(update.data) != width * height):
         return None
     result = copy.deepcopy(grid)
-    values = list(result.data)
+    # Patch the private signed-byte array without rebuilding the whole grid as a list.
+    values = result.data
     for row in range(height):
         source = row * width
         target = (y + row) * int(grid.info.width) + x
         values[target:target + width] = update.data[source:source + width]
-    result.data = values
     result.header.stamp = update.header.stamp
     if update.header.frame_id:
         result.header.frame_id = update.header.frame_id
