@@ -182,3 +182,52 @@ def test_localization_pause_prevents_consuming_restart_permission():
     assert not server._try_restart_locked(cmd, 10.)
     assert server._arbiter.predicted_collision_latched
     server._publish.assert_not_called()
+
+
+def test_release_stops_renewal_and_queued_callback_cannot_publish():
+    route, _, _ = setup_transition()
+    route._permit_timer = Mock(is_canceled=Mock(return_value=False))
+    route._permit_pub = Mock()
+    event = Obj(component="nav_command_server", code="COLLISION_HOLD_RELEASED",
+                stamp=Time(sec=12), details=[Obj(key="waypoint_hold_id", value="old")])
+    route._on_bypass_event(event)
+    route._permit_timer.cancel.assert_not_called()
+    event.details[0].value = "early-1"
+    route._on_bypass_event(event)
+    route._permit_timer.cancel.assert_called_once_with()
+    assert route._waypoint_bypass is None
+    route._publish_bypass_permit()
+    route._permit_pub.publish.assert_not_called()
+
+
+def test_real_permit_timer_starts_idle_and_can_rearm_after_revocation():
+    import rclpy
+    from rclpy.clock import ClockType
+
+    rclpy.init(args=["--ros-args", "-p", "experimental_waypoint_occupancy_evidence:=true",
+                      "-p", "early_occupied_bypass:=true"])
+    node = None
+    try:
+        node = RouteExecutorNode()
+        timer = node._permit_timer
+        assert timer.clock.clock_type == ClockType.STEADY_TIME
+        assert timer.timer_period_ns == 25_000_000
+        assert timer.is_canceled()
+        node._permit_pub = Mock()
+        for hold in ("early-1", "early-2"):
+            node._waypoint_bypass = {"early": True}
+            timer.reset()
+            assert not timer.is_canceled()
+            node._publish_bypass_permit()
+            node._permit_pub.publish.assert_not_called()
+            node._waypoint_bypass["hold_id"] = hold
+            node._revoke_bypass_permit()
+            assert timer.is_canceled()
+            revoked = node._permit_pub.publish.call_args.args[0]
+            assert revoked.hold_id == hold and revoked.reason == "revoked"
+            assert revoked.valid_until == revoked.stamp
+            node._permit_pub.reset_mock()
+    finally:
+        if node is not None:
+            node.destroy_node()
+        rclpy.shutdown()
