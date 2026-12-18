@@ -16,9 +16,13 @@ El directorio de trabajo predeterminado es `runtime/incidents`. El lanzamiento
 `integration_sim.launch.py` y el perfil `real_mvp.launch.py` aceptan
 `incident_root` para elegir otro directorio y `incident_context_json` para
 informar explícitamente `profile` y `datum` como `[latitud, longitud, yaw]`.
-Use `SOURCE_SHA` para fijar el SHA cuando no hay checkout accesible. Los
-parámetros efectivos se consultan periódicamente mediante servicios ROS de
-lectura de los nodos de navegación y localización, sobre una lista permitida.
+Use `SOURCE_SHA` para fijar el SHA cuando no hay checkout accesible.
+Por defecto el grabador escucha los mensajes publicados sin consultar servicios
+de navegación ni de localización. Los lanzamientos le asignan menor prioridad
+de E/S con `ionice -c 3`. El proceso aplica `os.nice(10)` una sola vez. Comparte recursos y transporte DDS con otros nodos. Si se llena
+la cola, descarta la copia y contabiliza la pérdida sin esperar al disco.
+El contexto registra `active_queries` para distinguir la ausencia intencional
+de consultas de una falla de captura.
 Las rutas planificadas y la misión activa se conservan como mensajes ROS.
 
 El directorio debe estar en almacenamiento persistente local y compartirse con
@@ -29,6 +33,7 @@ la cámara y el intervalo UTC del grabador existente, sujeto a su propia retenci
 
 | Parámetro del grabador | Valor inicial | Unidad y rango |
 |---|---:|---|
+| `active_queries` | false | booleano, consultas adicionales al iniciar el nodo |
 | `segment_s` | 30 | segundos, entero positivo |
 | `pre_s` y `post_s` | 900 y 120 | segundos, enteros positivos |
 | `ring_bytes` | 2147483648 | bytes, entero positivo |
@@ -77,7 +82,12 @@ de carga y confirmar que se conservan los tópicos y el intervalo esperados.
 `/planner_server/trace` registra las metas ordenadas que recibe cada
 solicitud de los árboles de navegación y de la vista previa de entrada.
 También registra el resultado del planificador, incluso si falla o se
-cancela. Una marca de solicitud une esas dos etapas. Para la adopción,
+cancela. Una marca de solicitud une esas dos etapas. La adopción queda registrada en los eventos del controlador.
+
+El modo pasivo conserva mapas y parches publicados. Para obtener también los
+parámetros efectivos cada 30 segundos y las copias de costos internos, usar
+`incident_active_queries:=true` al lanzar. Esto genera trabajo en los nodos
+consultados. En ese modo, para la adopción,
 el grabador cruza la cabecera del plan con `PLAN_RECEIVED` del controlador.
 
 Al observar cualquiera de las tres etapas, el grabador solicita el mapa
@@ -95,3 +105,61 @@ El grabador limita a tres las consultas pendientes y aplica su mismo
 presupuesto de cola y disco. Una consulta sin servicio, vencida o fuera
 del presupuesto se registra como descarte. El árbol de navegación no
 espera la captura ni depende de que el grabador esté activo.
+
+### Cómo interpretar los mapas entre segmentos
+
+Nav2 puede publicar la grilla global completa antes del descubrimiento y
+luego enviar solo parches. Para `/global_costmap/costmap` se solicita
+`RELIABLE`, `TRANSIENT_LOCAL` y profundidad 1, también en la bolsa.
+El publicador debe ofrecer esas políticas. Los parches siguen siendo
+volátiles para evitar aplicar actualizaciones históricas a una base nueva.
+El mapa retenido no recupera los parches perdidos antes de conectarse.
+Una reconstrucción describe lo observado desde esa base, sin garantizar
+que coincida con el estado interno de Nav2.
+
+Cada segmento puede comenzar con una base de cada mapa disponible. El
+escritor aplica los rectángulos válidos sobre una copia privada y conserva
+la última marca temporal válida. Si Nav2 deja la marca del parche en cero,
+se aplica en orden de recepción sin modificar la marca de la base ni los
+bytes originales. Una marca explícita anterior se rechaza como `older_patch`. Al rotar escribe ese estado antes de los nuevos
+parches. Si el primer mensaje ya es un mapa completo de ese tópico, tiene
+prioridad. Un mapa completo reemplaza la geometría, el origen y las celdas
+anteriores, incluso cuando el límite de frecuencia difiere su escritura.
+Si llega un parche que lo necesita, se escribe la última base diferida
+inmediatamente antes del parche. Por eso `costmap_max_hz` limita las muestras
+periódicas y puede superarse para mantener una secuencia reproducible.
+
+En `segment.json`, `map_bases` agrupa por tópico las bases insertadas. Cada
+entrada indica cuándo se escribió (`written_ns`), cuándo llegó el mapa
+completo (`full_received_ns`), si se reconstruyó (`derived`) y cuántos
+parches incorpora (`applied_patches`). Una base insertada **no es una nueva
+medición**. Las capturas del planificador conservan su formato original.
+
+### Diagnóstico de capturas parciales
+
+Consultar `manifest.json` para el total de la ventana y `segment.json` para
+el detalle por segmento. Los campos nuevos son opcionales en archivos previos.
+
+| Campo | Interpretación |
+|---|---|
+| `drops` | Totales de descartes por tópico, compatibles con el formato anterior. |
+| `drop_reasons` | Desglose de esos totales por tópico y causa. `unspecified` identifica un segmento anterior sin desglose. |
+| `map_issues` | Parches registrados que no permiten reconstruir con confianza el mapa. El incidente queda parcial aunque `drops` esté vacío. |
+| `gaps_ns`, `missing_topics` | Huecos temporales y tópicos requeridos ausentes, independientes de los contadores. |
+
+Las consultas al planificador distinguen `service_unavailable`, `inflight_limit`,
+`request_error`, `response_error`, `timeout` y `shutdown`. El sufijo identifica
+la fase, por ejemplo `timeout:adopted`. Las solicitudes sin respuesta se
+revisan al pedir otro mapa y periódicamente durante el descubrimiento. El
+resto de los descartes distingue límites por mensajes (`queue_items`), bytes
+(`queue_bytes`), cola de disparadores (`trigger_queue_full`) y espacio
+disponible (`disk_floor`). Los contadores se recogen al cerrar un segmento.
+Una interrupción antes del cierre puede impedir su persistencia.
+
+El grabador conserva el mensaje original cuando detecta una base ausente,
+geometría inválida, error de decodificación, marco incompatible o sello
+anterior. Descarta la base para futuras reconstrucciones hasta recibir un
+mapa completo. Si falta un parche en la cola, invalida solo el mapa afectado.
+Un reinicio del reloj borra ambas bases. Estas comprobaciones no detectan
+todas las pérdidas anteriores a la recepción DDS. Las grabaciones antiguas
+no se modifican ni se reparan retroactivamente.
