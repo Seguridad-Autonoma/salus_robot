@@ -2,6 +2,8 @@
 
 [Simular Patrulla Sencilla Polo con Gazebo y RViz](docs/SIMULACION_PATRULLA_POLO.md)
 
+[Optimización de la Jetson · decisiones, mediciones y validación](docs/OPTIMIZACIONES_JETSON.md)
+
 Monorepo ROS 2 del robot terrestre autónomo SALUS.
 
 > **Estado:** migración incremental. El corte de control/batería funciona en
