@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     outputs:
-      run_build: ${{ steps.scope.outputs.run_build }}
+      run_build_unit: ${{ steps.scope.outputs.run_build_unit }}
       run_smokes: ${{ steps.scope.outputs.run_smokes }}
       group_matrix: ${{ steps.scope.outputs.group_matrix }}
     steps:
@@ -31,6 +31,15 @@ jobs:
         run: |
           python3 tools/validate_repository.py
           python3 -m unittest tools/test_ci_smoke_selection.py tools/test_smoke_registry.py tools/test_ci_jobs.py
+      - uses: actions/setup-python@v5
+        if: github.event_name == 'pull_request'
+        with:
+          python-version: '3.10'
+      - name: Check Python and run standalone domain tests
+        if: github.event_name == 'pull_request'
+        run: |
+          python3 -m pip install --disable-pip-version-check pytest==8.4.2 PyYAML==6.0.3
+          bash tools/ci_essential.sh
       - name: Classify changed boundaries
         id: scope
         env:
@@ -57,7 +66,7 @@ jobs:
           fi
 
   build-unit:
-    if: needs.classify-changes.outputs.run_build == 'true'
+    if: needs.classify-changes.outputs.run_build_unit == 'true'
     needs: classify-changes
     runs-on: ubuntu-22.04
     timeout-minutes: 20
@@ -94,6 +103,9 @@ jobs:
       - uses: ./.github/actions/prepare
       - name: Build workspace for this runner
         run: ./tools/build.sh
+      - name: Check compiled packages and command arbitration
+        if: github.event_name == 'pull_request'
+        run: bash tools/ci_ros.sh
       - name: Run registered scenarios
         env:
           SCENARIOS: ${{ matrix.scenarios }}
@@ -120,7 +132,7 @@ jobs:
       - name: Verify all selected jobs
         env:
           CLASSIFY_RESULT: ${{ needs.classify-changes.result }}
-          RUN_BUILD: ${{ needs.classify-changes.outputs.run_build }}
+          RUN_BUILD: ${{ needs.classify-changes.outputs.run_build_unit }}
           BUILD_RESULT: ${{ needs.build-unit.result }}
           RUN_SMOKES: ${{ needs.classify-changes.outputs.run_smokes }}
           SMOKE_RESULT: ${{ needs.smoke.result }}

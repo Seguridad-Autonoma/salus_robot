@@ -33,20 +33,20 @@ HEAVY_SMOKES = {
 
 class ChangeAwareCiSelectionTest(unittest.TestCase):
     def assert_smokes(self, path, expected):
-        selection = classify([path])
+        selection = classify([path], context="main")
         self.assertFalse(selection.full_ci, selection.reasons)
         self.assertEqual(set(selection.smokes), set(expected))
 
     def test_docs_only_uses_fast_gate_only(self):
         selection = classify(["docs/smoke-testing.md", "README.md"])
-        self.assertEqual(selection.classification, "FAST_GATE_ONLY")
+        self.assertEqual(selection.classification, "ESSENTIAL")
         self.assertFalse(selection.full_ci)
         self.assertEqual(selection.smokes, frozenset())
 
-    def test_pr_and_main_participation_are_exactly_the_fast_gate(self):
-        self.assertEqual(set(ids(participation="pr")), FAST_GATE)
+    def test_pr_limits_scenarios_and_main_preserves_all_six(self):
+        self.assertEqual(set(ids(participation="pr")), {"safety", "integration"})
         self.assertEqual(set(ids(participation="main")), FAST_GATE)
-        self.assertEqual(set(ALL_SMOKES), FAST_GATE)
+        self.assertEqual(set(ALL_SMOKES), {"safety", "integration"})
 
     def test_full_context_preserves_heavy_scenarios(self):
         selection = classify([], context="full")
@@ -129,7 +129,7 @@ class ChangeAwareCiSelectionTest(unittest.TestCase):
         )
 
     def test_navigation_bt_runs_navigation_missions(self):
-        selection = classify(["src/salus_navigation_bt/src/path_health_condition.cpp"])
+        selection = classify(["src/salus_navigation_bt/src/path_health_condition.cpp"], context="main")
         self.assertFalse(selection.full_ci)
         self.assertTrue(selection.run_navigation_missions)
         self.assertIn("navigation_canonical", selection.smokes)
@@ -137,7 +137,7 @@ class ChangeAwareCiSelectionTest(unittest.TestCase):
 
     def test_evaluation_has_no_owned_runtime_smoke(self):
         selection = classify(["src/salus_evaluation/salus_evaluation/report.py"])
-        self.assertEqual(selection.classification, "FAST_GATE_ONLY")
+        self.assertEqual(selection.classification, "ESSENTIAL")
         self.assertFalse(selection.run_simulation_core)
         self.assertFalse(selection.run_navigation_missions)
 
@@ -156,7 +156,7 @@ class ChangeAwareCiSelectionTest(unittest.TestCase):
 
     def test_pr_full_fallback_does_not_use_full_universe(self):
         selection = classify(["src/salus_interfaces/msg/VehicleCommand.msg"])
-        self.assertEqual(set(selection.smokes), FAST_GATE)
+        self.assertEqual(set(selection.smokes), {"safety", "integration"})
         self.assertTrue(HEAVY_SMOKES.isdisjoint(selection.smokes))
 
     def test_main_full_fallback_uses_main_universe(self):
@@ -221,7 +221,7 @@ class ChangeAwareCiSelectionTest(unittest.TestCase):
                 self.assertEqual(payload["selected_smokes"], matrix_ids)
 
     def test_targeted_selection_emits_only_selected_matrix_ids(self):
-        selection = classify(["src/salus_web/salus_web/bridge.py"])
+        selection = classify(["src/salus_web/salus_web/bridge.py"], context="main")
         matrix = json.loads(outputs(selection)["smoke_matrix"])
         self.assertTrue(outputs(selection)["run_smokes"] == "true")
         self.assertEqual(

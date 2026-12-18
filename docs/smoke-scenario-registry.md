@@ -6,22 +6,13 @@ Each entry records the stable scenario id, executable script, family, effective 
 
 Consumers should read the registry through `tools/smoke_registry.py` rather than maintaining another scenario list. The change-aware PR selector derives its scenario ids from this registry, and the current nightly reliability runner derives its ordered scenario list and default repetition count from it.
 
-PR y push a `main` comparten el fast gate determinista definido por
-`participation.pr` y `participation.main`. Los escenarios pesados conservan
-`participation.full` para ejecuciones manuales completas y su participación
-nightly independiente.
-
-Registry validation is part of the fast classifier tests. It verifies that registered scripts exist, selector-owned ids are registered, PR workflow smoke scripts match the PR registry, and nightly execution is registry-driven.
-
 ## PR/main matrix execution
 
-El fast gate de PR/main está compuesto exactamente por `control`,
-`localization_canonical`, `sensor_selection`, `safety`, `integration` y
-`navigation_canonical`. Los escenarios desplazados siguen registrados y se
-incluyen en el contexto `full` cuando `participation.full` está habilitado.
-
-PR and main run up to two groups in parallel. Each group builds once and
-executes its assigned scenarios sequentially with fail-fast disabled.
+The [CI selector](ci-change-aware.md) chooses either standalone checks or a
+single Humble group with `safety` and `integration` for PRs. Main runs those
+two plus `control`, `localization_canonical`, `sensor_selection` and
+`navigation_canonical` in two groups. The registry keeps independent
+participation flags for PR, main, full manual and nightly runs.
 The manual full workflow retains one job per scenario.
 
 `tools/run_ci_group.py` passes each ID to `tools/run_registered_smoke.py`,

@@ -238,11 +238,13 @@ Un componente sólo pasa a:
 
 ## 9. CI y diagnóstico de fallos
 
-Cada PR ejecuta `classify-changes` y `ci-gate`. La selección de
-[CI](ci-change-aware.md) define si se requiere `build-unit` y distribuye los
-smokes en hasta dos grupos. Solo se omite el build en PR de documentación
-narrativa permitida. El push a main ejecuta los seis escenarios funcionales
-y el disparo manual de CI ejecuta la matriz ampliada. El nightly es independiente.
+Cada PR ejecuta `classify-changes` y `ci-gate`. Las [reglas de CI](ci-change-aware.md)
+añaden una compilación Humble con pruebas focalizadas y smokes de seguridad e
+integración para cambios protegidos o desconocidos. Los PR de rutas permitidas
+ejecutan la selección de pruebas sin ROS. Registrar la suite local y los
+smokes afectados en el PR. La suite completa de paquetes y seis escenarios
+funcionales se ejecutan en main. El disparo manual conserva la matriz ampliada
+y el nightly es independiente.
 
 No fusionar con **gates funcionales requeridos** rojos. Los escenarios
 explícitamente clasificados como stress/reliability no son gates de merge por

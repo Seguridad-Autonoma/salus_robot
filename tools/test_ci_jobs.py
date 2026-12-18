@@ -7,22 +7,50 @@ from unittest.mock import patch
 
 from tools.ci_select_smokes import classify, outputs
 from tools.run_ci_group import run_group
+from tools.run_registered_smoke import main as run_scenario
 from tools.smoke_registry import ids, nightly_matrix
 
 
 class JobsTest(unittest.TestCase):
-    def test_shortcut_is_limited_to_narrative_prs(self):
+    def test_protected_changes_always_require_humble(self):
         for paths, required in [
             (["README.md", "docs/ci-change-aware.md"], "false"),
             (["docs/package-map.yaml"], "true"),
             (["docs/runbooks/real-mvp.md"], "true"),
-            (["docs/migration-evidence/intent/example.md"], "true"),
+            (["docs/migration-evidence/intent/camera-ptz-real-runtime-20260907.md"], "true"),
             (["README.md", "src/salus_evaluation/example.py"], "true"),
+            (["src/salus_web/salus_web/protocol.py", "src/salus_web/README.md"], "false"),
+            (["src/salus_navigation/salus_navigation/route_geometry.py"], "false"),
+            (["src/salus_navigation/salus_navigation/nav_command_server.py"], "true"),
+            (["src/salus_navigation/salus_navigation/path_health.py"], "true"),
+            (["src/salus_web/salus_web/protocol.py", "src/salus_control/test/x.py"], "true"),
+            (["src/salus_navigation_bt/src/a.cpp"], "true"),
+            (["src/salus_hardware/salus_hardware/driver.py"], "true"),
+            (["tools/ci_essential.sh"], "true"),
+            (["src/salus_web/package.xml"], "true"),
+            (["docs/migration-status.yaml", "tools/experiments/example.py"], "false"),
             ([], "true"),
         ]:
-            self.assertEqual(outputs(classify(paths))["run_build"], required, paths)
+            plan = outputs(classify(paths))
+            self.assertEqual(plan["run_build"], required, paths)
+            self.assertEqual(plan["run_smokes"], required, paths)
+            self.assertEqual(plan["run_build_unit"], "false", paths)
         for context in ("main", "full"):
-            self.assertEqual(outputs(classify(["README.md"], context=context))["run_build"], "true")
+            plan = outputs(classify(["README.md"], context=context))
+            self.assertEqual(plan["run_build"], "true")
+            self.assertEqual(plan["run_build_unit"], "true")
+
+    def test_workflow_uses_one_build_for_protected_pr(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml").read_text()
+        self.assertIn("run_build_unit: ${{ steps.scope.outputs.run_build_unit }}", workflow)
+        self.assertIn("if: needs.classify-changes.outputs.run_build_unit == 'true'", workflow)
+        self.assertIn("RUN_BUILD: ${{ needs.classify-changes.outputs.run_build_unit }}", workflow)
+        self.assertIn("bash tools/ci_essential.sh", workflow)
+        self.assertIn("bash tools/ci_ros.sh", workflow)
+        plan = outputs(classify(["src/salus_interfaces/msg/VehicleCommand.msg"]))
+        self.assertEqual(json.loads(plan["group_matrix"])["include"], [
+            {"id": "essential-ros", "scenarios": "safety integration"}
+        ])
 
     def test_every_selected_scenario_appears_exactly_once(self):
         for context in ("pr", "main", "full"):
@@ -33,9 +61,22 @@ class JobsTest(unittest.TestCase):
                 self.assertCountEqual(actual, plan.smokes)
                 if context == "full":
                     self.assertEqual(len(groups), len(actual))
+                elif context == "pr":
+                    self.assertEqual(len(groups), int(bool(actual)))
                 else:
                     self.assertEqual(len(groups), min(2, len(actual)))
-        self.assertEqual(len(ids(participation="pr")), 6)
+        self.assertEqual(set(ids(participation="pr")), {"safety", "integration"})
+
+    def test_ci_runner_accepts_every_main_scenario_after_pr_reduction(self):
+        with patch("tools.run_registered_smoke.subprocess.call", return_value=0) as run:
+            for name in ids(participation="main"):
+                with patch("sys.argv", ["runner", name, "--context", "ci"]), patch("builtins.print"):
+                    self.assertEqual(run_scenario(), 0)
+            self.assertEqual(run.call_count, 6)
+            with patch("sys.argv", ["runner", "web_cockpit", "--context", "ci"]), patch("sys.stderr"):
+                with self.assertRaises(SystemExit):
+                    run_scenario()
+            self.assertEqual(run.call_count, 6)
 
     def test_group_keeps_running_after_failure(self):
         with patch("tools.run_ci_group.subprocess.run") as run:
