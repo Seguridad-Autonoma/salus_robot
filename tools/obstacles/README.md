@@ -57,7 +57,7 @@ python3 tools/obstacles/gallery.py "$out/mundos.png"
 
 Guardá la ruta impresa. Para retomar, asignala de nuevo a `out`, restaurá
 SALUS_ROOT y activá el entorno con `source "$out/venv/bin/activate"`.
-La prueba offline genera y analiza los 16 mundos. La galería muestra seis
+La prueba offline genera y analiza los 22 mundos. La galería muestra doce
 ejemplos esquemáticos. Estos pasos no consumen la cola.
 
 En un equipo nuevo y dedicado, **sólo durante la primera instalación**,
@@ -103,6 +103,9 @@ bash tools/nav_eval.sh obstacles "$out/build" "$out/runs" all 2>&1 | tee -a "$ou
 | estrecho, doble | Paso entre dos cajas u obstáculos sucesivos |
 | retirada, retirada_lateral | Retirada tras adoptar un desvío confirmado |
 | repentino | Aparición al cruzar x = 12 m |
+| reingreso_wp2_libre, reingreso_wp2_camion | Control y reinicio de tramo después de una obstrucción |
+| reingreso_wp2_cara, reingreso_wp2_extremo, reingreso_wp2_retraido | Sensibilidad a la superficie visible y la posición lateral |
+| reingreso_wp2_cierre | Barrera transversal sin salida |
 
 ## Diagnóstico y conservación
 
@@ -148,3 +151,68 @@ El ajuste de la cara visible del remolque es aproximado y el lado oculto se acot
 El control exige tres créditos en orden. Con el obstáculo se exige confirmar ocupación, omitir exclusivamente el segundo índice local por WAYPOINT_OCCUPIED y acreditar el sucesor. Acreditar el punto ocupado constituye un fallo. El tiempo entre ocupación y omisión usa los sellos ROS de los eventos y se conserva separado de la quietud física. Comparar con [la revisión de las esperas históricas](../../docs/migration-evidence/intent/early-occupied-waypoint-bypass.md) y [las pruebas previas de entrega de la ruta](../../docs/migration-evidence/intent/polo-bypass-handoff.md). Una estimación de demora de campo no constituye un umbral universal.
 
 La etiqueta WP de las notas técnicas usa el índice desde cero. El historial gráfico de Cockpit suma uno. Por tanto la secuencia WP21 → WP22 ocupado → WP23 se muestra como Punto 22 → Punto 23 ocupado → Punto 24. La vista cenital de estos dos casos usa la numeración de Cockpit. Los eventos mantienen los índices locales sin conversión.
+
+## Reingreso después de un destino ocupado
+
+La serie `reingreso_wp2_*` amplía la matriz a 22 casos públicos. Los seis
+comparten pose en reposo, perfil, semilla, entrada de 49,96 m y circuito.
+Se cortó el final de la vuelta anterior conservando el predecesor para
+reconstruir la orientación de entrada. No se ejecuta una vuelta completa.
+El marco del mundo en metros es X = 74,59 − norte e Y = este − 8,73 con
+WP2 como origen del marco de análisis. El giro de ejes suma 90° al yaw.
+El campo map_deg del informe deshace esa rotación.
+
+| Índice local | Histórico desde cero | Pantalla |
+|---|---|---|
+| 0 | WP76 | Punto 77, origen de aproximación |
+| 1 | WP0 | Punto 1 |
+| 2 | WP1 | Punto 2, posible ocupación |
+| 3 | WP2 | Punto 3, final del desvío |
+| 4 | WP3 | Punto 4, rumbo a contrastar |
+| 5 | WP4 | Punto 5, fin medido |
+| 6 | WP5 | Punto 6, continuidad de salida |
+
+Con tramos densos de 20 m y horizonte de 60 m se espera 1–5, posible
+reemplazo a 3 y reinicio 4–6. El registro de la ventana de reemplazo
+utiliza active_chunk_path, independiente del aviso de despacho. Se
+necesita acreditar los objetivos según los eventos del ejecutor y contrastar la odometría, sin deducir visitas a
+partir de una trayectoria propuesta. El veredicto exige todos los puntos
+1–5 en libre y sólo permite omitir 2 por ocupación confirmada en las
+variantes con camión. Si falta la omisión, queda sin probar esa rama.
+Una intervención después del desvío puede ser protectora y a la vez
+impedir completar la misión. En cierre se exige bloqueo observado y reposo.
+
+La geometría local es una hipótesis de trabajo. Se emplea una caja de
+13 × 2,5 × 2 m con extremo este a 6,60 m y centro norte a 13,37 m.
+La variante retraída desplaza el extremo un metro hacia el oeste.
+En cara, la caja central avanza 1,10 m al sur y conserva el punto a
+0,15 m de la cara norte. En extremo se parte de cara y se desplaza
+0,83 m al este. La diferencia entre volumen sólido y retornos de
+superficie es relevante porque la detección usa celdas letales sobre
+la huella ampliada. El centro de una caja puede quedar ocluido. La
+isleta, el otro remolque y los límites alejados son aproximaciones
+visibles al sensor. No hay costmap de campo para fijar esos contornos.
+Cierre extiende una barrera entre los límites laterales. En la galería
+estos seis casos se muestran en planta. Los límites y el rectángulo
+de la isleta no equivalen a una medición de calle.
+
+Después de la preparación indicada arriba, ejecutar desde la raíz
+
+```bash
+bash tools/nav_eval.sh obstacles "$out/build" "$out/runs" reingreso_wp2_libre reingreso_wp2_camion
+bash tools/nav_eval.sh obstacles "$out/build" "$out/runs" reingreso_wp2_cara reingreso_wp2_extremo
+bash tools/nav_eval.sh obstacles "$out/build" "$out/runs" reingreso_wp2_retraido reingreso_wp2_cierre
+```
+
+En cada result.json consultar reentry. La fidelidad depende de approach,
+bypass, singleton y resumed. La acreditación de WP2 y el rumbo de salida
+se revisan con wp2_pose, chunks y plans_wp3. El sello del controlador
+distingue carga de publicación. decisions contiene los eventos SALUS_PLAN.
+Una coincidencia de sello no demuestra seguimiento de toda la curva.
+Los giros previstos por la propia ruta invalidan la heurística de rumbo
+absoluto de los casos rectos. Por eso uturn y centerline_crossings se
+dejan nulos y se registran por separado los vetos del planificador y la
+trayectoria física. Tramo s mide WP0 a WP4 en esta familia. Inspeccionar
+perfil, huecos de pose, margen conservador, tiempo detenido, intervención
+y progreso por separado. La repetición del veto histórico nunca es el
+objetivo de éxito.
