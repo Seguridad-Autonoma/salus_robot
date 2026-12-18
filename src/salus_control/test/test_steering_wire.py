@@ -49,3 +49,18 @@ def test_pair_trial_uses_signed_deltas_in_one_legacy_frame():
     for args in [(11, 1, 20), (5, -11, 10), (0, 5, 1), (5, 0, 2), (5, 5, 61), (5, 5, 0)]:
         with pytest.raises(ValueError):
             pair_trial(*args)
+
+
+def test_absolute_profile_wire_and_limits():
+    from salus_control.rpy_esp32_comms.steering_wire import absolute_pi, centi_gain
+    assert centi_gain("8,88") == centi_gain("8.88") == 888
+    assert absolute_pi(3, 888, 900, 20) == b"\x03\x78\x03\x84\x03\x14PA"
+    assert absolute_pi(4, 1000, 0)[0] == 4
+    assert absolute_pi(5, 600, 600)[0] == 5
+    for args in [(3, 539, 900, 5), (3, 600, 1001, 2), (4, 900, 900, 1),
+                 (3, 600, 600, 0), (5, 888, 900), (6, 600, 600)]:
+        with pytest.raises(ValueError):
+            absolute_pi(*args)
+    for value in ["NaN", "inf", "-1", "1e8", "6.001", "10000"]:
+        with pytest.raises(ValueError):
+            centi_gain(value)

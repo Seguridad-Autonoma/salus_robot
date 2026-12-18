@@ -34,3 +34,21 @@ def pair_trial(kp_percent: int, ki_percent: int, seconds: int) -> bytes:
     if not (1 <= abs(kp_percent) <= 10 and 1 <= abs(ki_percent) <= 10 and 1 <= seconds <= 60):
         raise ValueError("pair trial requires two nonzero deltas within 10% and 1-60 s")
     return struct.pack("<BbBb2sxx", 2, kp_percent, seconds, ki_percent, b"PI")
+
+
+def centi_gain(value: str) -> int:
+    import re
+    if not re.fullmatch(r"[0-9]{1,2}([.,][0-9]{1,2})?", value):
+        raise ValueError("use a nonnegative decimal with at most two decimal places")
+    whole, _, fraction = value.replace(",", ".").partition(".")
+    return int(whole) * 100 + int(fraction.ljust(2, "0"))
+
+
+def absolute_pi(selector: int, kp: int, ki: int, seconds: int = 0) -> bytes:
+    """Absolute PI in hundredths. Older firmware rejects these selectors."""
+    import struct
+    if (selector not in (3, 4, 5) or not 540 <= kp <= 1000 or not 0 <= ki <= 1000
+            or (selector == 5 and (kp, ki) != (600, 600))
+            or not (1 <= seconds <= 60 if selector == 3 else seconds == 0)):
+        raise ValueError("invalid absolute PI, duration or factory profile")
+    return struct.pack("<BHHB2s", selector, kp, ki, seconds, b"PA")

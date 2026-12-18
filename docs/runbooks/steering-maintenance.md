@@ -545,3 +545,50 @@ disparo. El período de 30 ms es nominal. Para ajustar la respuesta del motor
 usar diferencias de ciclos entre PWM y ángulo del mismo búfer. Para alinear
 con ROS conservar los dos tiempos de la consulta y cuantificar su incertidumbre.
 No inferir latencia exacta Jetson-motor del punto medio de la respuesta.
+
+### Valores absolutos y memoria de arranque
+
+Requiere firmware ESP32_SALUS 89e9c613 o sucesor compatible y revisión de
+imagen emparejada. El cliente previo y el firmware deb5dc58 se limitan a
+porcentajes. Las órdenes siguientes son operaciones independientes de
+steering_maintenance. No ejecutar automáticamente una tras otra.
+
+| Operación | Uso |
+|---|---|
+| leer-perfil | Kp, Ki, Kd activos y estado temporal |
+| leer-guardado | Perfil de arranque leído al inicio o última escritura verificada |
+| probar-pi --kp 6.60 --ki 6 --seconds 20 --capture prueba.json --detalle | Ensayo absoluto supervisado, sin escritura flash |
+| guardar-pi --kp 6.60 --ki 6 | Guardar exactamente el par del ensayo completo tras evaluar la evidencia y detener el Rover |
+| restaurar-fabrica | Guardar de nuevo 6/6/0 en reposo |
+| descargar copia.json --detalle | Recuperar el búfer congelado sin cambiar ganancias |
+
+Kp acepta 5,40 a 10 y Ki 0 a 10, con hasta dos decimales y punto o coma.
+Kd permanece en cero. Son límites de software. Un valor admitido no acredita
+estabilidad. No saltar de una predicción de Gazebo a un valor permanente.
+Ki cero detiene la acumulación y no borra el estado integral por sí solo.
+Para ensayar se aplican los requisitos de banco, supervisión y recta del
+ensayo temporal. La prueba dura de 1 a 60 s, o de 7 a 60 s con captura.
+El cambio a ambos coeficientes se aplica en el mismo ciclo. La cancelación,
+el vencimiento del latido o la pérdida de elegibilidad restauran la base.
+Solo una prueba absoluta que completa su plazo deja candidato de guardado.
+Otro ensayo o un reinicio descartan ese candidato. Verificar el perfil activo
+tras cancelar o si hay un fallo de comunicación.
+
+Para guardar o restaurar, detener el vehículo, finalizar navegación y manual,
+activar la parada remota, verificar inmovilidad efectiva y freno, y mantener
+la tracción inhibida. Se comprueban telemetría y estado del controlador.
+Sincronizar NVS, perfil activo y lectura tras reinicio en banco antes de uso
+en patrulla. Un fallo de confirmación requiere comprobar ambas lecturas antes
+de rearmar. El comando revertir termina el ensayo temporal. pid-original
+detiene compensación y ensayo temporal, pero respeta la base guardada.
+restaurar-fabrica sí reemplaza la base de dirección.
+
+La opción --detalle agrega esp_start_us, interval_us, elapsed_us y
+requested_pwm_percent por ciclo. El primer intervalo es desconocido.
+La temporización relativa proviene del reloj de la ESP32. El instante Unix
+sigue siendo una estimación por ancla y período nominal. Capturar también
+odometría, ruta, velocidad, mandos y freno con el registro pasivo.
+La lectura ampliada de 128 muestras agrega 128 consultas después de revertir,
+sin alterar la frecuencia UART. Si falla, conservar la RAM y recuperar con
+descargar, sin --detalle si el firmware es anterior. No rearmar el búfer
+hasta verificar la copia. Probar primero carga y plazos en banco.

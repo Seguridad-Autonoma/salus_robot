@@ -8,7 +8,8 @@ from salus_control.steering_maintenance_cli import run_trial
 
 
 @pytest.mark.parametrize("fault", ["none", "wrong", "cancel", "restore", "old"])
-def test_pair_trial_restores_previous_profile(fault):
+@pytest.mark.parametrize("absolute", [False, True])
+def test_pair_trial_restores_previous_profile(fault, absolute):
     calls = []
     base = struct.pack("<BHHHB", 0, 600, 650, 0, 0)
     applied = struct.pack("<BHHHB", 0, 660, 600 if fault == "wrong" else 585, 0, 1)
@@ -20,7 +21,10 @@ def test_pair_trial_restores_previous_profile(fault):
                 return base
             return applied
         if operation == 6:
-            assert payload == b"\x02\x0a\x14\xf6PI\0\0"
+            if absolute:
+                assert payload == struct.pack("<BHHB2s", 3, 660, 585, 20, b"PA")
+            else:
+                assert payload == b"\x02\x0a\x14\xf6PI\0\0"
             if fault == "old":
                 return bytes([1]) + bytes(7)
         if operation == 0:
@@ -35,6 +39,8 @@ def test_pair_trial_restores_previous_profile(fault):
 
     client = SimpleNamespace(request=request, wait=lambda _: None, check_autonomous=check)
     args = SimpleNamespace(operation="probar-par", kp=10, ki=-10, seconds=20, capture=None)
+    if absolute:
+        args.operation, args.kp, args.ki = "probar-pi", 660, 585
     if fault == "none":
         run_trial(client, args)
     else:
@@ -103,3 +109,54 @@ def test_pair_pwm(monkeypatch, tmp_path, fault):
     if 6 in calls:
         assert calls[calls.index(7) + 1] == 5
     assert 8 not in calls and 4 not in calls
+
+
+def test_detail_wrap_and_legacy_rejection():
+    from salus_control.steering_maintenance_cli import add_detail
+    samples = [dict(cycle=65535), dict(cycle=0)]
+
+    def request(op, payload):
+        assert op == 3 and payload[1:] == b"DT"
+        i = payload[0] - 128
+        return struct.pack("<HIh", samples[i]["cycle"], [2**32 - 30, 29999][i], -1250)
+
+    add_detail(SimpleNamespace(request=request), samples)
+    assert samples[1]["interval_us"] == 30029
+    assert samples[0]["requested_pwm_percent"] == -12.5
+    with pytest.raises(RuntimeError):
+        add_detail(SimpleNamespace(request=lambda *_: bytes(7) + b"\x80"), samples)
+
+
+@pytest.mark.parametrize("fault", ["none", "moving", "manual", "old", "different", "restore"])
+def test_absolute_commit_checks_stop_and_readback(fault):
+    from salus_control import steering_maintenance_cli as cli
+    from time import monotonic
+    calls = []
+    restore = fault == "restore"
+    args = SimpleNamespace(operation="restaurar-fabrica" if restore else "guardar-pi",
+                           kp=888, ki=900)
+
+    def request(op, payload=b""):
+        calls.append(op)
+        if op == 5:
+            tag = 78 if payload == b"NV" and fault != "old" else 0
+            kp, ki = (888, 900) if (6 in calls) != restore else (600, 600)
+            if fault == "different":
+                ki = 600
+            return struct.pack("<BHHHB", 0, kp, ki, 0, tag)
+        if op == 6:
+            assert payload[0] == (5 if restore else 4) and payload[5:] == b"\0PA"
+        return bytes(8)
+
+    d = SimpleNamespace(fresh=True, speed_valid=True, drive_enabled=False, estop=True,
+                        brake_applied_pct=100, speed_mps_measured=int(fault == "moving"))
+    nav = SimpleNamespace(goal_active=False, manual_enabled=fault == "manual")
+    client = SimpleNamespace(request=request, wait=lambda _: None, drive=(monotonic(), d),
+                             navigation=(monotonic(), nav))
+    if fault in ("none", "restore"):
+        cli.persist_pi(client, args)
+    else:
+        with pytest.raises(RuntimeError):
+            cli.persist_pi(client, args)
+    assert calls.count(6) == int(fault in ("none", "restore", "different"))
+    assert 8 not in calls
