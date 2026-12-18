@@ -51,7 +51,20 @@ class CourseHeadingEstimator:
         self.fix_rejection = None
         self.last_fix_stamp_s = None
 
-    def update_motion(self, **motion) -> bool:
+        self.reverse_requested = False
+        self.direction_since = None
+
+    def set_direction(self, reverse_requested, stamp_s):
+        if reverse_requested != self.reverse_requested:
+            self.fixes.clear()
+            self.direction_since = stamp_s
+            self.reverse_requested = reverse_requested
+
+    def update_motion(self, *, reverse_requested=False, **motion) -> bool:
+        self.set_direction(reverse_requested, motion['stamp_s'])
+        if (motion['speed_mps'] < 0) != self.reverse_requested:
+            self.fixes.clear()
+            self.direction_since = motion['stamp_s']
         accepted = self.turn.update(**motion)
         if self.turn.generation != self._generation:
             self.fixes.clear()
@@ -65,6 +78,8 @@ class CourseHeadingEstimator:
             self.fix_rejection = 'invalid_fix'
         elif not 0 <= now_s-stamp_s <= self.max_fix_age_s:
             self.fix_rejection = 'stale_or_future_fix'
+        elif self.direction_since is not None and stamp_s < self.direction_since:
+            self.fix_rejection = 'previous_direction_fix'
         elif self.last_fix_stamp_s is not None and stamp_s <= self.last_fix_stamp_s:
             self.fix_rejection = 'non_monotonic_fix'
         else:
@@ -91,8 +106,10 @@ class CourseHeadingEstimator:
         latest = self.fixes[-1]
         if now_s - latest[2] > self.max_fix_age_s:
             return invalid("stale_fix")
-        if not math.isfinite(speed_mps) or speed_mps < self.min_speed_mps:
+        if not math.isfinite(speed_mps) or abs(speed_mps) < self.min_speed_mps:
             return invalid("speed_below_threshold")
+        if (speed_mps < 0) != self.reverse_requested:
+            return invalid('direction_mismatch')
         if not steer_valid or steer_deg is None or not math.isfinite(steer_deg):
             return invalid("steer_invalid")
         geometry_rejected = False
@@ -107,6 +124,9 @@ class CourseHeadingEstimator:
                 geometry_rejected = True
                 continue
             if distance >= self.min_distance_m:
+                # A reverse displacement points opposite to the vehicle's +X.
+                if self.reverse_requested:
+                    north, east = -north, -east
                 result = HeadingEstimate(True, "ok", math.atan2(north, east), distance, speed_mps, dt)
                 self.turn.state = "NORMAL"
                 self.last_valid, self.last_valid_at = result, now_s
@@ -223,13 +243,22 @@ class GpsCourseHeading(Node):
         drive_fresh = self.drive_stamp_s is not None and 0 <= now-self.drive_stamp_s <= self.estimator.turn.config.max_motion_age_s
         self.estimator.update_motion(stamp_s=self.odom_stamp_s, now_s=now,
             speed_mps=self.speed, steer_deg=self.steer if self.steer is not None else math.nan,
-            valid=self.steer_valid and drive_fresh, yaw_rate_rps=self.yaw_rate)
+            valid=self.steer_valid and drive_fresh, yaw_rate_rps=self.yaw_rate,
+            reverse_requested=self.estimator.reverse_requested)
         if self.estimator.turn.state == 'STRONG_TURN':
             self._pending_output = None
             self._pending_output_stamp_s = None
 
     def on_drive(self, msg: DriveTelemetry) -> None:
-        self.drive_stamp_s = msg.stamp.sec + msg.stamp.nanosec / 1e9
+        stamp = msg.stamp.sec + msg.stamp.nanosec / 1e9
+        if not msg.fresh or not 0 <= self.now() - stamp <= self.estimator.turn.config.max_motion_age_s:
+            self.steer_valid = False
+            self._pending_output = self._pending_output_stamp_s = None
+            return
+        if msg.reverse_requested != self.estimator.reverse_requested:
+            self.estimator.set_direction(msg.reverse_requested, stamp)
+            self._pending_output = self._pending_output_stamp_s = None
+        self.drive_stamp_s = stamp
         self.steer_valid = bool(msg.fresh and msg.steer_valid)
         self.steer = msg.steer_deg_measured
 
@@ -287,6 +316,7 @@ class GpsCourseHeading(Node):
             "reason": estimate.reason,
             "distance_m": estimate.distance_m,
             "speed_mps": estimate.speed_mps,
+            "reverse_requested": self.estimator.reverse_requested,
             "sample_dt_s": estimate.sample_dt_s,
             "steer_valid": self.steer_valid,
             "steer_deg": self.steer,

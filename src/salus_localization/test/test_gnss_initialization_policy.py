@@ -225,3 +225,59 @@ def test_relocalization_watchdog_and_full_reacquisition(lost):
         position(p, t, 44, (44, 0))
     assert p.state == State.TRACKING
     assert not p.relocalizing
+
+
+def test_route_readiness_requires_live_position_and_preserves_alignment_in_reverse():
+    p = GnssInitializationPolicy()
+    assert not p.route_ready(1.)
+    align(p)
+    assert p.route_ready(1.6)
+    assert not p.route_ready(32.)
+    p.observe_reverse(1.7)
+    assert p.route_ready(1.8)
+    assert not p.heading(1.6, 0, 0).accepted
+    for t in (1.9, 2., 2.1):
+        p.heading(t, 0, 0)
+        position(p, t+.01)
+    assert p.route_ready(2.2)
+    p.invalidate()
+    assert not p.route_ready(2.3)
+
+
+def test_parked_for_hours_with_continuous_position_and_heading_integrity():
+    p = GnssInitializationPolicy()
+    align(p)
+    for i in range(1, 14401):
+        position(p, 1.51+i*.5, stationary=True)
+    assert p.route_ready(7201.6)
+    p.heading(7201.7, 0., 0.)
+    assert p.route_ready(7201.8)
+    p.heading(7201.9, math.pi, 0.)
+    assert not p.route_ready(7202.)
+    p.reset()
+    assert not p.route_ready(7202.)
+
+
+@pytest.mark.parametrize('stationary', [False, True])
+def test_two_metre_offset_never_enters_ekf_and_persistent_discrepancy_faults(stationary):
+    p = GnssInitializationPolicy()
+    align(p)
+    for i in range(1, 11):
+        t = 1.51+i*.5
+        x = 0. if stationary else .5*i
+        result = position(p, t, x+2., (x, 0.), stationary=stationary)
+        assert not result.accepted
+        assert not p.route_ready(t)
+        p.observe_health(t, stationary=stationary, quality=True, estimate_fresh=True)
+    assert p.state == State.FAULT
+
+
+def test_isolated_two_metre_spike_recovers_without_moving_prediction():
+    p = GnssInitializationPolicy()
+    align(p)
+    assert not position(p, 2., -2.).accepted
+    assert not p.heading(2.01, .05, 0.).accepted
+    for t in (2.5, 3., 3.5):
+        result = position(p, t)
+    assert result.value == (0., 0.)
+    assert p.route_ready(3.51)

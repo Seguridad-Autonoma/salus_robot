@@ -243,3 +243,31 @@ def test_old_projected_keepouts_use_current_tf_for_localization_corrections() ->
     assert len(keepouts) == 1
     assert keepouts[0].transform.x == -50.0
     assert calls[0].nanoseconds == 0
+
+
+def test_successive_signed_patches_preserve_in_flight_snapshot() -> None:
+    base = OccupancyGrid()
+    base.info.width, base.info.height = 3, 2
+    base.header.frame_id = "map"
+    base.data = [0] * 6
+    patch = OccupancyGridUpdate()
+    patch.x, patch.y = 1, 0
+    patch.width, patch.height = 2, 2
+    patch.data = [-1, 100, 50, -1]
+    patch.header.stamp.sec = 11
+    first = apply_grid_update(base, patch)
+    assert first is not None
+
+    next_patch = OccupancyGridUpdate()
+    next_patch.x, next_patch.y = 2, 1
+    next_patch.width, next_patch.height = 1, 1
+    next_patch.data = [42]
+    next_patch.header.stamp.sec = 12
+    second = apply_grid_update(first, next_patch)
+    assert second is not None
+    assert list(base.data) == [0] * 6
+    assert list(first.data) == [0, -1, 100, 0, 50, -1]
+    assert list(second.data) == [0, -1, 100, 0, 50, 42]
+    assert first.header.stamp.sec == 11
+    assert second.header.stamp.sec == 12
+    assert first.header.frame_id == second.header.frame_id == "map"
