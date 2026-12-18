@@ -149,3 +149,15 @@ alternativas indicaban path_healthy unos 45–55 ms después del inicio de cada
 planificador. La marca se toma antes de escribir la captura y responder.
 Distinguir en futuros ensayos el tiempo dentro del callback de la demora
 total observada por Nav2. No aumentar el plazo a partir de esta evidencia.
+
+### Primer reintento por separación
+
+Para aislar la espera del ejecutor, compilar en un directorio nuevo con
+`bash tools/experiments/curved_restart/build_polo.sh "$build" --clearance-retry`.
+El marcador `clearance-retry.enabled` distingue este build. En Gazebo el
+primer reintento por rechazo terminal persistente de separación espera
+como máximo 0,5 s de reloj monotónico si no hay parada por colisión.
+Se mantienen la persistencia de 1,5 s, el freno, los controles de datos y
+el reintento independiente antes de evaluar el desvío. El resto de las
+esperas conserva su configuración. Comparar con un build sin la opción
+manteniendo el mismo valor de `SALUS_POLO_SHORT_DIRECT` en ambos.

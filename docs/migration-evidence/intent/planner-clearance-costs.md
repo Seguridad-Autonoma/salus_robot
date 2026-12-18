@@ -197,3 +197,13 @@ para acotar el costo de reintentos, manteniendo la alternativa GridBased
 y la validación independiente. Medir llegada a WP37, parada física,
 rechazos, duración por planificador y rearranque. El resultado dinámico
 y la transferencia al hardware siguen pendientes.
+
+En dos recorridos dirigidos WP35–WP37 a ×2 sobre 7a7d37c, ambos llegaron.
+Con 6 s de presupuesto, la ocupación habilitó el desvío y la mayor parada
+duró 3,318 s simulados. Con 0,5 s hubo 23 rechazos por separación y una
+parada de 24,654 s. No hubo búsquedas fallidas. Las causas distintas
+impiden atribuir la diferencia al presupuesto. Entre los eventos de espera
+y reintento transcurrieron 9,801 s simulados en el segundo recorrido.
+La siguiente prueba acota esa espera solo en la copia de Gazebo con
+`--clearance-retry`. Se conserva el reintento independiente porque los
+mensajes PathHealth carecen de identificador de objetivo.
