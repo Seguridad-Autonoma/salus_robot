@@ -103,6 +103,14 @@ autoridad de velocidad.
   `NavigateThroughPoses`. Sólo los checkpoints originales incrementan el
   progreso de misión o ejecutan acciones; un sintético terminal no acredita
   un checkpoint.
+- En `adaptive_dense` con tangentes automáticas, dos tramos consecutivos
+  que empiezan con guías y terminan en un único checkpoint normal pueden
+  viajar en una misma acción. La recta debe avanzar sin retroceso y con
+  desviación lateral de hasta 5 cm desde el predecesor. La unión respeta
+  `chunk_span_m`, `chunk_max_waypoints` y el horizonte radial completo.
+  Se conserva el final del segundo tramo. La odometría debe confirmar
+  el primero. Se excluyen acciones, roles especiales, yaw obligatorio y
+  cruces del cierre de vuelta. Ver [pruebas y límites](../../docs/migration-evidence/intent/straight-route-pairs.md).
 - La capa de preferencia del costmap usa el chunk activo y su predecesor
   inmediato como referencia. Así distingue los tramos de ida y vuelta aun
   cuando sean paralelos. El costo favorece el corredor y permite rodeos

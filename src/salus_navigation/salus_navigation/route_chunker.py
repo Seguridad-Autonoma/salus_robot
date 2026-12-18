@@ -340,6 +340,49 @@ def _build_legacy_pair_chunk(
     )
 
 
+def _join_straight_pair(route, chunk, dispatch_xy, nav_horizon_m):
+    """Join two synthetic-led singletons only if the entire pair fits.
+
+    Starting on a guide disables the usual pair. Never take a prefix of
+    another pair, move a horizon stop, or change the lap of a checkpoint.
+    """
+    points = route.waypoints
+    if (chunk is None or dispatch_xy is None or nav_horizon_m is None
+            or route.auto_yaw_policy != "route_tangent"
+            or chunk.start == 0 or chunk.end <= chunk.start
+            or points[chunk.start].key or chunk.end + 1 >= len(points)
+            or points[chunk.end + 1].key):
+        return chunk
+    end = next((i for i in range(chunk.end + 1, len(points)) if points[i].key), None)
+    if end is None or end - chunk.start + 1 > route.chunk_max_waypoints:
+        return chunk
+    selected = points[chunk.start:end + 1]
+    if any(p.role != "normal" or p.action_json or p.yaw_explicit for p in selected):
+        return chunk
+    # Include the preceding pose to reject a turn at the first guide.
+    segment = points[chunk.start - 1:end + 1]
+    if any(v is None or not isfinite(v) for p in segment for v in (p.map_x, p.map_y)):
+        return chunk
+    origin, terminal = segment[0], segment[-1]
+    dx = terminal.map_x - origin.map_x
+    dy = terminal.map_y - origin.map_y
+    length = hypot(dx, dy)
+    if not 0 < length <= route.chunk_span_m:
+        return chunk
+    previous = 0.
+    for p in selected:
+        x, y = p.map_x - origin.map_x, p.map_y - origin.map_y
+        along = (x * dx + y * dy) / length
+        if along <= previous or abs(x * dy - y * dx) > .05 * length:
+            return chunk
+        previous = along
+    candidate = RouteChunk(selected, chunk.start, end, chunk.iteration,
+                           (chunk.iteration, chunk.iteration))
+    bounded = limit_chunk_to_horizon(
+        route, candidate, robot_xy=dispatch_xy, max_goal_distance_m=nav_horizon_m)
+    return candidate if bounded is candidate else chunk
+
+
 def build_chunk(
     route: PreparedRoute,
     start: int,
@@ -348,17 +391,20 @@ def build_chunk(
     mode: str = "single_checkpoint",
     adaptive_dense_leg_max_m: float = 8.0,
     adaptive_dense_horizon_m: float = 35.0,
+    dispatch_xy: tuple[float, float] | None = None,
+    nav_horizon_m: float | None = None,
 ) -> RouteChunk | None:
     if mode == "legacy_pair":
         return _build_legacy_pair_chunk(route, start, iteration)
     if mode == "adaptive_dense":
-        return _build_adaptive_dense_chunk(
+        chunk = _build_adaptive_dense_chunk(
             route,
             start,
             iteration,
             dense_leg_max_m=float(adaptive_dense_leg_max_m),
             dense_horizon_m=float(adaptive_dense_horizon_m),
         )
+        return _join_straight_pair(route, chunk, dispatch_xy, nav_horizon_m)
     if mode != "single_checkpoint":
         raise ValueError(
             "mode must be 'single_checkpoint', 'legacy_pair' or 'adaptive_dense'"

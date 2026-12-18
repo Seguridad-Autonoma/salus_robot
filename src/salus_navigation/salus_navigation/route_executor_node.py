@@ -2128,6 +2128,8 @@ class RouteExecutorNode(Node):
             mode=self._route_execution_mode,
             adaptive_dense_leg_max_m=self._adaptive_dense_leg_max_m,
             adaptive_dense_horizon_m=self._adaptive_dense_horizon_m,
+            dispatch_xy=None if self._pose is None else (self._pose.x, self._pose.y),
+            nav_horizon_m=self._nav_goal_horizon_m,
         )
         if self._chunk is None:
             self._complete()
