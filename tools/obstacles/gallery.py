@@ -67,7 +67,7 @@ def scene(ax, name, title, note):
 
 
 if __name__=='__main__':
-    fig,axs=plt.subplots(5,2,figsize=(13,18))
+    fig,axs=plt.subplots(6,2,figsize=(13,21))
     for ax,params in zip(axs.flat,[
         ('libre','01    Control','9,30 m entre las caras internas'),
         ('camion','02    Remolque lateral','9 × 2,50 × 2 m  ·  paso de 6,35 m a la izquierda'),
@@ -78,7 +78,9 @@ if __name__=='__main__':
         ('reingreso_wp2_libre','07   Reingreso sin camión','Vista superior · metros'),
         ('reingreso_wp2_camion','08   Reingreso con camión','Volumen hipotético · 13 × 2,5 m'),
         ('reingreso_wp2_retraido','09   Retraído','Volumen desplazado un metro'),
-        ('reingreso_wp2_cierre','10   Cierre','Control imposible · barrera completa')]):
+        ('reingreso_wp2_cierre','10   Cierre','Control imposible · barrera completa'),
+        ('reingreso_wp2_cara','11   Cara próxima al punto','1,10 m hacia el sur'),
+        ('reingreso_wp2_extremo','12   Extremo próximo al paso','0,83 m al este respecto de cara')]):
         scene(ax,*params)
     fig.suptitle('SALUS     /     Mundos de ensayo',fontsize=21,x=.04,ha='left',color='#163448')
     fig.text(.04,.02,'Geometría SDF  ·  Vista esquemática, pared cercana en corte  ·  Rover ilustrativo en verde  ·  Eje de referencia agregado',color='#49657a')

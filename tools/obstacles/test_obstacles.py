@@ -94,7 +94,7 @@ class Tests(unittest.TestCase):
         for key in ('start', 'route', 'edges', 'seed', 'finish', 'profile'):
             self.assertEqual(a[key], b[key])
         self.assertEqual(b['labels'][2:6], ['Punto 2','Punto 3','Punto 4','Punto 5'])
-        for variant in ('camion', 'retraido'):
+        for variant in ('camion', 'retraido', 'cara', 'extremo'):
             x,y,l,w = case('reingreso_wp2_'+variant)['boxes'][0]
             self.assertEqual([i for i,(a,b) in enumerate(case('reingreso_wp2_libre')['route'])
                               if abs(a-x)<l/2 and abs(b-y)<w/2], [2])
