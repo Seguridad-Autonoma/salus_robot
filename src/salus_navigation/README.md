@@ -287,6 +287,10 @@ autoridad de velocidad.
   no despacha la meta siguiente antes de esa transición. El takeover manual
   conserva autoridad inmediata de comando y la cancelación termina de forma
   asíncrona y observable.
+  Al cancelar, se descartan las muestras automáticas recibidas hasta que
+  Nav2 acepte una meta posterior y finalice el freno vigente. Un freno
+  temporal por servicio bloquea AUTO durante el intervalo solicitado.
+  Ver [arbitraje de cancelación](../../docs/migration-evidence/intent/navigation-cancel-arbitration.md).
 
 Pruebas: `colcon test --packages-select salus_navigation` y
 `./tools/smoke_navigation_zones_sim.sh`, `./tools/smoke_navigation_core_sim.sh`

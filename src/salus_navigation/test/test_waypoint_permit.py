@@ -16,6 +16,8 @@ from salus_navigation.route_model import RoutePhase
 def setup_transition():
     route = object.__new__(RouteExecutorNode)
     server = object.__new__(NavCommandServer)
+    server._cancelled_epoch = None
+    server._brake_until = 0.0
     stamp = Time(sec=12)
     for node in (route, server):
         node._lock = RLock()

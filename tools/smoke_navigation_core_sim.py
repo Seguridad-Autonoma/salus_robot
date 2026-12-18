@@ -7,6 +7,7 @@ import json
 import math
 import os
 import sys
+import time
 from pathlib import Path
 
 import rclpy
@@ -558,6 +559,10 @@ def main() -> int:
         node.final.clear()
         send_goal(node, 25.0)
         wait_for(node, lambda: get_state(node).goal_active, 8.0, "long goal was not accepted")
+        wait_for(node, lambda: any(
+            m.source == CmdVelFinal.SOURCE_AUTO and m.twist.linear.x > 0.1
+            for m in node.final), 10.0, "no automatic motion before cancel")
+        cancel_index = len(node.final)
         response = call(
             node, node.cancel, CancelNavGoal.Request(),
             "cancel service unavailable", timeout_s=15.0,
@@ -565,7 +570,20 @@ def main() -> int:
         if not response.ok:
             raise RuntimeError(response.error)
         wait_for(node, lambda: not get_state(node).goal_active, 5.0, "cancelled goal remained active")
-        wait_for(node, lambda: any(message.twist.linear.x == 0.0 and message.brake_pct == 100 for message in node.final), 4.0, "cancel did not issue a safe brake")
+
+        def cancellation_brake(message):
+            return (message.source == CmdVelFinal.SOURCE_SAFETY
+                    and message.twist.linear.x == 0.0 and message.brake_pct == 100)
+
+        wait_for(node, lambda: any(map(cancellation_brake, node.final[cancel_index:])),
+                 4.0, "cancel did not issue a safe brake")
+        # Keep spinning beyond the 400 ms hold, before authorizing another goal.
+        until = time.monotonic() + .6
+        wait_for(node, lambda: time.monotonic() >= until, 2., "post-cancel observation timed out")
+        window = node.final[cancel_index:]
+        first = next(i for i, m in enumerate(window) if cancellation_brake(m))
+        if any(m.source == CmdVelFinal.SOURCE_AUTO for m in window[first:]):
+            raise RuntimeError("automatic command after cancellation brake")
 
         send_goal(node, 25.0)
         wait_for(node, lambda: get_state(node).goal_active, 8.0, "goal before manual takeover was not accepted")
