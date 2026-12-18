@@ -287,3 +287,24 @@ Un plan provisional sin adopción mantiene el comportamiento anterior.
 La prueba dirigida retira un obstáculo simulado al adoptar el desvío.
 Si la liberación precede al despeje del mapa, el resultado no prueba
 la rama nueva. El lanzamiento real queda sin cambios.
+
+## Consulta anticipada en simulación · 18/12/2026
+
+En 4621a19, la primera señal far_obstacle_persistent apareció a 13,59 m
+del punto con 10 Hz y a 13,87 m con 20 Hz. Cuando el ejecutor pidió la
+alternativa por NO_VALID_PATH quedaban 3,94 y 3,95 m respectivamente.
+
+Sobre las dos capturas se probaron dos curvas laterales completas hacia
+el sucesor. Se usaron posiciones redondeadas de Nav2 y dos aproximaciones
+de la orientación terminal, saliente y tangente. Las curvas tempranas
+pasaron la evaluación geométrica y de maniobras en los mapas guardados,
+con costo máximo 96. En las poses tardías se descartaron por radio. Es
+una hipótesis sobre un mapa parcial, sin garantía de seguimiento.
+
+El ensayo de Gazebo usa exclusivamente EvaluatePathHealth.PROBE con el
+destino y yaw preparados. El servicio evalúa el camino completo sin
+publicar una nueva evaluación activa. Las curvas son hipótesis geométricas
+para tramos largos, sin permiso de ejecución. El desplazamiento lateral
+de 3,4 m y el radio mínimo de 4 m corresponden al ensayo. El aviso se
+consume una vez por ocurrencia. Los resultados solo se registran en el log
+y nunca se despachan, aunque el plan pase las comprobaciones.

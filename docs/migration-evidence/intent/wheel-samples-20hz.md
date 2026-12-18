@@ -88,3 +88,19 @@ cerrado. No miden la distancia de frenado. Falta la comparación en Gazebo.
 Pruebas en test_wheel_samples.py y test_sim_wheel_rate.py. Para comparar
 en Gazebo se mantienen el escenario, el código y los parámetros de navegación
 y se registra la cadencia efectiva de ruedas, telemetría y odometría filtrada.
+
+### Resultado de 4621a19
+
+Una corrida por perfil con la misma caja temporal. Se contaron sellos
+de origen desde el segundo 25 de Gazebo. La telemetría general quedó en
+10 Hz en ambos casos. No se observaron sellos duplicados de ruedas.
+
+| Perfil | Ruedas medidas | p95 entre muestras | EKF local | EKF global | Detención final |
+|---|---:|---:|---:|---:|---:|
+| 10 Hz | 10 Hz | 102 ms | 29,943 Hz | 29,962 Hz | 54,47 s |
+| 20 Hz | 19,994 Hz | 54 ms | 29,939 Hz | 29,925 Hz | 115,46 s |
+
+Ambas misiones solicitaron intervención. Los dos perfiles acumularon 27
+fallos o rechazos de planificación cada uno. Con una sola pareja no se
+puede atribuir la diferencia de espera al muestreo. Se conserva 10 Hz
+como valor predeterminado y se usa 20 Hz para el ensayo de anticipación.

@@ -26,7 +26,8 @@ from .blocked_waypoint import (
 )
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
-from salus_interfaces.srv import CheckRouteGuides
+from salus_interfaces.srv import CheckRouteGuides, EvaluatePathHealth
+from .successor_probe import detours, preview_target, probe_request
 from .path_health import costmap_view_from_message
 from nav_msgs.msg import Odometry, Path
 from rclpy.action import ActionClient
@@ -226,6 +227,11 @@ class RouteExecutorNode(Node):
         self._action_future = None
         self._active_profile = "urban"
         self._path_health = None
+        self._successor_probe = None
+        self._probed_occurrence = None
+        if (self.declare_parameter("experimental_successor_probe", False).value
+                and self.get_parameter("use_sim_time").value):
+            self._successor_probe = self.create_client(EvaluatePathHealth, "/path_health/evaluate")
         self._terminal_pose_wait = None
         self._terminal_pose_rejection = None
         self._candidate_rejection = ""
@@ -917,6 +923,70 @@ class RouteExecutorNode(Node):
             self._candidate_rejection = message.reason
         elif message.state == PathHealth.KEEP_PATH:
             self._candidate_rejection = ""
+
+        if (message.reason == "far_obstacle_persistent" and message.state == PathHealth.REPLAN
+                and getattr(self, "_successor_probe", None) is not None):
+            self._preview_persistent_obstacle(message)
+
+    def _preview_persistent_obstacle(self, message):
+        # Diagnostics only. Never send a planner action (it could preempt Nav2).
+        with self._lock:
+            now = self._steady_now()
+            stamp = self.get_clock().now()
+            health_ns = message.stamp.sec * 10**9 + message.stamp.nanosec
+            if (self._mission.phase != RoutePhase.ACTIVE or not self._mission.parent_patrol_id
+                    or self._waypoint_bypass or self._action or self._transit_visit
+                    or self._goal_request_pending or self._collision_stop
+                    or self._arrival_dispatch_ns is None or health_ns <= self._arrival_dispatch_ns
+                    or not 0 <= stamp.nanoseconds - health_ns < 10**9
+                    or not self._pose_sample_is_fresh() or self._pose_heading_deg is None
+                    or self._retry_data_block(now) or not self._successor_probe.service_is_ready()):
+                return
+            pending = self._pending_waypoint_for_occupancy()
+            if not pending or pending[0] == self._probed_occurrence:
+                return
+            key, point = pending
+            start = (self._pose_sample.x, self._pose_sample.y)
+            goal = preview_target(self._mission.prepared, self._chunk, key, start,
+                                  self._nav_goal_horizon_m)
+            if goal is None:
+                return
+            distance = hypot(start[0]-point.map_x, start[1]-point.map_y)
+            if distance > 18.:
+                return
+            epoch = self._goal_epoch
+            heading = radians(self._pose_heading_deg)
+            self._probed_occurrence = key
+        label = (f"SUCCESSOR_PROBE at={stamp.nanoseconds/1e9:.3f} index={key[2]} "
+                 f"next={goal.input_index} distance={distance:.2f} yaw={goal.yaw_deg:.2f}")
+        self.get_logger().info(label + " started")
+        candidates = list(detours(start, heading, point, goal))
+        if not candidates:
+            self.get_logger().info(label + " no_geometric_candidate")
+        for side, radius, points in candidates:
+            request = probe_request(points, goal, stamp.to_msg())
+            tag = f"{label} side={side} radius={radius:.2f}"
+            future = self._successor_probe.call_async(request)
+            future.add_done_callback(
+                lambda done, tag=tag: self._report_successor_probe(done, tag, epoch, key, now))
+
+    def _report_successor_probe(self, future, tag, epoch, key, started):
+        # Results are logged only, never cached as permission to move.
+        try:
+            health = future.result().health
+        except Exception as exc:
+            self.get_logger().warn(f"{tag} error={type(exc).__name__}")
+            return
+        with self._lock:
+            elapsed = self._steady_now() - started
+            pending = self._pending_waypoint_for_occupancy()
+            current = (epoch == self._goal_epoch and self._mission.phase == RoutePhase.ACTIVE
+                       and pending is not None and pending[0] == key
+                       and self._path_health.reason == "far_obstacle_persistent"
+                       and self._pose_sample_is_fresh() and 0 <= elapsed < 1.)
+        self.get_logger().info(
+            f"{tag} current={current} elapsed={elapsed:.3f} state={health.state} "
+            f"reason={health.reason} checked={health.checked_samples} max_cost={health.max_cost}")
 
     def _on_path_inputs(self, message: PathHealth) -> None:
         self._path_inputs = (message.reason, self._steady_now())

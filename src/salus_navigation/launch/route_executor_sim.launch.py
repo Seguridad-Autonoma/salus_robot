@@ -44,6 +44,9 @@ def generate_launch_description():
                     LaunchConfiguration("require_route_preference_ack"), value_type=bool),
                 "preview_patrol_entry": ParameterValue(
                     LaunchConfiguration("preview_patrol_entry"), value_type=bool),
+                "experimental_successor_probe": ParameterValue(
+                    EnvironmentVariable("SALUS_SIM_SUCCESSOR_PROBE", default_value="false"),
+                    value_type=bool),
                 "experimental_keep_validated_successor": ParameterValue(
                     EnvironmentVariable("SALUS_SIM_KEEP_SUCCESSOR", default_value="false"),
                     value_type=bool),

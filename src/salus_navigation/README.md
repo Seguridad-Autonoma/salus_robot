@@ -470,3 +470,10 @@ reintenta automáticamente. También aplica a rutas abiertas y nuevas fases
 delegadas por patrulla. No cancela una ruta en curso al envejecer el rumbo.
 El control manual y las pausas por fallo conservan sus reglas. Los modos
 off y shadow y el perfil simulado no exigen este permiso.
+
+En Gazebo, `SALUS_SIM_SUCCESSOR_PROBE=true` habilita una consulta de
+diagnóstico al recibir `far_obstacle_persistent` en la aproximación a un
+punto de tránsito normal de patrulla. Busca dos alternativas geométricas
+hacia el sucesor en tramos largos y registra `SUCCESSOR_PROBE` con el lado,
+radio, causa y costo. La opción está desactivada por defecto y requiere
+reloj simulado. No cancela objetivos ni concede permisos de movimiento.
