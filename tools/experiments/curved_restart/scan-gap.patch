@@ -11,7 +11,7 @@
              self._sim_scan = message
              self._restart_scan_stamp_ns = stamp_ns
              self._arbiter.set_scan_received(
-@@ -811,6 +815,9 @@
+@@ -818,6 +822,9 @@
              # received during cancellation, including the gap after its result.
              if self._auto_blocked_locked(now_s):
                  return
@@ -21,7 +21,7 @@
              from zone import scan_hits
              scan = getattr(self, "_sim_scan", None)
              phase = getattr(self, "_launch_phase", None)
-@@ -858,6 +865,11 @@
+@@ -872,6 +879,11 @@
                      self._launch_phase = None
                      message = Twist()
                  else:
@@ -33,7 +33,7 @@
                      if hits >= 3:
                          self._launch_phase = None
                          self._hold_for_slow_zone(message, k, od, stopped, now_ns, now_s, hits)
-@@ -900,6 +912,8 @@
+@@ -914,6 +926,8 @@
                          f"reason={self._arbiter.path_health_reason} odom_age_ns={age_ns} "
                          f"odom_stamp_ns={stamp_ns} callback_age_ns={callback_age_ns} "
                          f"held_ns={held_ns}")

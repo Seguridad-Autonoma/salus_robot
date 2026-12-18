@@ -172,3 +172,18 @@ marco, mantiene la retención. Se vuelve a comprobar la edad de la orden
 tras recorrer el barrido. La validación del arco, el permiso de un uso y
 el resto de los controles siguen siendo necesarios. Los casos de
 `check_rearm.py` prueban ambas vías de liberación en el build aislado.
+
+### Interrupción de la salida por pérdida de dos barridos
+
+Para probar la pérdida justo después de la primera liberación, aplicar
+`launch-scan-gap.patch` en la copia privada después de `gazebo-only.patch`,
+sin combinarlo con `scan-gap.patch`. El receptor experimental descarta
+dos barridos una sola vez. El monitor de Nav2 conserva su entrada.
+Comprobar dos líneas `GAP missing`, la edad en `GAP invalid`, las órdenes
+finales, la inmovilidad y el siguiente permiso antes de evaluar WP37.
+
+Si el barrido deja de ser válido en la fase de salida, la retención
+existente exige un plan posterior al bloqueo y una nueva validación del
+arco. El temporizador puede consumir la autorización para esa misma
+meta con una orden reciente y coincidente. Un cambio de meta o una
+cancelación invalida la salida. Esta variante es exclusiva de Gazebo.

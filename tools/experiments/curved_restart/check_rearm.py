@@ -164,3 +164,51 @@ def test_timer_rechecks_curved_scan_before_consuming_permission(case):
     assert node._arbiter.predicted_collision_latched == (case != "clear")
     assert node._publish.call_args.args[0].twist.linear.x == (1.2 if case == "clear" else 0.)
     assert node._event.call_count == int(case == "clear")
+
+
+def test_scan_gap_during_launch_cannot_resume_into_blocked_turn():
+    from nav2_msgs.msg import Costmap
+
+    node = armed()
+    node._on_safe(command())
+    assert node._publish.call_args.args[0].twist.linear.x == 1.2
+    grid = node._phase_grid = Costmap()
+    grid.header.frame_id = node._restart_odometry.header.frame_id = "odom"
+    grid.header.stamp.sec = 12
+    grid.metadata.resolution = .1
+    grid.metadata.size_x = grid.metadata.size_y = 100
+    grid.metadata.origin.position.x = grid.metadata.origin.position.y = -5.
+    grid.data = [0] * 10000
+    node._restart_scan_stamp_ns = 11_700_000_000
+    node._on_safe(command())
+    assert node._publish.call_args.args[0].twist.linear.x == 0.
+    assert node._launch_phase is None
+    # Fresh returns outside the rectangle but on the sweeping turn.
+    node._restart_scan_stamp_ns = 11_940_000_000
+    node._sim_scan.angle_min = .40
+    node._sim_scan.ranges = [4.] * 11
+    node._on_safe(command())
+    assert node._publish.call_args.args[0].twist.linear.x == 0.
+    assert node._arbiter.predicted_collision_latched
+    assert node._restart_permission is None
+
+
+@pytest.mark.parametrize("fault", ["blocked", "goal", "cancel", "stale", "clear"])
+def test_slow_hold_timer_requires_current_arc_and_goal(fault):
+    node = armed()
+    node._restart_pending = None
+    node._last_safe, node._last_safe_stamp_s = command(), 9.99
+    if fault == "blocked":
+        node._sim_scan.angle_min = .4
+        node._sim_scan.ranges = [4.] * 11
+    elif fault == "goal":
+        node._goal_epoch += 1
+    elif fault == "cancel":
+        node._goal_cancel_requested = True
+    elif fault == "stale":
+        node._restart_scan_stamp_ns = 11_740_000_000
+    node._check_early_restart()
+    node._check_early_restart()
+    assert node._event.call_count == int(fault == "clear")
+    assert node._arbiter.predicted_collision_latched == (fault != "clear")
+    assert node._publish.call_args.args[0].twist.linear.x == (1.2 if fault == "clear" else 0.)

@@ -225,3 +225,19 @@ dentro de ella. El parche de Gazebo ahora aplica la misma comprobación de
 zona al temporizador y a la entrada de órdenes. La prueba dinámica debe
 distinguir la inhibición justificada de la recuperación física y registrar
 los barridos para reconstruir la geometría. No se modificó el servicio real.
+
+### Pérdida de dos barridos al iniciar la marcha · b1bb347
+
+WP35 a WP37 en 123,636 s simulados frente a 123,612 s sin inyección.
+Ambos desvíos fueron por ocupación. El receptor de rearranque descartó
+los sellos 71,301 y 71,400 s. A 255 y 321 ms de edad se enviaron dos
+ceros con freno al 0 %. El modelo seguía inmóvil. Al retornar los datos,
+la vía normal envió 1,333 m/s sin otra validación del arco. La velocidad
+física llegó a 1,2 m/s a 72,282 s. Aparte de la inyección se observó
+un barrido vencido de 270 ms en marcha, cerca de 96,47 s.
+
+Una prueba aislada reprodujo la salida de 1,333 m/s al volver el escaneo
+con retornos sobre la curva fuera del rectángulo. El parche de Gazebo
+reutiliza la retención y la validación de un solo uso tras una interrupción
+de la salida. Queda por verificar la recuperación dinámica y una trayectoria
+sin salida segura. No se atribuye la diferencia entre recorridos al parche.
