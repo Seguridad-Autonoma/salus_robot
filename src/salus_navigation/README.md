@@ -477,3 +477,11 @@ punto de tránsito normal de patrulla. Busca dos alternativas geométricas
 hacia el sucesor en tramos largos y registra `SUCCESSOR_PROBE` con el lado,
 radio, causa y costo. La opción está desactivada por defecto y requiere
 reloj simulado. No cancela objetivos ni concede permisos de movimiento.
+
+Con el ensayo anterior y `SALUS_SIM_ADOPT_SUCCESSOR=true` en el launch
+simulado, una respuesta favorable reciente puede iniciar el desvío de
+tránsito si sigue bloqueada la aproximación final. La curva sirve como
+referencia de costo para Nav2. El objetivo sigue siendo el sucesor con
+su orientación original. La referencia requiere confirmación del mapa
+y el controlador solo recibe el plan de Nav2 por el circuito habitual.
+Sin esta segunda opción la consulta sigue siendo de diagnóstico.

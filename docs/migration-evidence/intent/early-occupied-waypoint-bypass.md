@@ -308,3 +308,26 @@ para tramos largos, sin permiso de ejecución. El desplazamiento lateral
 de 3,4 m y el radio mínimo de 4 m corresponden al ensayo. El aviso se
 consume una vez por ocurrencia. Los resultados solo se registran en el log
 y nunca se despachan, aunque el plan pase las comprobaciones.
+
+## Adopción anticipada en Gazebo · 18/12/2026
+
+En e043744 el verificador respondió path_healthy en ambos lados a 13,97 m
+de WP36. Las respuestas tardaron 62 y 101 ms de pared, con radios estimados
+de 8,21 y 7,78 m. El modo PROBE devolvía estado y causa sin copiar las
+mediciones, de modo que los ceros del registro no eran mediciones. La
+reproducción sobre el mapa anterior a la alerta, con posiciones redondeadas
+y orientación 148,37°, produjo 522 y 523 muestras con máximo 96. En modo
+observación se intentó el desvío a 3,94 m y se solicitó intervención.
+
+La opción adicional de simulación permite usar la primera respuesta
+favorable vigente como referencia de planificación. Se envía primero la
+curva de mayor radio. Se comprueban la ocurrencia, el sucesor, la alerta
+vigente, los datos, el desplazamiento desde la consulta y la presencia de
+una celda letal en la aproximación final. Se conservan la cancelación y la
+retención de tránsito, el acuse del mapa para esa referencia, el nuevo plan
+de Nav2 y las verificaciones de rearranque. El modo PROBE informa ahora la
+hora de evaluación y las métricas sin publicar sobre la ruta activa.
+La curva es una preferencia, no una orden para el controlador. El ensayo
+debe comparar el plan adoptado y el recorrido físico con la referencia,
+además de verificar liberación, paso por el punto original y llegada al
+sucesor. El resultado no está validado en hardware.

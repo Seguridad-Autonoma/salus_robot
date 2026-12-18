@@ -109,3 +109,141 @@ def test_shadow_query_preserves_goal_and_marks_late_results():
     right.set_result(response)
     assert "current=False" in log.info.call_args.args[0]
     assert node._waypoint_bypass is None and node._reached_occurrences == set()
+
+
+@pytest.mark.parametrize("fault", [
+    "", "zero_samples", "stale_map", "stale_result", "cleared", "collision", "old_goal",
+    "unknown", "changed_successor", "no_ack", "moved", "stop", "wrong_mission",
+])
+def test_adoption_requires_current_evidence_and_blocked_approach(fault):
+    from types import SimpleNamespace as Obj
+    from unittest.mock import Mock
+
+    from salus_interfaces.msg import PathHealth
+    from salus_navigation.route_executor_node import RouteExecutorNode
+    from test_restart_clearance import grid
+
+    point_now = point(2, 0.)
+    route, chunk, key, start, horizon = mission(point_now)
+    goal = route.waypoints[0]
+    node = object.__new__(RouteExecutorNode)
+    node._mission = Obj(prepared=route, parent_patrol_id="patrol", mission_id="p")
+    node._chunk = chunk
+    node._pose_sample = Obj(x=start[0], y=start[1])
+    node._pose_heading_deg = 0.
+    node._nav_goal_horizon_m = horizon
+    node._waypoint_bypass = node._transit_visit = None
+    node._goal_request_pending = node._collision_stop = False
+    node._require_preference_ack = node._early_occupied_bypass = True
+    node._reached_occurrences = set()
+    node._path_health = PathHealth(state=PathHealth.REPLAN, stamp=Time(sec=10),
+                                   reason="far_obstacle_persistent")
+    node._retry_data_block = lambda now: ""
+    node._steady_now = lambda: 11.
+    node.get_clock = lambda: Obj(now=lambda: Obj(nanoseconds=10_200_000_000))
+    node._guide_map = (grid((-1., 0., 254)), 10.9)
+    node._begin_waypoint_bypass = Mock(return_value=True)
+    node.get_logger = Mock()
+    node._adopt_successor = True
+    health = PathHealth(state=PathHealth.KEEP_PATH, reason="path_healthy",
+                        checked_samples=500, stamp=Time(sec=10), costmap_age_s=.2)
+    side, radius, points = next(detours(start, 0., point_now, goal))
+    if fault == "zero_samples":
+        health.checked_samples = 0
+    elif fault == "stale_map":
+        node._guide_map = (grid((-1., 0., 254), stamp=9.), 10.9)
+    elif fault == "stale_result":
+        health.stamp = Time(sec=8)
+    elif fault == "cleared":
+        node._guide_map = (grid(), 10.9)
+    elif fault == "collision":
+        node._collision_stop = True
+    elif fault == "old_goal":
+        node._goal_request_pending = True
+    elif fault == "unknown":
+        node._guide_map = (grid((-1., 0., 254), (-1., .2, 255)), 10.9)
+    elif fault == "changed_successor":
+        goal = replace(goal, input_index=4)
+    elif fault == "no_ack":
+        node._require_preference_ack = False
+    elif fault == "moved":
+        node._pose_sample.x += 2.
+    elif fault == "stop":
+        health.state = PathHealth.STOP_AND_WAIT
+    elif fault == "wrong_mission":
+        node._mission.mission_id = "another"
+    node._adopt_probed_successor(key, goal, health, points, 0., side)
+    if fault:
+        node._begin_waypoint_bypass.assert_not_called()
+    else:
+        node._begin_waypoint_bypass.assert_called_once()
+        assert node._begin_waypoint_bypass.call_args.kwargs["reference"] == tuple(points)
+
+
+def test_probe_returns_measured_evidence_without_publishing():
+    from types import SimpleNamespace as Obj
+    from unittest.mock import Mock
+    from geometry_msgs.msg import Transform
+    from rclpy.time import Time as ClockTime
+    from salus_navigation.path_health import PathHealthNode, PathHealthPolicy
+    from salus_navigation.maneuver_guard import ManeuverConfig
+    from test_restart_clearance import grid
+
+    node = object.__new__(PathHealthNode)
+    node._policy = PathHealthPolicy()
+    node._maneuver_config = ManeuverConfig()
+    node._restart_evidence_enabled = False
+    node._costmap_frame = "map"
+    node._costmap = grid((0., 0., 45), stamp=9.75)
+    node._keepout_revision = None
+    node._lookup_robot = lambda *args: Transform()
+    node._pub = Mock()
+    node.get_clock = lambda: Obj(now=lambda: ClockTime(seconds=10))
+    req = probe_request([(0., 0.), (1., 0.)], point(1, 1.), Time(sec=10))
+    health = node._on_evaluate(req, EvaluatePathHealth.Response()).health
+    assert health.reason == "path_healthy"
+    assert health.checked_samples > 0 and health.max_cost == 45
+    assert health.stamp == Time(sec=10) and health.costmap_age_s == pytest.approx(.25)
+    node._pub.publish.assert_not_called()
+
+
+def test_reference_waits_for_hold_and_exact_preference_ack():
+    from types import SimpleNamespace as Obj
+    from unittest.mock import Mock
+    from salus_navigation.route_executor_node import RouteExecutorNode
+    from salus_navigation.route_model import RoutePhase
+
+    route, original, key, start, horizon = mission(point(2, 0.))
+    target = preview_target(route, original, key, start, horizon)
+    chunk = RouteChunk((target,), 0, 0, 1, (1,))
+    node = object.__new__(RouteExecutorNode)
+    node._mission = Obj(phase=RoutePhase.ACTIVE, prepared=route, chunk_id=1)
+    node._chunk = original
+    node._entry_preview = node._forward_entry_reference = None
+    node._steady_now = lambda: 10.
+    node._pose_sample_is_fresh = lambda: True
+    node._retry_data_block = lambda now: ""
+    node._pending_waypoint_for_occupancy = lambda: (key, original.waypoints[0])
+    node._guide_map = (Obj(stamp_s=10.), 10.)
+    node.get_clock = lambda: Obj(now=lambda: Obj(nanoseconds=10_000_000_000))
+    node._recovery = Mock()
+    node._publish_paths = Mock()
+    node._send_chunk = Mock()
+    reference = tuple(next(detours(start, 0., original.waypoints[0], target))[2])
+    future = Mock()
+    future.done.return_value = False
+    future.result.return_value = Obj(success=True, message="early-test")
+    node._waypoint_bypass = dict(stage="hold", early=True, transit="PERSISTENT_APPROACH_BLOCKED",
+                                 replacement=chunk, key=key, reference=reference,
+                                 future=future, deadline=11.)
+    node._tick_waypoint_bypass()
+    assert node._chunk is original
+    node._send_chunk.assert_not_called()
+    future.done.return_value = True
+    node._tick_waypoint_bypass()
+    assert node._chunk is chunk and node._preference_points() == reference
+    node._preference_publication = (10_000_000_000, reference)
+    node._preference_ack = (10_000_000_000, reference[1:])
+    assert not node._preference_is_applied()
+    node._preference_ack = (10_000_000_000, reference)
+    assert node._preference_is_applied()

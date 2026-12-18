@@ -549,7 +549,8 @@ class PathHealthNode(Node):
         maneuver = None
         evaluated_pose = None
         key = None
-        now_s = self.get_clock().now().nanoseconds * 1.0e-9
+        evaluated_at = self.get_clock().now()
+        now_s = evaluated_at.nanoseconds * 1.0e-9
         path_frame = request.path.header.frame_id
         path_stamp = request.path.header.stamp
         path_stamp_ns = path_stamp.sec * 1_000_000_000 + path_stamp.nanosec
@@ -623,6 +624,11 @@ class PathHealthNode(Node):
                     f"tf_unavailable:{type(exc).__name__}",
                     float("inf"), 0, 0, 0.0)
         if probe:
+            response.health.stamp = evaluated_at.to_msg()
+            response.health.checked_samples = result.checked_samples
+            response.health.max_cost = result.max_cost
+            response.health.costmap_age_s = result.costmap_age_s
+            response.health.cross_track_error_m = result.cross_track_error_m
             response.health.state = result.state
             response.health.reason = result.reason
             if maneuver is not None and maneuver.reason:

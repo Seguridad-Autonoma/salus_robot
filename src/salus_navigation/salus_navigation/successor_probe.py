@@ -1,4 +1,4 @@
-"""Read-only, simulated patrol detours for a persistent obstacle on approach."""
+"""Simulated patrol reference curves for a persistent obstacle on approach."""
 from math import atan2, ceil, cos, dist, isfinite, radians, sin
 
 from geometry_msgs.msg import PoseStamped
@@ -35,7 +35,7 @@ def _radius(a, b, c):
 
 
 def detours(start, heading, pending, successor):
-    """Two hypotheses for the 4 m turning radius profile, never dispatchable."""
+    """Two hypotheses for the 4 m turning radius profile, used only as planning references."""
     center = (pending.map_x, pending.map_y)
     goal = (successor.map_x, successor.map_y)
     if any(x is None or not isfinite(x) for x in (*start, heading, *center, *goal,
