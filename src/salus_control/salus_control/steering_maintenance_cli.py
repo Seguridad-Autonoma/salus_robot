@@ -12,6 +12,7 @@ from rclpy.qos import qos_profile_sensor_data
 from salus_control.steering_curvature import PlanFilter, TrialPlan, WINDOWS_MS
 from salus_control import steering_observer
 from salus_control.continuous_patrol import loop_identity
+from salus_control.rpy_esp32_comms.steering_wire import pair_trial
 from salus_control.steering_recovery import PatrolRecovery, SensorPause
 from salus_interfaces.msg import CmdVelFinal, DriveTelemetry, NavTelemetry
 from salus_interfaces.srv import SteeringMaintenance
@@ -290,17 +291,29 @@ def capture(observer, args):
 
 
 def run_trial(observer, args):
+    paired = getattr(args, "operation", "") == "probar-par"
+    if paired:
+        payload = pair_trial(args.kp, args.ki, args.seconds)
+        previous = profile(observer.request(5))
+        if previous["temporary"] or previous["kp"] <= 0 or previous["ki"] <= 0:
+            raise RuntimeError("a stable positive baseline is required")
+    else:
+        payload = struct.pack("<BbB", int(args.coefficient == "ki"), args.percent, args.seconds)
     observer.wait(1.2)
     observer.check_autonomous(start=True)
     changed = False
     try:
         changed = True
-        checked(observer.request(6, struct.pack("<BbB", int(args.coefficient == "ki"),
-                                                args.percent, args.seconds)))
+        checked(observer.request(6, payload))
         result = status(observer.request(0))
         if not result["temporary"] or result["profile_result"]:
             raise RuntimeError("profile was not applied at the PID boundary")
-        print(json.dumps(profile(observer.request(5))), flush=True)
+        applied = profile(observer.request(5))
+        if paired and (not applied["temporary"] or applied["kd"] != previous["kd"] or any(
+                abs(applied[k] - previous[k] * (1 + getattr(args, k) / 100)) > .011
+                for k in ("kp", "ki"))):
+            raise RuntimeError("unexpected temporary PI pair")
+        print(json.dumps(applied), flush=True)
         if args.capture:
             arm_capture(observer, "both")
         until = time.monotonic() + args.seconds
@@ -314,6 +327,11 @@ def run_trial(observer, args):
     finally:
         if changed:
             checked(observer.request(7))
+            if paired:
+                restored = profile(observer.request(5))
+                if restored != previous:
+                    raise RuntimeError("PI baseline restoration not confirmed")
+                print(json.dumps({"restored": restored}), flush=True)
     if args.capture:
         download(observer, args.capture)
 
@@ -362,6 +380,12 @@ def main():
     trial.add_argument("percent", type=int, choices=range(-10, 11))
     trial.add_argument("--capture")
     trial.add_argument("--seconds", type=int, choices=range(1, 61), default=20)
+    pair = sub.add_parser("probar-par")
+    for key in ("kp", "ki"):
+        pair.add_argument("--" + key, type=int, required=True,
+                          choices=[i for i in range(-10, 11) if i], help="signed percent")
+    pair.add_argument("--seconds", type=int, choices=range(1, 61), default=20)
+    pair.set_defaults(capture=None)
     args = parser.parse_args()
     if getattr(args, "percent", None) == 0:
         parser.error("profile delta must be nonzero")
@@ -432,7 +456,7 @@ def main():
             download(observer, args.output)
         elif args.operation == "capturar":
             capture(observer, args)
-        elif args.operation == "probar-perfil":
+        elif args.operation in ("probar-perfil", "probar-par"):
             run_trial(observer, args)
         elif args.operation == "guardar":
             checked(observer.request(8))

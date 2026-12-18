@@ -26,3 +26,11 @@ def decode_response(frame: bytes) -> tuple[int, int, bytes]:
     if raw[0] & 0xF0 != VERSION or crc8_maxim(raw[:-1]) != raw[-1]:
         raise ValueError("invalid steering maintenance version or CRC")
     return int.from_bytes(raw[1:3], "little"), raw[0] & 15, raw[3:-1]
+
+
+def pair_trial(kp_percent: int, ki_percent: int, seconds: int) -> bytes:
+    """Trial selector 2. Firmware without this extension rejects it as invalid."""
+    import struct
+    if not (1 <= abs(kp_percent) <= 10 and 1 <= abs(ki_percent) <= 10 and 1 <= seconds <= 60):
+        raise ValueError("pair trial requires two nonzero deltas within 10% and 1-60 s")
+    return struct.pack("<BbBb2sxx", 2, kp_percent, seconds, ki_percent, b"PI")

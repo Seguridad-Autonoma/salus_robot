@@ -39,3 +39,13 @@ def test_extension_has_no_legacy_markers():
     assert request[:2] == b"\xaa\xf1"
     assert set(request[2:]) <= set(range(0x60, 0x70))
     assert EspFrameParser().feed(response() + legacy()) == [legacy()]
+
+
+def test_pair_trial_uses_signed_deltas_in_one_legacy_frame():
+    from salus_control.rpy_esp32_comms.steering_wire import pair_trial
+    payload = pair_trial(10, -10, 60)
+    assert payload == b"\x02\x0a\x3c\xf6PI\0\0"
+    assert len(encode_request(1, 6, payload)) == 26
+    for args in [(11, 1, 20), (5, -11, 10), (0, 5, 1), (5, 0, 2), (5, 5, 61), (5, 5, 0)]:
+        with pytest.raises(ValueError):
+            pair_trial(*args)

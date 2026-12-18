@@ -494,3 +494,29 @@ en el controlador UART local y requiere supervisión.
 Pruebas locales en `test_adaptive_lookahead.cpp`, `test_steering_recovery.py`
 y `test_local_patrol.py`. Validan transiciones y decisiones con entradas
 sintéticas. Quedan por medir la respuesta física y la continuidad en patrulla.
+
+### Ensayo temporal de dos ganancias
+
+Requiere emparejar una imagen de ESP32 que reconozca el selector 2 del
+opcode 6. El firmware anterior rechaza la operación. Con el perfil estable
+leído y anotado, sin otro cliente ni compensación de fricción y con los
+controles de banco y supervisión de esta guía, el comando de ejemplo es
+
+```bash
+ros2 run salus_control steering_maintenance probar-par --kp 10 --ki 10 --seconds 20
+```
+
+Los argumentos kp y ki son porcentajes enteros relativos a los valores
+activos, no ganancias absolutas. Se requieren ambos, distintos de cero,
+entre −10 y +10. Con 6/6/0 el ejemplo da 6,6/6,6/0. Duración de 1 a 60 s,
+20 s por defecto. El cambio se aplica junto en un ciclo, sin asignar Kd
+ni activar el supervisor de curvatura. Los ocho bytes son selector 2,
+delta Kp firmado, duración, delta Ki firmado, 0x50, 0x49, 0, 0.
+La CLI lee el perfil antes, después del cambio y tras pedir reversión.
+Al cancelar o perder elegibilidad se restaura la base. Sin latido vence
+a los dos segundos y el plazo total no se renueva. Estos tiempos son del
+ensayo de ganancias. Los 400 ms de la compensación siguen independientes.
+No se permite guardar este ensayo. Se invalida el candidato temporal
+anterior para impedir un guardado equivocado. Tras una pérdida de enlace
+comprobar leer-perfil y estado antes de otro intento. No encadenar pruebas
+para exceder los límites. Un perfil fijo guardado y un ensayo son distintos.
