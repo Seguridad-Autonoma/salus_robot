@@ -14,7 +14,7 @@ def test_latest_odometry_and_fail_closed(monkeypatch):
                      '-p', 'optional_prefix_bt:=polo', '-p', 'obstacle_detection_required:=false'])
     node = NavCommandServer()
     try:
-        sub = next(s for s in node.subscriptions if s.topic_name == '/odometry/local')
+        sub = next(s for s in node._odom_receiver.subscriptions if s.topic_name == '/odometry/local')
         assert sub.qos_profile.depth == 1
         assert sub.qos_profile.reliability == ReliabilityPolicy.RELIABLE
         assert sub.callback_group is not node.default_callback_group
@@ -76,5 +76,92 @@ def test_odometry_refreshes_while_default_group_is_busy():
             group.ending_execution(safe)
     finally:
         executor.shutdown()
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+def test_odometry_does_not_wait_for_arbitration():
+    """A busy command callback must not block the odometry handoff."""
+    import threading
+
+    rclpy.init(args=['--ros-args', '-p', 'experimental_collision_hold:=true',
+                     '-p', 'optional_prefix_bt:=polo'])
+    node = NavCommandServer()
+    message = Odometry()
+    worker = threading.Thread(target=node._on_restart_odometry, args=(message,))
+    try:
+        with node._lock:
+            worker.start()
+            worker.join(timeout=.2)
+            assert not worker.is_alive()
+            assert node._restart_odometry is message
+    finally:
+        worker.join()
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+def test_polo_receiver_under_load_and_publisher_loss(monkeypatch):
+    """Use real DDS, with the navigation executor unavailable for over 250 ms."""
+    import time
+
+    topic = '/test_polo/isolated'
+    rclpy.init(args=['--ros-args', '-p', 'experimental_collision_hold:=true',
+                     '-p', 'optional_prefix_bt:=polo', '-p', 'obstacle_detection_required:=false',
+                     '-r', '/odometry/local:=' + topic])
+    node = NavCommandServer()
+    commands = []
+    monkeypatch.setattr(node, '_publish', commands.append)
+    try:
+        node.start_odometry_receiver()
+        pub = node.create_publisher(Odometry, topic, 1)
+        deadline = time.monotonic() + 3
+        while not pub.get_subscription_count() and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert pub.get_subscription_count() == 1
+        request = Twist()
+        request.linear.x = 1.6
+        with node._lock:
+            for _ in range(12):
+                sample = Odometry()
+                sample.header.stamp = node.get_clock().now().to_msg()
+                sample.twist.twist.linear.x = 1.4
+                pub.publish(sample)
+                time.sleep(.03)
+            latest = node._latest_odometry()
+            assert latest is not None
+            age = node._stamp_ns(sample.header.stamp) - node._stamp_ns(latest.header.stamp)
+            assert 0 <= age <= 100_000_000
+        node._on_safe(request)
+        assert commands[-1].source == CmdVelFinal.SOURCE_AUTO
+        node.destroy_publisher(pub)
+        time.sleep(.27)
+        node._on_safe(request)
+        assert commands[-1].source == CmdVelFinal.SOURCE_SAFETY
+        assert commands[-1].brake_pct == 100
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+def test_stale_odometry_reports_callback_age_and_hold_separately(monkeypatch):
+    rclpy.init(args=['--ros-args', '-p', 'experimental_collision_hold:=true',
+                     '-p', 'optional_prefix_bt:=polo', '-p', 'obstacle_detection_required:=false'])
+    node = NavCommandServer()
+    try:
+        lines = []
+        now = 10_000_000_000
+        monkeypatch.setattr(node.get_clock(), 'now', lambda: Time(nanoseconds=now))
+        monkeypatch.setattr(node.get_logger(), 'info', lines.append)
+        sample = Odometry()
+        sample.header.stamp = Time(nanoseconds=now-90_000_000).to_msg()
+        node._on_restart_odometry(sample)
+        now += 180_000_000
+        request = Twist()
+        request.linear.x = 1.6
+        node._on_safe(request)
+        assert any("state=stale_odometry" in line and "odom_age_ns=270000000" in line
+                   and "callback_age_ns=90000000 held_ns=180000000" in line for line in lines)
+    finally:
         node.destroy_node()
         rclpy.shutdown()

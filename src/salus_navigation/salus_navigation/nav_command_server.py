@@ -17,7 +17,7 @@ from rcl_interfaces.msg import Log
 from nav_msgs.msg import Odometry
 from rclpy.action import ActionClient
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
-from rclpy.executors import MultiThreadedExecutor
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor, SingleThreadedExecutor
 from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
@@ -252,7 +252,12 @@ class NavCommandServer(Node):
         self._restart_wait_reason = ""
         self._restart_permission = None
         self._restart_pending = None
+        self._odom_lock = threading.Lock()
         self._restart_odometry = None
+        self._odom_received_ns = None
+        self._odom_receiver = None
+        self._odom_executor = None
+        self._odom_worker = None
         self._restart_scan_stamp_ns = 0
         self._restart_plan_sequence = 0
         self._last_safe: Twist | None = None
@@ -267,6 +272,8 @@ class NavCommandServer(Node):
         self._navigation_failure_component = ""
         self._planner_failure = PlannerFailureEvidence()
         self._brake_cancel: threading.Event | None = None
+        self._brake_until = 0.0
+        self._cancelled_epoch: int | None = None
         self._goal_epoch = 0
         self._goal_pending = False
         self._goal_handle = None
@@ -315,11 +322,19 @@ class NavCommandServer(Node):
                 ValidateCollisionRestart, "/path_health/validate_collision_restart",
                 callback_group=self._client_group,
             )
-            # Only the latest velocity is useful. Avoid draining historical samples
-            # after a slow callback in the default group.
+            # Keep the arbitration node's remaps, without inheriting its node name.
+            owner = self
+            topic = "/odometry/local"
+            if self._polo_motion:
+                topic = self.resolve_topic_name(topic)
+                self._odom_receiver = Node(
+                    "polo_odometry_receiver", namespace=self.get_namespace(),
+                    context=self.context, use_global_arguments=False,
+                    start_parameter_services=False, enable_rosout=False)
+                owner = self._odom_receiver
             self._odometry_group = MutuallyExclusiveCallbackGroup()
-            self.create_subscription(
-                Odometry, "/odometry/local", self._on_restart_odometry,
+            owner.create_subscription(
+                Odometry, topic, self._on_restart_odometry,
                 QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE),
                 callback_group=self._odometry_group,
             )
@@ -564,9 +579,40 @@ class NavCommandServer(Node):
             response.message = self._waypoint_hold_id
         return response
 
+    def start_odometry_receiver(self):
+        if self._odom_receiver is None or self._odom_worker is not None:
+            return
+        executor = SingleThreadedExecutor(context=self.context)
+        executor.add_node(self._odom_receiver)
+        self._odom_executor = executor
+
+        def receive():
+            try:
+                executor.spin()
+            except ExternalShutdownException:
+                pass
+
+        self._odom_worker = threading.Thread(target=receive, name="polo_odom")
+        self._odom_worker.start()
+
+    def destroy_node(self):
+        if self._odom_executor is not None:
+            self._odom_executor.shutdown()
+            self._odom_worker.join()
+        if self._odom_receiver is not None:
+            self._odom_receiver.destroy_node()
+        return super().destroy_node()
+
     def _on_restart_odometry(self, message):
-        with self._lock:
+        # Only swap the reference. No logging, services or arbitration under this lock.
+        received_ns = self.get_clock().now().nanoseconds
+        with self._odom_lock:
             self._restart_odometry = message
+            self._odom_received_ns = received_ns
+
+    def _latest_odometry(self):
+        with self._odom_lock:
+            return self._restart_odometry
 
     def _on_controller_path_event(self, message: ControllerPathEvent) -> None:
         with self._lock:
@@ -636,11 +682,16 @@ class NavCommandServer(Node):
             preview.curvature, started, goal_epoch, self._stamp_ns(future.result().valid_until),
         )
 
+    def _auto_blocked_locked(self, now_s):
+        return self._cancelled_epoch is not None or now_s < self._brake_until
+
     def _try_restart_locked(self, message, now_s):
+        if self._auto_blocked_locked(now_s):
+            return False
         if getattr(self, "_localization_paused", False):
             return self._restart_wait("localization_pause")
         permission = self._restart_permission
-        odom = self._restart_odometry
+        odom = self._latest_odometry()
         if permission is None:
             return self._restart_wait("awaiting_arc_validation")
         if (odom is None or self._collision_event is None
@@ -684,6 +735,10 @@ class NavCommandServer(Node):
     def _on_safe(self, message: Twist) -> None:
         with self._lock:
             now_s = self._now_s()
+            # A Twist carries no goal identity. Never cache or replay samples
+            # received during cancellation, including the gap after its result.
+            if self._auto_blocked_locked(now_s):
+                return
             self._last_safe, self._last_safe_stamp_s = message, now_s
             polo = getattr(self, "_polo_motion", False)
             pending = polo and self._arbiter.path_health_reason in OBSTACLE_REPLAN_REASONS
@@ -693,11 +748,19 @@ class NavCommandServer(Node):
                 return
             command, reason = self._arbiter.automatic_output(message, now_s)
             if polo:
-                odom = self._restart_odometry
+                with self._odom_lock:
+                    odom = self._restart_odometry
+                    received_ns = self._odom_received_ns
                 speed = None
+                stamp_ns = callback_age_ns = held_ns = None
                 age_ns = None
                 if odom is not None:
-                    age_ns = self.get_clock().now().nanoseconds - self._stamp_ns(odom.header.stamp)
+                    stamp_ns = self._stamp_ns(odom.header.stamp)
+                    decision_ns = self.get_clock().now().nanoseconds
+                    age_ns = decision_ns - stamp_ns
+                    if received_ns is not None:
+                        callback_age_ns = received_ns - stamp_ns
+                        held_ns = decision_ns - received_ns
                 if age_ns is not None and 0 <= age_ns <= 250_000_000:
                     speed = odom.twist.twist.linear.x
                 command, state = polo_motion_limit(
@@ -708,7 +771,9 @@ class NavCommandServer(Node):
                     self._motion_state = state
                     self.get_logger().info(
                         f"POLO_MOTION state={state or 'normal'} safe={message.linear.x:.3f} "
-                        f"reason={self._arbiter.path_health_reason} odom_age_ns={age_ns}")
+                        f"reason={self._arbiter.path_health_reason} odom_age_ns={age_ns} "
+                        f"odom_stamp_ns={stamp_ns} callback_age_ns={callback_age_ns} "
+                        f"held_ns={held_ns}")
             self._failure_code, self._failure_component = (("SAFETY_SCAN_STALE", "perception") if reason == "scan_stale" else ("COLLISION_STOP", "collision_monitor") if reason == "collision_stop" else ("", ""))
             if command is not None:
                 self._publish(command)
@@ -731,31 +796,54 @@ class NavCommandServer(Node):
             self._event(DiagnosticStatus.WARN, "MANUAL_WATCHDOG_STOP", "manual command watchdog stopped the robot")
 
     def _start_brake_hold(self, duration_s: float, brake_pct: int) -> None:
-        cancel = threading.Event()
         with self._lock:
-            if self._brake_cancel is not None:
-                self._brake_cancel.set()
-            self._brake_cancel = cancel
+            self._start_brake_hold_locked(duration_s, brake_pct)
+
+    def _start_brake_hold_locked(self, duration_s: float, brake_pct: int) -> None:
+        cancel = threading.Event()
+        if self._brake_cancel is not None:
+            self._brake_cancel.set()
+        self._brake_cancel = cancel
+        deadline = self._now_s() + max(0.0, duration_s)
+        self._brake_until = deadline if brake_pct else 0.0
+
+        if duration_s <= 0.0:
+            return
+        self._last_safe = self._last_safe_stamp_s = None
+
+        def brake() -> None:
+            self._publish(self._arbiter.collision_hold_output()
+                          or CommandArbiter.stop(CmdVelFinal.SOURCE_SAFETY, brake_pct))
+
         def publish_hold() -> None:
-            deadline = time.monotonic() + max(0.0, duration_s)
-            while not cancel.is_set() and time.monotonic() < deadline:
+            while not cancel.wait(1.0 / self._brake_hold_hz):
                 with self._lock:
-                    if cancel.is_set():
+                    if cancel.is_set() or self._now_s() >= deadline:
                         break
-                    self._publish(self._arbiter.collision_hold_output()
-                                  or CommandArbiter.stop(CmdVelFinal.SOURCE_SAFETY, brake_pct))
-                cancel.wait(1.0 / self._brake_hold_hz)
+                    brake()
+
+        # Order the first brake against _on_safe before returning to the caller.
+        brake()
         threading.Thread(target=publish_hold, daemon=True, name="nav_brake_hold").start()
 
     def _goal_active_locked(self) -> bool:
         return self._goal_pending or self._goal_handle is not None
 
+    def _block_cancelled_goal_locked(self):
+        self._cancelled_epoch = self._goal_epoch
+        self._last_safe = self._last_safe_stamp_s = None
+        self._restart_permission = None
+        self._waypoint_permit = None
+
     def _cancel_goal(
         self, reason: str, *, apply_brake: bool, wait_terminal: bool = False,
+        block_idle: bool = False,
     ) -> tuple[bool, bool]:
         """Request cancellation without declaring the goal terminal early."""
         with self._lock:
             was_active = self._goal_active_locked()
+            if was_active or block_idle:
+                self._block_cancelled_goal_locked()
             if not was_active:
                 return False, True
             first_request = not self._goal_cancel_requested
@@ -764,11 +852,10 @@ class NavCommandServer(Node):
             self._goal_result_text = f"cancelling: {reason}"
             handle = self._goal_handle
             terminal_event = self._goal_terminal_event
+            if apply_brake:
+                self._start_brake_hold_locked(0.4, 100)
         if handle is not None and first_request:
             handle.cancel_goal_async()
-        if apply_brake:
-            self._publish(CommandArbiter.stop(CmdVelFinal.SOURCE_SAFETY, 100))
-            self._start_brake_hold(0.4, 100)
         completed = (
             terminal_event.wait(self._cancel_result_timeout_s)
             if wait_terminal else terminal_event.is_set()
@@ -797,6 +884,7 @@ class NavCommandServer(Node):
             if self._brake_cancel is not None:
                 self._brake_cancel.set()
                 self._brake_cancel = None
+                self._brake_until = 0.0
             if self._experimental_collision_hold:
                 self._restart_permission = None
                 self._restart_pending = None
@@ -1132,6 +1220,9 @@ class NavCommandServer(Node):
                     cancel_after_accept = (
                         self._goal_cancel_requested or self._arbiter.manual_enabled
                     )
+                    if (not cancel_after_accept and self._cancelled_epoch is not None
+                            and epoch > self._cancelled_epoch):
+                        self._cancelled_epoch = None
         if not accepted:
             return
         if stale:
@@ -1157,6 +1248,8 @@ class NavCommandServer(Node):
         with self._lock:
             if epoch != self._goal_epoch:
                 return
+            if status == GoalStatus.STATUS_CANCELED:
+                self._block_cancelled_goal_locked()
             self._goal_handle = None
             self._goal_pending = False
             self._goal_cancel_requested = False
@@ -1213,7 +1306,7 @@ class NavCommandServer(Node):
 
     def _on_cancel_goal(self, _request: CancelNavGoal.Request, response: CancelNavGoal.Response) -> CancelNavGoal.Response:
         was_active, completed = self._cancel_goal(
-            "cancelled by service", apply_brake=True, wait_terminal=True
+            "cancelled by service", apply_brake=True, wait_terminal=True, block_idle=True
         )
         if was_active and not completed:
             response.ok = False
@@ -1282,6 +1375,7 @@ def main(args=None) -> None:
     executor = MultiThreadedExecutor(num_threads=3)
     executor.add_node(node)
     try:
+        node.start_odometry_receiver()
         executor.spin()
     finally:
         executor.shutdown()

@@ -197,7 +197,7 @@ def test_patrol_survives_counter_rollover_then_stops():
             return 128
 
         def check_autonomous(self, *, start):
-            if self.renewals >= 65537:
+            if self.renewals >= 70000:
                 raise RuntimeError("brake")
 
         def request(self, op, data=b""):
@@ -218,4 +218,5 @@ def test_patrol_survives_counter_rollover_then_stops():
     d = Patrol()
     with pytest.raises(RuntimeError, match="brake"):
         observer.observe(d, "patrulla", None, lambda: d.now)
-    assert d.now > 18000 and d.mode == 0 and d.reason == 2
+    assert d.now == pytest.approx(1.2 + 70000 * 0.260)
+    assert d.mode == 0 and d.reason == 2

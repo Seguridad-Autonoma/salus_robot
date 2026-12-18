@@ -55,3 +55,40 @@ def test_route_fault_pauses_and_release_never_dispatches():
     assert RouteExecutorNode._release_localization_pause(node, None, Trigger.Response()).success
     node._dispatch.assert_not_called()
     assert node._mission.phase == RoutePhase.PAUSED
+
+
+def test_route_requires_current_active_guard_before_dispatch():
+    from salus_navigation.route_executor_node import RouteStartGuard
+    gate = RouteStartGuard()
+    assert not gate.ready(12., 19.)
+    gate.update(12., 19., {'mode': 'shadow', 'route_ready': 'True'})
+    assert not gate.ready(12., 19.)
+    gate.update(12., 19., {'mode': 'active', 'route_ready': 'True'})
+    assert gate.ready(12.1, 19.1)
+    assert not gate.ready(13., 19.1)
+    assert not gate.ready(12.1, 20.)
+    assert not gate.ready(1., 19.1)
+    gate.update(12.2, 19.2, {'mode': 'active', 'route_ready': 'False'})
+    assert not gate.ready(12.2, 19.2)
+
+
+def test_guard_lost_during_conversion_rejects_before_dispatch():
+    node = SimpleNamespace(_route_start_guard=object(), _route_start_ready=lambda: False,
+                           _reject_preparation=Mock(), _dispatch=Mock())
+    job = {"epoch": 3}
+    RouteExecutorNode._activate_prepared(node, job)
+    node._reject_preparation.assert_called_once_with(job, "localization_not_ready")
+    node._dispatch.assert_not_called()
+
+
+def test_route_rejects_before_conversion_with_no_guard_sample():
+    from salus_interfaces.srv import SetRouteMissionLL
+    from salus_navigation.route_executor_node import RouteStartGuard
+    node = SimpleNamespace(_lock=Lock(), _route_start_guard=RouteStartGuard(),
+                           _route_start_ready=lambda: False)
+    request = SetRouteMissionLL.Request()
+    request.lats, request.lons = [0., .001], [0., 0.]
+    request.yaws_deg = [0., 0.]
+    request.loop = True
+    result = RouteExecutorNode._set(node, request, SetRouteMissionLL.Response())
+    assert not result.ok and result.error == "localization_not_ready"

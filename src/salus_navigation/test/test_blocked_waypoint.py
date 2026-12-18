@@ -128,6 +128,7 @@ def test_confirmed_occupancy_starts_bypass_before_nav_failure(monkeypatch):
     cancel = Mock()
     hold = SimpleNamespace(service_is_ready=Mock(return_value=True))
     node = SimpleNamespace(
+        _permit_timer=Mock(),
         _waypoint_occupancy_enabled=True, _early_occupied_bypass=True,
         _nav_failure_code="", _guide_map=(grid(stamp=10.), 10.),
         _retry_data_block=lambda now: "",
@@ -164,7 +165,9 @@ def test_confirmed_occupancy_starts_bypass_before_nav_failure(monkeypatch):
     node._guide_map = (grid(stamp=9.), 10.)
     assert not RouteExecutorNode._begin_waypoint_bypass(node, "")
     node._guide_map = (grid(stamp=10.), 10.)
+    node._permit_timer.reset.assert_not_called()
     assert RouteExecutorNode._begin_waypoint_bypass(node, "")
+    node._permit_timer.reset.assert_called_once_with()
     assert node._waypoint_bypass["stage"] == "cancel"
     assert node._waypoint_bypass["replacement"] is replacement
     cancel.assert_called_once()
@@ -482,6 +485,7 @@ def test_cancelling_during_bypass_discards_late_hold_release():
     )
     response = SimpleNamespace(ok=False, error="")
 
+    node._permit_timer = Mock(is_canceled=Mock(return_value=False))
     RouteExecutorNode._cancel(node, None, response)
     event = SimpleNamespace(
         component="nav_command_server", code="COLLISION_HOLD_RELEASED",
@@ -490,6 +494,7 @@ def test_cancelling_during_bypass_discards_late_hold_release():
     )
     RouteExecutorNode._on_bypass_event(node, event)
 
+    node._permit_timer.cancel.assert_called_once_with()
     assert response.ok and mission.phase is RoutePhase.CANCELLED
     assert node._waypoint_bypass is None
     assert node._goal_epoch == 5

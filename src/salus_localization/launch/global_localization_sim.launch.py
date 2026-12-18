@@ -187,6 +187,7 @@ def generate_launch_description() -> LaunchDescription:
             name="gnss_initialization_guard", output="screen",
             parameters=[*params, {"mode": gnss_guard_mode, "rtk_status_wire_type": "legacy_string"}],
             remappings=[
+                ("/salus/imu/data", "/imu/data"),
                 ("/salus/gps/fix", "/gps/fix"),
                 ("/odometry/gps", "/gps/odometry_map"),
                 ("/salus/hardware/gnss_primary/rtk_status", "/gps/rtk_status"),

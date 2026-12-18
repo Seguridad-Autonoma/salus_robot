@@ -209,6 +209,7 @@ def generate_launch_description() -> LaunchDescription:
             "salus_navigation",
             "navigation_real.launch.py",
             {
+                "gnss_guard_mode": LaunchConfiguration("gnss_guard_mode"),
                 "experimental_collision_hold": LaunchConfiguration("experimental_collision_hold"),
                 "early_occupied_bypass": LaunchConfiguration("early_occupied_bypass"),
                 "experimental_waypoint_occupancy_evidence": LaunchConfiguration(

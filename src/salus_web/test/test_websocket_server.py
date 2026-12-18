@@ -138,6 +138,11 @@ async def _server_scenario() -> None:
                 second_initial = json.loads(await asyncio.wait_for(second.recv(), 2.0))
                 assert second_initial["control_owner_present"] is True
                 assert second_initial["control_owner"] is False
+                await server.broadcast({"op": "nav_telemetry", "sequence": 17})
+                for socket, owns_control in ((first, True), (second, False)):
+                    frame = await _receive_until(socket, lambda msg: msg.get("sequence") == 17)
+                    assert frame["control_owner"] is owns_control
+                    assert frame["control_owner_present"] is True
                 await second.send(json.dumps({
                     "op": "set_goal_ll",
                     "client_req_id": "goal-2",
@@ -286,3 +291,57 @@ def test_shared_routes_are_available_to_two_locked_operators_and_emit_changes(tm
         finally:
             await server.stop()
     asyncio.run(scenario())
+
+
+def test_shared_scan_encoding_and_listener_lifetime(monkeypatch):
+    from salus_web import websocket_server as transport
+
+    encoded = []
+    original = transport._encode
+
+    def count(payload):
+        if payload.get("op") == "scan_preview":
+            encoded.append(payload["ranges"][0])
+        return original(payload)
+
+    monkeypatch.setattr(transport, "_encode", count)
+
+    async def exercise():
+        guard = OperatorControlGuard(
+            enabled=True, heartbeat_timeout_s=5.0, initially_locked=True,
+            clock=asyncio.get_running_loop().time,
+        )
+        server = CockpitWebSocketServer(
+            FakeGateway(), OperatorLease(guard), host="127.0.0.1", port=0,
+        )
+        await server.start()
+        uri = "ws://127.0.0.1:%s" % server._server.sockets[0].getsockname()[1]
+        try:
+            async with websockets.connect(uri + "/?client=nav-live") as live:
+                await live.recv()
+                assert not server.has_broadcast_listeners()
+                async with websockets.connect(uri) as first, websockets.connect(uri) as second:
+                    await first.recv()
+                    await second.recv()
+                    assert server.has_broadcast_listeners()
+                    for value in (1., 2.):
+                        await asyncio.to_thread(server.broadcast_from_thread, {
+                            "op": "scan_preview", "ranges": [value, float("inf")],
+                        })
+                        for socket in (first, second):
+                            frame = await asyncio.wait_for(socket.recv(), 2)
+                            assert json.loads(frame)["ranges"] == [value, None]
+                    assert encoded == [1., 2.]
+                for _ in range(100):
+                    if not server.has_broadcast_listeners():
+                        break
+                    await asyncio.sleep(.01)
+                assert not server.has_broadcast_listeners()
+                async with websockets.connect(uri) as again:
+                    assert json.loads(await again.recv())["op"] == "state"
+                    assert server.has_broadcast_listeners()
+        finally:
+            await server.stop()
+        assert not server.has_broadcast_listeners()
+
+    asyncio.run(exercise())

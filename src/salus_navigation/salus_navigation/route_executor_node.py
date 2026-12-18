@@ -13,7 +13,7 @@ from dataclasses import replace
 from math import atan2, cos, degrees, hypot, isfinite, radians, sin
 
 import rclpy
-from diagnostic_msgs.msg import DiagnosticStatus, KeyValue
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from geometry_msgs.msg import PoseStamped
 from action_msgs.msg import GoalStatus
 from nav2_msgs.action import ComputePathThroughPoses
@@ -139,6 +139,24 @@ def chunk_goal_request(
     return request
 
 
+class RouteStartGuard:
+    """Require positive authorization from a live active guard on both clocks."""
+
+    def __init__(self):
+        self.sample = None
+
+    def update(self, stamp, received, values):
+        self.sample = None
+        if values.get("mode") == "active" and values.get("route_ready") == "True":
+            self.sample = stamp, received
+
+    def ready(self, now, steady):
+        if self.sample is None:
+            return False
+        stamp, received = self.sample
+        return stamp > 0 and 0 <= now - stamp <= .5 and 0 <= steady - received <= .5
+
+
 class RouteExecutorNode(Node):
     """Keep a pending preparation separate from the active mission."""
 
@@ -151,6 +169,8 @@ class RouteExecutorNode(Node):
         self.declare_parameter("nav_goal_horizon_m", 120.0)
         self.declare_parameter("route_progress_pose_max_age_s", 0.5)
         self.declare_parameter("require_fresh_route_start_pose", False)
+        required = self.declare_parameter("require_gnss_route_ready", False).value
+        self._route_start_guard = RouteStartGuard() if required else None
         self.declare_parameter("fromll_timeout_s", 2.0)
         self.declare_parameter("blocked_persistence_s", 1.5)
         self._checkpoint_wait = None
@@ -163,6 +183,7 @@ class RouteExecutorNode(Node):
         self._lookahead_occupancy_key = None
         self._reported_lookahead_occupied_waypoint = None
         self._waypoint_bypass = None
+        self._permit_timer = None
         self._reported_occupied_waypoint = None
         self._early_occupied_bypass = bool(
             self.declare_parameter("early_occupied_bypass", False).value)
@@ -299,8 +320,10 @@ class RouteExecutorNode(Node):
                     Trigger, "/nav_command_server/hold_for_early_bypass")
                 self._permit_pub = self.create_publisher(
                     WaypointBypassPermit, "/route_executor/bypass_permit", 1)
-                self.create_timer(.025, self._publish_bypass_permit,
-                                  clock=Clock(clock_type=ClockType.STEADY_TIME))
+                self._permit_timer = self.create_timer(
+                    .025, self._publish_bypass_permit,
+                    clock=Clock(clock_type=ClockType.STEADY_TIME))
+                self._permit_timer.cancel()
             self.create_subscription(NavEvent, "/nav_command_server/events",
                                      self._on_bypass_event, 10)
             self.create_subscription(Costmap, "/global_costmap/costmap_raw",
@@ -318,6 +341,9 @@ class RouteExecutorNode(Node):
         self.create_subscription(
             Bool, "/localization/gnss_guard/pause_due", self._on_localization_pause, route_path_qos,
         )
+        if self._route_start_guard is not None:
+            self.create_subscription(DiagnosticArray, "/localization/gnss_guard/status",
+                                     self._on_guard_status, 1)
         self._mission_path = self.create_publisher(
             Path, "/route_executor/mission_path", route_path_qos
         )
@@ -430,6 +456,21 @@ class RouteExecutorNode(Node):
                     "fresh_odometry_radius",
                     distance_m=evidence.distance_m,
                 )
+
+    def _on_guard_status(self, message):
+        stamp = message.header.stamp
+        values = {}
+        for status in message.status:
+            if status.name == "salus/gnss_guard":
+                values = {item.key: item.value for item in status.values}
+                break
+        with self._lock:
+            self._route_start_guard.update(
+                stamp.sec + stamp.nanosec * 1e-9, self._steady_now(), values)
+
+    def _route_start_ready(self):
+        return self._route_start_guard.ready(
+            self.get_clock().now().nanoseconds * 1e-9, self._steady_now())
 
     def _pose_sample_is_fresh(self) -> bool:
         """Require a finite position with current ROS and receipt times."""
@@ -544,6 +585,9 @@ class RouteExecutorNode(Node):
             if getattr(self, "_localization_paused", False):
                 response.ok, response.error = False, "localization pause is active"
                 return response
+            if getattr(self, "_route_start_guard", None) and not self._route_start_ready():
+                response.ok, response.error = False, "localization_not_ready"
+                return response
             self._preparation_epoch += 1
             self._preparation_rejection = ""
             response.preparation_id = self._preparation_epoch
@@ -612,6 +656,9 @@ class RouteExecutorNode(Node):
         )
 
     def _activate_prepared(self, job) -> None:
+        if getattr(self, "_route_start_guard", None) and not self._route_start_ready():
+            self._reject_preparation(job, "localization_not_ready")
+            return
         if (self.get_parameter("require_fresh_route_start_pose").value
                 and not self._pose_sample_is_fresh()):
             self._reject_preparation(job, "localization_pose_unavailable")
@@ -1162,6 +1209,9 @@ class RouteExecutorNode(Node):
             "future": self._cancel_goal.call_async(CancelNavGoal.Request()),
             "deadline": now + float(self.get_parameter("nav_cancel_timeout_s").value),
         }
+        # Arm before the hold handshake. The callback still requires a hold ID.
+        if early:
+            self._permit_timer.reset()
         self._event(
             DiagnosticStatus.WARN, "WAYPOINT_BYPASS_PREVIEW_STARTED",
             "checking a route to the next checkpoint",
@@ -1215,7 +1265,13 @@ class RouteExecutorNode(Node):
             return "" if self._waypoint_occupancy.cleared(job["key"], now=now) else "not_clear"
         return "" if self._waypoint_occupancy.confirmed(job["key"], now=now) else "unconfirmed"
 
+    def _stop_permit_timer(self):
+        timer = getattr(self, "_permit_timer", None)
+        if timer is not None and not timer.is_canceled():
+            timer.cancel()
+
     def _revoke_bypass_permit(self):
+        RouteExecutorNode._stop_permit_timer(self)
         job = getattr(self, "_waypoint_bypass", None)
         if job and job.get("early") and job.get("hold_id"):
             stamp = self.get_clock().now().to_msg()
@@ -1364,6 +1420,7 @@ class RouteExecutorNode(Node):
                 # Re-evaluate that same goal when the obstacle clears during
                 # the cancellation handshake.
                 RouteExecutorNode._restore_bypass_chunk(self, job)
+                RouteExecutorNode._stop_permit_timer(self)
                 self._waypoint_bypass = None
                 self._prepare_checkpoint_tracker()
                 self._publish_paths()
@@ -1427,6 +1484,7 @@ class RouteExecutorNode(Node):
                 # The hold just released, so stop and retain the original checkpoint.
                 self._fail_waypoint_bypass("WAYPOINT_BYPASS_INVALID_AT_HANDOFF")
                 return
+            RouteExecutorNode._stop_permit_timer(self)
             self._waypoint_bypass = None
             if job.get("reverted"):
                 self._event(

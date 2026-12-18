@@ -9,6 +9,7 @@ from pathlib import Path
 import rclpy
 from geometry_msgs.msg import Pose
 from tf2_msgs.msg import TFMessage
+from salus_interfaces.msg import WaypointBypassPermit
 
 from probe_truck_sim import spawn_truck, trailer_metrics
 from salus_navigation.path_health import costmap_view_from_message
@@ -21,6 +22,10 @@ def main():
     rclpy.init()
     node = Smoke()
     poses = []
+    permits = []
+    node.create_subscription(
+        WaypointBypassPermit, "/route_executor/bypass_permit", permits.append, 10)
+
     def on_world_pose(message):
         for item in message.transforms:
             if item.child_frame_id == "salus_ackermann":
@@ -115,7 +120,17 @@ def main():
                 if e.code.startswith(("ROUTE_", "COLLISION_HOLD"))
             ], indent=2) + "\n")
         release = route_event(node, "COLLISION_HOLD_RELEASED")
-        hold_ns = int(next(item.value for item in release.details if item.key == "waypoint_hold_id"))
+        hold_id = next(item.value for item in release.details if item.key == "waypoint_hold_id")
+        if hold_id.startswith("early-"):
+            # Guarded holds have opaque IDs. Check the first restart against
+            # the permit stream for this hold, in the same ROS time domain.
+            matching = [permit for permit in permits if permit.hold_id == hold_id]
+            assert matching, "no permit observed for the released hold"
+            hold_ns = matching[0].stamp.sec * 10**9 + matching[0].stamp.nanosec
+            assert any(not permit.reason and permit.valid_until != permit.stamp
+                       for permit in matching)
+        else:
+            hold_ns = int(hold_id)
         first_positive = next(command for stamp, command in node.final_stamped
                               if stamp >= hold_ns and command.twist.linear.x > 0)
         assert first_positive.twist.linear.x == 1.2

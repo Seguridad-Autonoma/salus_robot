@@ -11,15 +11,24 @@ from nav_msgs.msg import Path as NavPath
 from rclpy.qos import qos_profile_sensor_data
 from salus_control.steering_curvature import PlanFilter, TrialPlan, WINDOWS_MS
 from salus_control import steering_observer
+from salus_control.continuous_patrol import loop_identity
+from salus_control.steering_recovery import PatrolRecovery, SensorPause
 from salus_interfaces.msg import CmdVelFinal, DriveTelemetry, NavTelemetry
 from salus_interfaces.srv import SteeringMaintenance
 from std_msgs.msg import String
 
 
 class Observer:
-    def __init__(self, node):
+    def __init__(self, node, executor=None):
+        self.executor = executor
         self.node = node
-        self.client = node.create_client(SteeringMaintenance, "/controller/steering_maintenance")
+        if executor is None:
+            self.client = node.create_client(
+                SteeringMaintenance, "/controller/steering_maintenance")
+        self.continuous = None
+        self.loop_id = None
+        self.recovery = None
+        self.sensor_pause = None
         self.drive = None
         self.navigation = None
         self.commands = deque(maxlen=1400)
@@ -35,6 +44,36 @@ class Observer:
             node.create_subscription(String, "/controller/telemetry", self.on_controller, 10),
         ]
 
+    def wait_for_mission_service(self):
+        # Discovery must not starve telemetry on the private executor.
+        deadline = time.monotonic() + 1
+        while not self.patrol_client.service_is_ready():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError("patrol state unavailable")
+            self.wait(min(.05, remaining))
+
+    def patrol_identity(self):
+        from salus_interfaces.srv import GetPatrolMissionState, GetRouteMissionState
+        service = GetRouteMissionState if self.loop_id else GetPatrolMissionState
+        kind = "route" if self.loop_id else "patrol"
+        if not hasattr(self, "patrol_client"):
+            self.patrol_client = self.node.create_client(
+                service, f"/route_executor/get_{kind}_mission_state")
+        self.wait_for_mission_service()
+        future = self.patrol_client.call_async(service.Request())
+        self.executor.spin_until_future_complete(future, timeout_sec=1)
+        if not future.done():
+            self.patrol_client.remove_pending_request(future)
+            raise RuntimeError("patrol query timed out")
+        m = future.result()
+        if self.loop_id:
+            return loop_identity(m, self.loop_id)
+        if (not m or not m.ok or not m.active or m.low_battery_active
+                or m.return_home_requested or m.return_home_active or not m.mission_id):
+            raise RuntimeError("active patrol not confirmed")
+        return m.mission_id
+
     def subscribe_plan(self, window_ms, recover):
         self.recover_plan = recover
         self.plan = TrialPlan(window_ms) if recover else PlanFilter(window_ms)
@@ -45,35 +84,81 @@ class Observer:
         stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
         age = (self.node.get_clock().now().nanoseconds - stamp) * 1e-9
         points = ((p.pose.position.x, p.pose.position.y) for p in msg.poses)
-        self.plan.update(points, time.monotonic(), stamp, age, msg.header.frame_id)
+        now = time.monotonic()
+        result = self.plan.update(points, now, stamp, age, msg.header.frame_id)
+        if self.recovery:
+            self.recovery.plan(result, now - age)
+        if self.continuous:
+            self.continuous.plan(result, now - age)
 
     def active_code(self):
         if not self.final:
             raise RuntimeError("no final command")
         stamp, speed, _, brake, source = self.final[-1]
-        if not 0 <= time.time() - stamp <= 0.2 or source != 1 or brake or not speed > 0:
+        if source != 1 or brake or not speed > 0:
+            raise RuntimeError("autonomous forward command lost")
+        if self.recovery and self.recovery.pause_enabled:
+            if self.recovery.command_paused(time.monotonic()):
+                return 255
+        elif not 0 <= time.time() - stamp <= 0.2:
             raise RuntimeError("autonomous forward command lost")
         return self.plan.code(time.monotonic())
 
     def on_drive(self, message):
+        if self.continuous:
+            now = time.monotonic()
+            stamp = message.stamp.sec + message.stamp.nanosec * 1e-9
+            self.continuous.timing["drive_dispatch_ms"] = (time.time() - stamp) * 1000
+            self.continuous.drive(now, message)
+        if self.sensor_pause:
+            self.sensor_pause.drive(time.monotonic(), message)
+        if self.recovery:
+            self.recovery.drive(time.monotonic(), message)
         self.drive = time.monotonic(), message
 
     def on_navigation(self, message):
+        if self.continuous:
+            self.continuous.navigation(time.monotonic(), message)
+        if self.sensor_pause:
+            self.sensor_pause.navigation(message)
+        if self.recovery:
+            self.recovery.navigation(time.monotonic(), message)
         self.navigation = time.monotonic(), message
 
     def on_final(self, message):
+        if self.continuous:
+            self.continuous.command(time.monotonic(), message)
+        if self.sensor_pause:
+            self.sensor_pause.command(message)
+        if self.recovery:
+            self.recovery.command(time.monotonic(), message)
         self.final.append((time.time(), message.twist.linear.x, message.twist.angular.z,
                            message.brake_pct, message.source))
 
     def on_controller(self, message):
         data = json.loads(message.data)
+        if self.continuous:
+            now = time.monotonic()
+            published = data.get("timestamp")
+            if isinstance(published, (int, float)):
+                self.continuous.timing["link_dispatch_ms"] = (time.time() - published) * 1000
+            self.continuous.link(now, data.get("telemetry"))
         stamp = data.get("timestamp", time.time())
         self.commands.append((stamp, data.get("requested_auto_command")))
 
     def wait(self, seconds):
         until = time.monotonic() + seconds
         while time.monotonic() < until:
-            rclpy.spin_once(self.node, timeout_sec=min(0.05, max(0.0, until - time.monotonic())))
+            timeout = min(0.05, max(0.0, until - time.monotonic()))
+            if self.executor is None:
+                rclpy.spin_once(self.node, timeout_sec=timeout)
+            else:
+                started = time.monotonic()
+                self.executor.spin_once(timeout_sec=timeout)
+                elapsed = time.monotonic() - started
+                if self.continuous and elapsed > .075:
+                    self.continuous.timing.update(
+                        slow_spin_start_s=started, slow_spin_ms=elapsed * 1000)
 
     def request(self, operation, payload=b""):
         req = SteeringMaintenance.Request()
@@ -92,6 +177,15 @@ class Observer:
                         and response.error == "steering UART transaction already pending"):
                     self.wait(0.03)
                     continue
+                if (operation == steering_observer.CONFIGURE and req.ticket
+                        and response.error == (
+                            f"steering UART ticket {req.ticket}: not sent before dispatch deadline"
+                        )):
+                    raise steering_observer.NotDispatched(response.error)
+                if (self.continuous and operation == steering_observer.CONFIGURE and req.ticket
+                        and response.error ==
+                        f"steering UART ticket {req.ticket}: patrol motion ineligible"):
+                    raise steering_observer.MotionIneligible(response.error)
                 raise RuntimeError(response.error)
             if not response.pending:
                 return bytes(response.payload)
@@ -106,7 +200,8 @@ class Observer:
         drive_stamp, drive = self.drive
         nav_stamp, nav = self.navigation
         if (now - drive_stamp > 0.4 or now - nav_stamp > 0.5 or not drive.fresh
-                or not drive.steer_valid or not drive.drive_enabled or drive.estop
+                or (not drive.steer_valid and (start or self.sensor_pause is None))
+                or not drive.drive_enabled or drive.estop
                 or not nav.goal_active or nav.manual_enabled or nav.collision_stop_active):
             raise RuntimeError("autonomous steering trial eligibility lost")
         if start:
@@ -236,6 +331,14 @@ def main():
     sub.add_parser("pid-original")
     patrol = sub.add_parser("compensar-patrulla")
     patrol.add_argument("--plan-ms", type=int, choices=WINDOWS_MS, default=400)
+    patrol.add_argument("--recuperar-vencimiento", action="store_true",
+                        help="Allow supervised recovery after isolated v4 expiry")
+    patrol.add_argument("--recuperar-sensor", action="store_true",
+                        help="Pause for an isolated sensor dropout on compatible firmware")
+    patrol.add_argument("--continuo", action="store_true",
+                        help="Keep supervised mode across verified normal patrol stops")
+    patrol.add_argument("--ruta-bucle", metavar="ID",
+                        help="Pin continuous mode to a standalone route loop mission ID")
     patrol.set_defaults(mode="patrulla", seconds=None, reactivar=True)
     active = sub.add_parser("compensar-curvatura")
     active.add_argument("--seconds", type=int, choices=range(1, 61), required=True)
@@ -263,6 +366,17 @@ def main():
     if getattr(args, "percent", None) == 0:
         parser.error("profile delta must be nonzero")
 
+    if getattr(args, "ruta_bucle", None) is not None and (
+            not args.continuo or not args.ruta_bucle.strip()):
+        parser.error("--ruta-bucle requires --continuo and a nonempty mission ID")
+    from .local_patrol import supervise
+    try:
+        if getattr(args, "continuo", False):
+            return supervise(args.plan_ms, args.ruta_bucle)
+        if args.operation in ("pid-original", "detener-observador"):
+            supervise()
+    except (RuntimeError, OSError, ValueError) as exc:
+        parser.exit(1, f"{exc}\n")
     rclpy.init(args=[])
     node = rclpy.create_node("steering_maintenance_cli")
     try:
@@ -294,6 +408,11 @@ def main():
                 observer.subscribe_plan(args.plan_ms, args.reactivar)
             if initial["temporary"]:
                 raise RuntimeError("temporary gain trial active")
+            if getattr(args, "recuperar_sensor", False):
+                observer.sensor_pause = SensorPause()
+            if getattr(args, "recuperar_vencimiento", False):
+                observer.recovery = PatrolRecovery()
+                observer.initial_revision = revision.encode("ascii")
             print(json.dumps(steering_observer.observe(observer, args.mode, args.seconds)))
         elif args.operation == "medir-tiempo":
             raw = checked(observer.request(12, bytes([int(args.action == "fin")])))

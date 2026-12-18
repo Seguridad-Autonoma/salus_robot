@@ -25,6 +25,7 @@ ament_target_dependencies(salus_path_health_condition_bt_node
 install(TARGETS salus_path_health_condition_bt_node LIBRARY DESTINATION lib)
 
 add_library(salus_observed_rpp SHARED src/observed_rpp.cpp)
+target_include_directories(salus_observed_rpp PRIVATE include)
 target_compile_features(salus_observed_rpp PRIVATE cxx_std_17)
 ament_target_dependencies(salus_observed_rpp
   nav2_core nav2_controller nav2_regulated_pure_pursuit_controller pluginlib salus_interfaces)
@@ -35,6 +36,10 @@ install(TARGETS salus_observed_rpp LIBRARY DESTINATION lib)
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_adaptive_lookahead test/test_adaptive_lookahead.cpp)
+  target_include_directories(test_adaptive_lookahead PRIVATE include)
+  target_compile_features(test_adaptive_lookahead PRIVATE cxx_std_17)
+  ament_target_dependencies(test_adaptive_lookahead geometry_msgs)
   ament_add_gtest(test_guarded_control test/test_guarded_control.cpp)
   target_include_directories(test_guarded_control PRIVATE include)
   ament_target_dependencies(test_guarded_control
