@@ -96,7 +96,8 @@ def test_gazebo_samples_new_odometry_once_using_sim_clock(monkeypatch):
     from nav_msgs.msg import Odometry
     from rclpy.time import Time
 
-    rclpy.init(args=['--ros-args', '-p', 'transport_backend:=sim_gazebo', '-p', 'serial_port:=/dev/null',
+    rclpy.init(args=['--ros-args', '-p', 'transport_backend:=sim_gazebo',
+                     '-p', 'serial_port:=/dev/null',
                      '-p', 'enable_wheel_samples:=true', '-p', 'use_sim_time:=true'])
     node = controller.ControllerServerNode()
     try:

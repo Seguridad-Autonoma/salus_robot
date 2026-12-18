@@ -28,5 +28,6 @@ def test_sim_wheel_rate(rate, profile, fast):
                         context, normalize_to_list_of_substitutions(value))
     assert values == {
         "enable_wheel_samples": str(fast).lower(),
-        "wheel_input_topic": "/controller/wheel_samples" if fast else "/controller/drive_telemetry",
+        "wheel_input_topic": ("/controller/wheel_samples" if fast
+                              else "/controller/drive_telemetry"),
     }
