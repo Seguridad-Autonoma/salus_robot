@@ -20,11 +20,16 @@ El fast gate de PR/main está compuesto exactamente por `control`,
 `navigation_canonical`. Los escenarios desplazados siguen registrados y se
 incluyen en el contexto `full` cuando `participation.full` está habilitado.
 
-CI v2 consumes the change-aware selection as a dynamic matrix. Each selected scenario becomes an independent GitHub Actions job named `smoke / <id>` with `fail-fast: false`.
+PR and main run up to two groups in parallel. Each group builds once and
+executes its assigned scenarios sequentially with fail-fast disabled.
+The manual full workflow retains one job per scenario.
 
-The workflow passes only the stable scenario id. `tools/run_registered_smoke.py` resolves the script, hard-timeout budget, and scenario-specific environment from the registry before delegating to `tools/run_smoke.sh`. This keeps execution metadata out of the workflow and prevents a second hand-maintained scenario table.
-
-Each matrix entry receives a fresh GitHub runner and uploads `smoke-<id>-artifacts`. A failed scenario is therefore attributable and independently rerunnable without serially re-executing unrelated smokes.
+`tools/run_ci_group.py` passes each ID to `tools/run_registered_smoke.py`,
+which resolves the script, hard timeout and environment before delegating
+to `tools/run_smoke.sh`. The runner records each result in the job summary
+and uploads diagnostics under `smoke-<group>-artifacts`. Rerunning a failed
+group repeats the group. For isolated reproduction, use the registered
+runner with a single ID as described in [CI selection](ci-change-aware.md).
 
 The full `web_cockpit` scenario is intentionally registered but has PR/FULL/main/nightly participation disabled. Evidence from #138 showed that its complete operational composition requires materially more CPU than the standard 4-vCPU GitHub runner can provide while preserving simulation time. It therefore acts as a resource/reliability stress workload rather than a deterministic functional gate.
 
@@ -36,7 +41,7 @@ python3 tools/run_registered_smoke.py web_cockpit --context manual
 
 `manual` uses the scenario's CI hard-timeout and environment metadata but does not require PR participation.
 
-This stage intentionally rebuilds the ROS workspace in each matrix runner. Commit-scoped workspace sharing is a separate CI v2 experiment so performance optimization cannot obscure the isolation change.
+Each runner builds its own workspace. Runners can reuse compiled objects from the main branch through ccache.
 
 
 ## Nightly reliability matrix

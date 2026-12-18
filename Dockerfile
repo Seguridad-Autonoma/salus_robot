@@ -84,6 +84,11 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 ENV RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 
+# Only CI enables the compiler launchers via .github/compose.ci.yaml.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ccache \
+    && rm -rf /var/lib/apt/lists/*
+
 ARG USERNAME=ros
 ARG USER_UID=1000
 ARG USER_GID=1000

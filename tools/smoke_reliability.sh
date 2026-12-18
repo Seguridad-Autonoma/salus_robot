@@ -79,6 +79,11 @@ for ((attempt = 1; attempt <= repetitions; attempt++)); do
   write_summary running
 done
 
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+  printf '### %s\n\nPassed %s/%s · Failed %s · First seed %s\n' \
+    "$scenario_id" "$passed" "$repetitions" "$failed" "$sensor_seed_base" >> "$GITHUB_STEP_SUMMARY"
+fi
+
 if ((failed > 0)); then
   write_summary failed
   printf 'Nightly reliability failed: scenario=%s passed=%s failed=%s\n' \

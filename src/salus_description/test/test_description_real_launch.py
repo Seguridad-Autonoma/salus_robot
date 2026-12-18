@@ -174,7 +174,7 @@ def _all_transforms(messages: list[TFMessage]):
 
 
 def test_description_real_publishes_only_the_required_static_tf(tmp_path) -> None:
-    os.environ["ROS_DOMAIN_ID"] = str(1 + (os.getpid() % 230))
+    os.environ["ROS_DOMAIN_ID"] = str(1 + (os.getpid() % 9))
     rclpy.init()
     probe = TfRuntimeProbe()
     executor = SingleThreadedExecutor()
