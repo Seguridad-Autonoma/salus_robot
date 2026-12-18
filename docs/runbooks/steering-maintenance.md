@@ -382,3 +382,70 @@ No hay escrituras a disco por muestra ni tráfico UART adicional.
 Si la sesión termina por otra excepción, consultar también la línea
 `Continuous patrol ended`. El diagnóstico no modifica el veto, los tiempos
 de elegibilidad ni la protección de 400 ms de la ESP32.
+
+### Adquisición de PWM para el modelo de dirección
+
+El script independiente `tools/capture_steering_pwm.py` usa el servicio de la
+Jetson. No requiere reinstalar ROS ni cambiar firmware en la pareja probada
+con ESP32 7f0766ab. No mueve el vehículo ni activa la compensación.
+Operar únicamente bajo supervisión, con E-stop físico accesible, tras las
+comprobaciones de banco de esta guía. Confirmar servicio, pareja, misión,
+estado, ausencia de otro cliente y espacio libre antes de iniciar.
+Conservar el comando y la salida del supervisor continuo junto al diario
+de la unidad. Los mensajes ACTIVA/FIN se imprimen en stderr y no se debe
+suponer que se encuentran en /rosout.
+
+Ejemplo desde el checkout local, en Bash. Usar el mismo directorio D en
+ambas terminales. Iniciar bag una sola vez en la primera y mantenerla abierta.
+
+```bash
+D=/ros2_ws/state/pwm-$(date +%s)
+echo "$D"
+pwm_campo() {
+  local op=$1
+  shift
+  [[ $D =~ ^/ros2_ws/state/pwm-[0-9]+$ ]] || return 2
+  local args
+  printf -v args ' %q' "$op" "$D" "$@"
+  ssh jetson "docker exec -i salus-robot-real-runtime bash -c 'source /ros2_ws/install/setup.bash && python3 -$args'" <tools/capture_steering_pwm.py
+}
+pwm_campo bag
+```
+
+Esperar las suscripciones y comprobar que crecen los archivos de registro.
+Ejecutar solamente la opción correspondiente en la segunda terminal tras
+definir allí la función y el mismo D. El parámetro de supervisión expresa
+una confirmación actual del operador. No programar su ejecución al arranque.
+
+* **PI original.** En una recta estable, `pwm_campo base --count 2 --estop-accessible`.
+  El disparo manual es del registro, no del mando. Captura 64 ciclos previos
+  y 64 posteriores, con descarga por índice a continuación. Reservar unos
+  40 segundos por ventana. Si deja de cumplirse la condición de recta antes
+  de otra toma, la secuencia termina. El último bloque permanece en RAM.
+* **Adaptativo.** Empezar con búfer libre. En una recta supervisada ejecutar
+  `pwm_campo arm --estop-accessible` inmediatamente antes de iniciar la sesión
+  continua autorizada por separado. Solo arma el disparo por inversión
+  directa del signo de dirección. No detecta un paso intermedio por cero.
+  No consultar ni descargar durante la sesión. Tras su salida confirmar
+  modo 0 y ejecutar `pwm_campo fetch --estop-accessible` si quedó congelada.
+  Si no hubo disparo, no existe una ventana completa. No dar por activa la
+  compensación por el mero hecho de haber armado la captura.
+* **Conservación.** La herramienta no inicia una serie sobre un búfer ocupado.
+  Ante un fallo de descarga, conservar el bloque y repetir fetch tras verificar
+  estado. Antes de liberar la última ventana para otra serie, verificar el
+  JSON con `python3 tools/capture_steering_pwm.py verify archivo.json`, guardar
+  copia y usar el subcomando desarmar de steering_maintenance. No borrar un
+  bloque pendiente. Al finalizar, enviar SIGINT solo al PID identificado
+  en bag.pid dentro del contenedor tras verificar su comando y directorio.
+  Comprobar metadata.yaml. Guardar el diario de salus-robot-real en formato
+  short-unix desde el inicio hasta el cierre y conservar el conjunto en privado.
+
+Cruzar los tiempos de cada JSON con los eventos del controlador y los datos
+de la bolsa. Las listas de comandos de fetch se obtienen al descargar y
+pueden ser posteriores a la captura. Usar la bolsa para esa alineación.
+Los ciclos ESP32 son de 16 bits y su período nominal es 30 ms. A los 32,8 min
+puede confundirse una vuelta del contador. Descargar pronto y contrastar
+anchors.jsonl y la correlación de ángulos con la telemetría. Excluir intervalos
+ambiguos, pausas, maniobras manuales, límites y datos inválidos. Los valores
+de PWM son porcentajes ordenados al puente, no mediciones eléctricas. El
+formato no distingue por sí solo una propuesta de compensación del PI.
