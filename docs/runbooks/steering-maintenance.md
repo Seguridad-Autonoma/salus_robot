@@ -188,9 +188,11 @@ ensayo. No reactivar una sesión vencida automáticamente.
 
 La opción de Jetson `--recuperar-vencimiento` de `compensar-patrulla` está
 desactivada por defecto. No cambia los 400 ms en la ESP32. Al vencer se
-pierde la autorización y vuelve el PID base. Solo se considera una nueva
-sesión tras rechazo explícito v4 de una renovación activa, modo cero,
-motivo 3 y token sucesor exacto. No se recupera una solicitud inicial,
+pierde la autorización y vuelve el PID base. Una renovación activa admite recuperación tras rechazo explícito v4 o
+si el controlador retiró el ticket exacto sin intentar escribir antes de 80 ms.
+En este último caso se requieren dos lecturas v4 separadas por al menos
+260 ms con modo cero, motivo 3 y token sucesor exacto. No se retransmite
+la orden. Una escritura parcial o sin respuesta sigue siendo terminal. No se recupera una solicitud inicial,
 una pausa, un rechazo distinto, un silencio ni un corte del cliente.
 
 El cliente exige continuidad de la acción y del contador de resultados de

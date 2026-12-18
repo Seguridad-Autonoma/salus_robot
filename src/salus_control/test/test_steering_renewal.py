@@ -130,3 +130,11 @@ def test_ack_after_deadline_is_not_a_success(bench):
         b'\xf2' + transport.encode_request(b.ticket, 14, reply)[2:])
     with pytest.raises(ValueError, match='no acknowledgement'):
         b.client.steering_transaction(b.ticket, 14, b.payload)
+
+
+def test_slow_drain_uses_remaining_slot_once(bench):
+    bench.busy = .007
+    bench.client._tx_loop()
+    assert bench.drive == pytest.approx([i*.02 for i in range(6)])
+    assert len(bench.writes) == 1
+    assert .007 <= bench.writes[0][0] <= .012

@@ -110,6 +110,11 @@ class Observer:
                         and response.error == "steering UART transaction already pending"):
                     self.wait(0.03)
                     continue
+                if (operation == steering_observer.CONFIGURE and req.ticket
+                        and response.error == (
+                            f"steering UART ticket {req.ticket}: not sent before dispatch deadline"
+                        )):
+                    raise steering_observer.NotDispatched(response.error)
                 raise RuntimeError(response.error)
             if not response.pending:
                 return bytes(response.payload)

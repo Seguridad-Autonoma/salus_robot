@@ -296,10 +296,12 @@ class CommsClient:
             return ticket, None
 
     def _send_steering_request(self, next_tick: float) -> None:
-        # The motion write may still be draining. Look once more *before*
-        # the next tick, without holding locks or retransmitting any bytes.
-        if self._try_steering_write(next_tick) and not self._stop_event.wait(0.002):
-            self._try_steering_write(next_tick)
+        # Poll only before the first write. Keep the 8 ms motion reserve
+        # and the original send deadline, even after a delayed wakeup.
+        for _ in range(5):
+            if not self._try_steering_write(next_tick) or self._stop_event.wait(0.002):
+                return
+        self._try_steering_write(next_tick)
 
     def _try_steering_write(self, next_tick: float) -> bool:
         """Return true only when the port was busy before any write was attempted."""

@@ -130,3 +130,26 @@ def test_stop_during_handshake_vetoes_restart():
     with pytest.raises(RuntimeError, match="no longer confirmed"):
         observer.observe(client, "patrulla", None, lambda: client.now)
     assert client.events == [(42, 1), (42, 2)]
+
+
+@pytest.mark.parametrize("fault", ["unsent", "timeout", "wrong_token", "brake", "paused", "initial"])
+def test_dispatch_recovery(fault):
+    client = Patrol()
+    request = client.request
+
+    def dispatch(op, payload=b""):
+        result = request(op, payload)
+        if op == 14 and len(client.events) == (1 if fault == "initial" else 2):
+            if fault == "timeout":
+                raise RuntimeError("no acknowledgement before timeout")
+            if fault == "wrong_token":
+                client.status = reply(0, 0, 3, 44)
+            client.brake = fault == "brake"
+            raise observer.NotDispatched("dispatch deadline")
+        return result
+
+    client.pause = fault == "paused"
+    client.request = dispatch
+    with pytest.raises(RuntimeError):
+        observer.observe(client, "patrulla", None, lambda: client.now)
+    assert ((43, 1) in client.events) == (fault == "unsent")

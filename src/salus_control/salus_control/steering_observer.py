@@ -38,7 +38,11 @@ def stop(request, token=None):
     return after
 
 
-def _recover(client, token, clock):
+class NotDispatched(RuntimeError):
+    """Controller retired this ticket before any UART write."""
+
+
+def _recover(client, token, clock, *, unsent=False):
     guard = client.recovery
     guard.begin(clock())
     client.wait(1.25)
@@ -52,6 +56,11 @@ def _recover(client, token, clock):
     successor = (token + 1) & 0xffffffff or 1
     if state(client.request) != dict(mode=0, reason=3, token=successor, version=4):
         raise RuntimeError("expiry no longer confirmed")
+    if unsent:
+        # No rejection frame. Require two matching independent expiry reads.
+        client.wait(0.26)
+        if state(client.request) != dict(mode=0, reason=3, token=successor, version=4):
+            raise RuntimeError("dispatch expiry changed during verification")
     guard.verify(clock())
     client.check_autonomous(start=True)
     if client.active_code() == 255:
@@ -113,7 +122,16 @@ def observe(client, mode, seconds, clock=time.monotonic):
             profile = 5 if patrol else 4 if active else MODES[mode]
             seq = seq % 65535 + 1
             payload = struct.pack("<IHBB", token, seq, profile, code)
-            raw = client.request(CONFIGURE, payload)
+            try:
+                raw = client.request(CONFIGURE, payload)
+            except NotDispatched:
+                if not recovery or seq <= 1 or paused:
+                    raise
+                print("Patrol renewal unsent, checking expiry", file=sys.stderr, flush=True)
+                token = _recover(client, token, clock, unsent=True)
+                seq = 0
+                last = clock()
+                continue
             if (recovery and seq > 1 and not paused
                     and expired_reply(raw, token)):
                 token = _recover(client, token, clock)
