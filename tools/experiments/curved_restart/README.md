@@ -161,3 +161,14 @@ Se mantienen la persistencia de 1,5 s, el freno, los controles de datos y
 el reintento independiente antes de evaluar el desvío. El resto de las
 esperas conserva su configuración. Comparar con un build sin la opción
 manteniendo el mismo valor de `SALUS_POLO_SHORT_DIRECT` en ambos.
+
+### Liberación asíncrona y zona curva
+
+Una orden guardada antes de llegar la validación del arco puede haber
+pasado solo por el rectángulo. El temporizador vuelve a contar los retornos
+del barrido actual sobre la curva autorizada antes de usar esa orden.
+Con tres o más retornos, un barrido ausente, vacío, vencido o en otro
+marco, mantiene la retención. Se vuelve a comprobar la edad de la orden
+tras recorrer el barrido. La validación del arco, el permiso de un uso y
+el resto de los controles siguen siendo necesarios. Los casos de
+`check_rearm.py` prueban ambas vías de liberación en el build aislado.

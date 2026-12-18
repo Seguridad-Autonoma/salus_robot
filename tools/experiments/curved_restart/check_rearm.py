@@ -127,3 +127,40 @@ def test_old_plan_cannot_request_a_permission():
     node._restart_plan_sequence = msg.plan_sequence = 8
     node._request_restart_validation_locked(msg)
     node._restart_client.call_async.assert_not_called()
+
+
+@pytest.mark.parametrize("case", ["blocked", "clear", "stale", "wrong_frame", "empty", "missing"])
+def test_timer_rechecks_curved_scan_before_consuming_permission(case):
+    # Rectangle misses these points. They lie in the swept zone of the turn.
+    from zone import in_slow_zone
+    route, _, _ = setup_transition()
+    node = stopped()
+    node._waypoint_hold_id = "early-1"
+    route._permit_pub.publish = node._on_waypoint_permit
+    route._publish_bypass_permit()
+    node._arbiter.latch_predicted_collision()
+    node._restart_pending = None
+    node._sim_scan.angle_min = .76
+    node._sim_scan.ranges = [4.6] * 11
+    assert not in_slow_zone(3.3, 3.2, .3, held=True, stopped=True, validated=False)
+    assert in_slow_zone(3.3, 3.2, .3, held=True, stopped=True, validated=True)
+    cmd = command(1.2)
+    cmd.angular.z = .36
+    node._on_safe(cmd)
+    assert node._last_safe.linear.x == 1.2
+    assert node._publish.call_args.args[0].brake_pct == 100
+    node._restart_permission = (.3, 9.99, 3, 12_200_000_000)
+    if case == "clear":
+        node._sim_scan.angle_min = -.76
+    elif case == "stale":
+        node._restart_scan_stamp_ns = 11_749_000_000
+    elif case == "wrong_frame":
+        node._sim_scan.header.frame_id = "map"
+    elif case == "empty":
+        node._sim_scan.ranges = []
+    elif case == "missing":
+        node._sim_scan = None
+    node._check_early_restart()
+    assert node._arbiter.predicted_collision_latched == (case != "clear")
+    assert node._publish.call_args.args[0].twist.linear.x == (1.2 if case == "clear" else 0.)
+    assert node._event.call_count == int(case == "clear")

@@ -207,3 +207,21 @@ y reintento transcurrieron 9,801 s simulados en el segundo recorrido.
 La siguiente prueba acota esa espera solo en la copia de Gazebo con
 `--clearance-retry`. Se conserva el reintento independiente porque los
 mensajes PathHealth carecen de identificador de objetivo.
+
+### Resultado del primer reintento corto y revisión del arranque
+
+En 1101dd5, ×2, la espera inicial bajó de 9,801 a 1,107 s simulados.
+GridBased falló una vez tras 6,039 s reales. El desvío se autorizó a
+94,974 s. La primera orden de 1,2 m/s fue interrumpida por freno unos
+105 ms simulados después, antes de los 350 ms de resistencia estática.
+El rectángulo registró cero retornos antes de la validación y la siguiente
+evaluación curva contó once. El modelo permaneció detenido hasta el corte
+del ensayo a 420 s reales. No se registró WP37. Esta corrida no permite
+atribuir el bloqueo al cambio de espera ni demostrar una salida segura.
+
+En la prueba aislada con el mismo barrido sintético, el temporizador
+liberaba una orden retenida al validar la curva aunque hubiera retornos
+dentro de ella. El parche de Gazebo ahora aplica la misma comprobación de
+zona al temporizador y a la entrada de órdenes. La prueba dinámica debe
+distinguir la inhibición justificada de la recuperación física y registrar
+los barridos para reconstruir la geometría. No se modificó el servicio real.
