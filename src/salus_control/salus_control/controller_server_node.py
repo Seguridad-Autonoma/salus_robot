@@ -15,6 +15,7 @@ from salus_interfaces.msg import (
     VehicleCommand,
 )
 from salus_interfaces.srv import SetSimBatteryPreset, SetSimBatteryState, SteeringMaintenance
+from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import BatteryState
@@ -79,6 +80,7 @@ class ControllerServerNode(Node):
         self.declare_parameter("max_reverse_mps", 1.30)
         self.declare_parameter("control_hz", 30.0)
         self.declare_parameter("telemetry_pub_hz", 10.0)
+        self.declare_parameter("enable_wheel_samples", False)
         self.declare_parameter("auto_timeout_s", 0.7)
         self.declare_parameter("vx_deadband_mps", 0.10)
         self.declare_parameter("vx_min_effective_mps", 0.75)
@@ -402,6 +404,13 @@ class ControllerServerNode(Node):
         self._drive_telemetry_pub = self.create_publisher(
             DriveTelemetry, "/controller/drive_telemetry", 10
         )
+        self._wheel_pub = None
+        if self._transport_backend == "uart" and self.get_parameter("enable_wheel_samples").value:
+            self._wheel_pub = self.create_publisher(
+                DriveTelemetry, "/controller/wheel_samples", 1
+            )
+            self._last_wheel_rx = None
+            self.create_timer(0.05, self._wheel_tick)
         self._battery_state_pub = self.create_publisher(
             BatteryState, self._battery_state_topic, 10
         )
@@ -1027,6 +1036,33 @@ class ControllerServerNode(Node):
         msg.data = json.dumps(payload, ensure_ascii=True)
         self._telemetry_pub.publish(msg)
 
+        self._drive_telemetry_pub.publish(self._drive_message(telemetry, command_state))
+
+        if battery_msg is not None:
+            self._battery_state_pub.publish(battery_msg)
+        if battery_guard_msg is not None:
+            self._battery_guard_pub.publish(battery_guard_msg)
+
+    def _wheel_tick(self) -> None:
+        telemetry = self._client.get_latest_telemetry()
+        if telemetry is None:
+            return
+        rx = telemetry.rx_monotonic_s
+        age = time.monotonic() - rx
+        if not math.isfinite(age) or age < 0.0:
+            return
+        fresh = age <= self._telemetry_stale_timeout_s
+        if fresh and self._last_wheel_rx is not None and rx <= self._last_wheel_rx:
+            return
+        msg = self._drive_message(telemetry, self._client.get_command_state())
+        if msg.fresh:
+            # Approximate UART receive time in the physical ROS clock domain.
+            msg.stamp = (self.get_clock().now() - Duration(seconds=age)).to_msg()
+            self._last_wheel_rx = rx
+        # Preserve the existing zero-velocity handling for stale telemetry.
+        self._wheel_pub.publish(msg)
+
+    def _drive_message(self, telemetry, command_state) -> DriveTelemetry:
         drive_msg = DriveTelemetry()
         drive_msg.stamp = self.get_clock().now().to_msg()
         telemetry_age_s = None
@@ -1057,12 +1093,7 @@ class ControllerServerNode(Node):
         drive_msg.brake_applied_pct = (
             int(telemetry.brake_applied_pct) if telemetry is not None else 0
         )
-        self._drive_telemetry_pub.publish(drive_msg)
-
-        if battery_msg is not None:
-            self._battery_state_pub.publish(battery_msg)
-        if battery_guard_msg is not None:
-            self._battery_guard_pub.publish(battery_guard_msg)
+        return drive_msg
 
     def destroy_node(self) -> bool:
         if getattr(self, "_patrol", None):

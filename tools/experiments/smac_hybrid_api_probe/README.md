@@ -99,3 +99,53 @@ en el índice 20. Guarda audit.json y runtime.log y detiene solo ese contenedor
 si se acredita la vuelta. Si vence el plazo o falla la auditoría, revisar los
 registros. La cobertura por sí sola no acredita seguridad ni continuidad.
 Inspeccionar también decisiones, eventos, intervalos de scan y movimiento.
+
+### Desvío de puntos de tránsito en Gazebo
+
+Para ensayos dirigidos con HOME simulado en el primer punto y sin conectores,
+ejecutar el monitor de Polo con `python3 tools/polo/patrol.py --sim-patrol`
+dentro del contenedor aislado de simulación, con el perfil montado en `/polo`.
+El monitor solicita una patrulla al coordinador. Conserva el orden del recorrido
+al iniciar JOIN_LOOP después del último índice. La ruta en bucle independiente
+que envía el monitor por defecto carece de patrulla asociada y queda excluida
+del desvío de tránsito.
+
+Comprobar que el punto pertenezca a una patrulla activa, sea de tránsito, sin
+acciones ni rumbo obligatorio, y que los eventos correspondan a la misma
+misión e iteración. Registrar el rechazo y el reintento por separación o
+NO_VALID_PATH, o la decisión terminal de maniobra PLANNER_LOOP o
+PLANNER_U_TURN. Un rechazo de la sonda DirectCandidate por sí solo no basta.
+Verificar WAYPOINT_BYPASS_PREVIEW_STARTED, COLLISION_HOLD_RELEASED y
+WAYPOINT_BYPASS_PREVIEW_ACCEPTED. Mantener aparte WAYPOINT_OCCUPIED.
+
+Después de la liberación, exigir odometría nueva y vigente dentro del radio
+intermedio de 2,5 m para acreditar el punto original con ROUTE_CHECKPOINT_REACHED.
+Si nunca entró en el radio, esperar ROUTE_CHECKPOINT_SKIPPED al acreditar el
+sucesor. Si se detiene antes y no hubo visita, el original sigue pendiente.
+Un plan aceptado por sí solo no demuestra que la zona crítica permita el
+rearranque. Comparar /scan_clean, la velocidad limitada, la odometría y la
+velocidad física de Gazebo.
+
+#### Ensayo WP36 del 17/12/2026
+
+Con penalización 3,50, el plan a WP37 pasó la evaluación offline en las
+47 capturas de aproximación y las 14 del bloqueo. Se reconstruyó el rumbo
+de aproximación a partir de los planes. Dos inicios excedían los 18 m.
+Al alimentar el detector con muestras ideales del plan, 42 de los 59 casos
+restantes entraban en el radio y 17 quedaban fuera. Esto no reproduce el
+seguimiento físico, el mapa local ni la autorización de la transición.
+En los 24 casos históricos se conservaron los puntos del plan y el resultado
+del verificador (23 aceptaciones y un rechazo por separación).
+
+Gazebo a x1,5, mismo mundo y obstáculos, inicio detenido en el primer
+reintento (420,066 m, −184,129 m, rumbo estimado −2,866 rad). Se rotaron los
+51 puntos para comenzar en WP36 en JOIN_LOOP. Se regeneraron los costmaps.
+Ambos ensayos reprodujeron el rechazo por separación y autorizaron el
+desvío. No se reprodujo la decisión terminal de giro de la patrulla original.
+
+- Primer ensayo. Dos órdenes finales de cero y un límite posterior de
+  1,0 m/s dejaron el arranque retenido. Fin por 120 s sin progreso, sin
+  acreditar ni saltar WP36.
+- Repetición aislada. Distancia mínima por odometría de 2,73 m a WP36.
+  A los 122,265 s simulados se registraron el salto de WP36 y la llegada
+  a WP37. No se determinó el origen de las órdenes cero del primer ensayo.

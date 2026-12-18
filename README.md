@@ -10,6 +10,29 @@ Monorepo ROS 2 del robot terrestre autónomo SALUS.
 > el sistema completo todavía no es operativo ni debe usarse para mover el
 > vehículo.
 
+## Gazebo con Cyclone DDS
+
+La imagen de desarrollo y Docker Compose usan `rmw_cyclonedds_cpp` por
+defecto para las simulaciones, igual que la Jetson. Desde la raíz del
+repositorio, actualizá la imagen y verificá el transporte antes de iniciar
+Gazebo. Usá un entorno de simulación separado del rover.
+
+```bash
+./tools/up.sh
+docker compose exec ros2 bash -lc 'source /opt/ros/humble/setup.bash && python3 -c "from rclpy.utilities import get_rmw_implementation_identifier as rmw; print(rmw())"'
+./tools/sim.sh --headless
+```
+
+El resultado esperado es `rmw_cyclonedds_cpp`. En instalaciones nativas
+de Ubuntu 22.04 con Humble, instalá `ros-humble-rmw-cyclonedds-cpp` y
+ejecutá `export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp` en cada terminal
+antes de iniciar ROS, RViz y los observadores. Al cambiar de transporte
+reiniciá el daemon de la CLI con `ros2 daemon stop` y volvé a lanzar los
+procesos de simulación. Para una comparación explícita con Fast DDS en
+Compose, usá `RMW_IMPLEMENTATION=rmw_fastrtps_cpp ./tools/sim.sh --headless`.
+Los perfiles de red aislada y la velocidad ×2 se explican en la
+[guía de Polo](docs/SIMULACION_PATRULLA_POLO.md#transporte-en-el-contenedor-aislado-de-polo).
+
 ## Objetivo
 
 Reconstruir el stack de SALUS con límites claros entre hardware, localización,

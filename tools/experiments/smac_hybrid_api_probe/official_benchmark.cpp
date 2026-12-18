@@ -128,14 +128,13 @@ int main(int argc, char ** argv)
           destination->updateOrigin(meta.at("origin_x"), meta.at("origin_y"));
           if (destination->getOriginX() != master->getOriginX() ||
             destination->getOriginY() != master->getOriginY()) {throw std::runtime_error("origin mismatch");}
-          transform.transform(snapshot, 1200, 1200, .25, 2., .9, .43,
-            destination->getCharMap(), snapshot.size());
           unsigned int gx, gy;
           const auto & goal = item.at("goals").at(0);
           if (!destination->worldToMap(goal[0], goal[1], gx, gy)) {
             throw std::runtime_error("goal outside fixture");
           }
-          transform.normalize_goal(snapshot, destination->getCharMap(), snapshot.size(),
+          transform.transform(snapshot, 1200, 1200, .25, 2., .9, .43,
+            destination->getCharMap(), snapshot.size(),
             destination->getIndex(gx, gy));
           prepared = Clock::now();
         }

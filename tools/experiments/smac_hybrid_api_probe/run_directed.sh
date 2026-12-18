@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run from the repository root, with a previously built private Polo workspace.
 set -euo pipefail
+source tools/polo/dds_profile.sh
 profile=$(realpath "${1:?private Polo profile}")
 trial=$(realpath "${2:?Polo trial with Release build and install}")
 replay=$(realpath "${3:?directory containing val.json}")
@@ -9,6 +10,7 @@ enabled=${5:-true}
 d=$(mktemp -d /tmp/salus-directed-XXXXXXXX)
 probe=tools/experiments/smac_hybrid_api_probe
 python "$probe/prepare_gazebo.py" "$replay" "$profile" "$d" "$mode" --lateral "${6:-0}" --heading-deg "${7:-0}"
+polo_set_trial_speed "$d/replay.world"
 sed '/^req = polo_request/a req.loop = False' tools/polo/patrol.py > "$d/patrol.py"
 cat > "$d/run.sh" <<'EOF'
 set -e
@@ -24,7 +26,7 @@ EOF
 echo "$d"
 docker run -d --name "$(basename "$d")" --network none --shm-size=1g \
   -e SALUS_SIM_CONTINUITY=true -e SALUS_PLANNER_CLEARANCE="$enabled" \
-  -e FASTRTPS_DEFAULT_PROFILES_FILE=/ros2_ws/tools/polo/fastdds_udp.xml \
+  "${polo_dds_args[@]}" \
   -e ROS_DOMAIN_ID=118 -e ROS_LOCALHOST_ONLY=0 -e LIBGL_ALWAYS_SOFTWARE=1 \
   -v "$PWD:/ros2_ws:ro" -v "$d:/polo:ro" -v "$d:/trial" \
   -v "$trial/install:/trial/install:ro" -v "$trial/build:/trial/build:ro" \

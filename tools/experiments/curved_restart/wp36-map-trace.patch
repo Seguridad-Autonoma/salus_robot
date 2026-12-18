@@ -1,0 +1,100 @@
+--- a/src/salus_navigation/salus_navigation/restart_clearance.py
++++ b/src/salus_navigation/salus_navigation/restart_clearance.py
+@@ -2,6 +2,10 @@
+
+ from dataclasses import dataclass
+ import math
++import re
++from array import array
++
++_BLOCKED = re.compile(rb'[\xfd-\xff]')
+ from typing import TYPE_CHECKING
+
+ if TYPE_CHECKING:
+@@ -22,7 +26,7 @@
+         return self.speed_mps * self.reaction_s + self.speed_mps**2 / (2 * self.deceleration_mps2)
+
+
+-def footprint_cells(grid, x, y, yaw, separation):
++def footprint_cells(grid, x, y, yaw, separation, *, blocked_only=False):
+     # The footprint extends farther forward of base_footprint than backward.
+     cos_yaw, sin_yaw = math.cos(yaw), math.sin(yaw)
+     center_x = x + .465 * cos_yaw
+@@ -40,9 +44,17 @@
+     # Test the footprint axes against occupied grid squares in the bounding box.
+     cell_projection = grid.resolution * (abs(cos_yaw) + abs(sin_yaw)) / 2
+     cells = []
++    data = grid.data
++    fast = blocked_only and (isinstance(data, (bytes, bytearray)) or
++                             isinstance(data, array) and data.typecode == 'B')
+     for row in range(bottom, top + 1):
+         dy = grid.origin_y + (row + .5) * grid.resolution - center_y
+-        for col in range(left, right + 1):
++        offset = row * grid.width
++        cols = range(left, right + 1)
++        if fast:
++            cols = (m.start() - offset for m in
++                    _BLOCKED.finditer(data, offset + left, offset + right + 1))
++        for col in cols:
+             dx = grid.origin_x + (col + .5) * grid.resolution - center_x
+             if (abs(dx * cos_yaw + dy * sin_yaw) <= half_length + cell_projection
+                     and abs(-dx * sin_yaw + dy * cos_yaw) <= half_width + cell_projection):
+@@ -51,7 +63,7 @@
+
+
+ def _rectangle_is_free(grid, x, y, yaw, separation):
+-    cells = footprint_cells(grid, x, y, yaw, separation)
++    cells = footprint_cells(grid, x, y, yaw, separation, blocked_only=True)
+     return cells is not None and all(cost < 253 for cost in cells)
+
+
+--- a/src/salus_navigation/salus_navigation/path_health.py
++++ b/src/salus_navigation/salus_navigation/path_health.py
+@@ -622,6 +622,18 @@
+                     PathHealth.STOP_AND_WAIT,
+                     f"tf_unavailable:{type(exc).__name__}",
+                     float("inf"), 0, 0, 0.0)
++        if candidate and self._costmap is not None:
++            import json
++            import pathlib
++            g = self._costmap
++            base = pathlib.Path('/trial/maps') / f'check_{time.time_ns()}'
++            base.with_suffix('.bin').write_bytes(bytes(g.data))
++            base.with_suffix('.json').write_text(json.dumps(dict(
++                stamp=g.stamp_s, evaluation=now_s, frame=self._costmap_frame,
++                size=[g.width,g.height], origin=[g.origin_x,g.origin_y],
++                resolution=g.resolution, context=request.context, reason=result.reason,
++                state=result.state, path_frame=path_frame,
++                path=[[p.pose.position.x,p.pose.position.y] for p in request.path.poses])))
+         if probe:
+             response.health.state = result.state
+             response.health.reason = result.reason
+--- a/src/salus_navigation_costmap/src/clearance_aware_smac_planner.cpp
++++ b/src/salus_navigation_costmap/src/clearance_aware_smac_planner.cpp
+@@ -1,3 +1,5 @@
++#include <fstream>
++#include <iomanip>
+ #include <cmath>
+ #include <memory>
+ #include <mutex>
+@@ -128,6 +130,19 @@
+     costs_.transform(snapshot_, width, height, resolution_, radius_, scale_, .43,
+       target->getCharMap(), snapshot_.size(), target->getIndex(gx, gy));
+-    return planner_->createPlan(start, goal);
++    const auto stamp = master_->get_clock()->now().nanoseconds();
++    const auto path = "/trial/maps/grid_" + std::to_string(stamp);
++    std::ofstream raw(path + ".bin", std::ios::binary);
++    raw.write(reinterpret_cast<const char *>(snapshot_.data()), snapshot_.size());
++    raw.write(reinterpret_cast<const char *>(target->getCharMap()), snapshot_.size());
++    std::ofstream meta(path + ".txt");
++    meta << std::setprecision(17) << width << " " << height << " " << resolution_
++         << " " << x << " " << y << " " << start.pose.position.x << " " << start.pose.position.y
++         << " " << goal.pose.position.x << " " << goal.pose.position.y << "\n";
++    auto result = planner_->createPlan(start, goal);
++    for (const auto & p : result.poses) {
++      meta << p.pose.position.x << " " << p.pose.position.y << "\n";
++    }
++    return result;
+   }
+
+ private:

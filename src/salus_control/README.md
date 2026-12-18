@@ -151,3 +151,23 @@ recuperación exige una nueva respuesta HTTP 204 del endpoint.
 El [diagnóstico de fricción](../../docs/runbooks/steering-maintenance.md)
 reutiliza SteeringMaintenance y el único propietario de UART. Permanece
 inactivo al arrancar. La extensión v4 permite compensación explícita con ensayo de hasta 60 s (modo 4) o patrulla renovable (modo 5).
+
+## Recepción UART
+
+El receptor espera un byte al quedar inactivo y procesa hasta 128 bytes
+disponibles por lectura. Conserva los fragmentos entre lecturas y el timeout
+de 50 ms. La publicación ROS mantiene su frecuencia. El contador
+`rx_parse_drops` contabiliza bytes descartados durante la resincronización.
+Ver [ensayos y límites de la recepción UART](../../docs/migration-evidence/intent/uart-bounded-rx.md).
+
+## Muestras de ruedas
+
+El parámetro booleano `enable_wheel_samples` vale `false` por defecto.
+El perfil integrado `real_mvp.launch.py` lo activa para el transporte UART.
+El controlador publica `salus_interfaces/msg/DriveTelemetry` en
+`/controller/wheel_samples` para el único adaptador Ackermann. El publicador
+usa QoS fiable, volátil, profundidad 1 durante la vida del nodo. Cada 50 ms
+toma la última recepción nueva. Una lectura repetida no renueva el movimiento.
+Al vencer la frescura sigue enviando el indicador `fresh=false` para que el
+adaptador publique velocidad cero. La telemetría general continúa a 10 Hz.
+Ver [pruebas y límites](../../docs/migration-evidence/intent/wheel-samples-20hz.md).
