@@ -10,7 +10,7 @@ from nav_msgs.msg import Odometry, Path as Plan
 from rcl_interfaces.msg import Log
 import rclpy
 from rclpy.qos import qos_profile_sensor_data
-from salus_interfaces.msg import CmdVelFinal, DriveTelemetry, NavEvent, PathHealth, WaypointArrival
+from salus_interfaces.msg import ControllerPathEvent, CmdVelFinal, DriveTelemetry, NavEvent, PathHealth, WaypointArrival
 from sensor_msgs.msg import LaserScan
 
 from fixture import model
@@ -82,7 +82,7 @@ def roslog(m):
     global adoption
     if 'SUCCESSOR_ADOPTION ' in m.msg:
         adoption = now()
-    if any(k in m.msg for k in ('SUCCESSOR_', 'SLOW_REPLAN', 'POLO_MOTION')) or m.level >= 30:
+    if any(k in m.msg for k in ('SUCCESSOR_', 'SLOW_REPLAN', 'POLO_MOTION', 'SALUS_PLAN ')) or m.level >= 30:
         log('notice', m.name, m.msg)
 
 
@@ -102,6 +102,12 @@ def plan(m):
     key = stamp(m.header.stamp)
     log('plan', points, key, m.header.frame_id)
     if points and m.header.frame_id == 'map':
+        if case.get('reentry'):
+            goal = case['route'][4]
+            i = min(range(len(points)), key=lambda j: math.dist(points[j], goal))
+            if math.dist(points[i], goal) <= 1.2:
+                q = m.poses[i].pose.orientation
+                log('wp3', key, math.degrees(math.atan2(2*q.w*q.z, 1-2*q.z*q.z)))
         plans[key] = (now(), points[-1])
         check_removal()
 
@@ -147,6 +153,12 @@ sub(Odometry, '/simulation/ground_truth', pose)
 sub(Odometry, '/odometry/global', lambda m: log('odom', m.pose.pose.position.x,
                                               m.pose.pose.position.y, stamp(m.header.stamp)))
 sub(Plan, '/plan', plan)
+if case.get('reentry'):
+    sub(ControllerPathEvent, '/controller_server/path_events',
+        lambda m: log('controller_plan', stamp(m.path_header.stamp))
+        if m.kind == ControllerPathEvent.PLAN_RECEIVED else None)
+    sub(Plan, '/route_executor/active_chunk_path',
+        lambda m: log('chunk_path', [[p.pose.position.x, p.pose.position.y] for p in m.poses]))
 sub(Log, '/rosout', roslog)
 sub(WaypointArrival, '/controller_server/waypoint_arrival', adopted)
 sub(LaserScan, '/scan_clean', scan)

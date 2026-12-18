@@ -20,6 +20,10 @@
     "ancho85":{"source":"sensibilidad, ancho aparente 8.5 m","expect":"izquierda y retorno","edges":[[35,-3.35,110,0.2],[35,5.35,110,0.2]],"boxes":[[29.5,-1.55,9,2.5]]},
     "ancho60":{"source":"sensibilidad de paso reducido, sin inferir pavimento","expect":"izquierda y retorno","edges":[[35,-3.35,110,0.2],[35,2.85,110,0.2]],"boxes":[[29.5,-1.55,9,2.5]]},
     "retirada_lateral":{"version":3,"source":"sintético sobre caso lateral","expect":"continuar sin retorno","trigger":"adopted_successor","boxes":[[29.5,-1.55,9,2.5]]},
-    "repentino":{"version":3,"source":"sintético","expect":"evitar obstáculo nuevo","trigger":"x12","boxes":[[25,0,2,2]]}
+    "repentino":{"version":3,"source":"sintético","expect":"evitar obstáculo nuevo","trigger":"x12","boxes":[[25,0,2,2]]},
+    "reingreso_wp2_libre":{"reentry":"libre","source":"WP2 · trayectoria medida y entorno hipotético","expect":"acreditar WP0 a WP4","boxes":[]},
+    "reingreso_wp2_camion":{"reentry":"camion","source":"WP2 · trayectoria medida y entorno hipotético","expect":"omitir solo WP1 ocupado y continuar a WP4","boxes":[[61.22,-8.63,2.5,13]]},
+    "reingreso_wp2_retraido":{"reentry":"retraido","source":"WP2 · trayectoria medida y entorno hipotético","expect":"omitir solo WP1 ocupado y continuar a WP4","boxes":[[61.22,-9.63,2.5,13]]},
+    "reingreso_wp2_cierre":{"reentry":"cierre","source":"WP2 · trayectoria medida y entorno hipotético","expect":"bloqueo y parada observable","boxes":[[61.22,-4.5,2.5,35]]}
   }
 }

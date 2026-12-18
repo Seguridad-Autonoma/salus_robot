@@ -88,3 +88,28 @@ class Tests(unittest.TestCase):
         self.assertEqual(check('cierre'), 'inconcluso')
         self.assertEqual(check('cierre',True,True), 'éxito')
         self.assertEqual(check('retirada',True), 'inconcluso')
+
+    def test_reentry_pair(self):
+        a, b = (case('reingreso_wp2_'+k) for k in ('libre', 'camion'))
+        for key in ('start', 'route', 'edges', 'seed', 'finish', 'profile'):
+            self.assertEqual(a[key], b[key])
+        self.assertEqual(b['labels'][2:6], ['Punto 2','Punto 3','Punto 4','Punto 5'])
+        for variant in ('camion', 'retraido'):
+            x,y,l,w = case('reingreso_wp2_'+variant)['boxes'][0]
+            self.assertEqual([i for i,(a,b) in enumerate(case('reingreso_wp2_libre')['route'])
+                              if abs(a-x)<l/2 and abs(b-y)<w/2], [2])
+
+    def test_reentry_progress(self):
+        from reentry import verdict
+        c = case('reingreso_wp2_camion')
+        def score(ok, ids, skip, overlap=False):
+            info = dict(bypass=ok, intervention=False)
+            return verdict(c, info, ids, True, overlap, [], False, skip)
+        self.assertEqual(score(False,[1,2,3,4,5],[]),'inconcluso')
+        self.assertEqual(score(True,[1,3],[2]),'inconcluso')
+        self.assertEqual(score(True,[1,3,4,5],[2]),'éxito')
+        self.assertEqual(score(True,[1,3,4,5],[2],True),'fallo de navegación')
+        self.assertEqual(score(False,[1,3,4,5],[3,5]),'fallo de navegación')
+        c = case('reingreso_wp2_cierre')
+        self.assertEqual(score(False,[],[]),'inconcluso')
+        self.assertEqual(verdict(c, {}, [], True, False, [1], True, []),'éxito')

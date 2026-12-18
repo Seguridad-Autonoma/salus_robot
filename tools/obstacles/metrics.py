@@ -112,11 +112,11 @@ def first_return(c, poses, scans, changed):
     return None
 
 
-def bypass_timing(events):
+def bypass_timing(events, index=2):
     """Keep the occupied-to-skipped interval distinct from physical stops."""
     occupied = None
     for _, code, detail, stamp in events:
-        if detail.get('input_index') != '2':
+        if detail.get('input_index') != str(index):
             continue
         if code == 'ROUTE_CHECKPOINT_OCCUPIED' and occupied is None:
             occupied = stamp
@@ -166,7 +166,15 @@ def analyze(c, rows):
     maxgap = max((b[0]-a[0] for a,b in pairs),default=999)
     valid = (maxgap <= .25 and events and scans and series('plan') and series('final')
              and not series('trigger_error') and math.isfinite(gap))
-    result = classify(c,valid,changed,raw==0,blocked,still,credits,skipped,uturn,pauses)
+    extra = {}
+    if c.get('reentry'):
+        from reentry import summarize, verdict
+        # The reference itself reverses direction. Evaluate progress by ordered visits.
+        uturn = None
+        extra = summarize(c, events, rows, credits, skipped, truth, pauses)
+        result = verdict(c, extra, credits, valid, outer == 0, blocked, still, skipped)
+    else:
+        result = classify(c,valid,changed,raw==0,blocked,still,credits,skipped,uturn,pauses)
     if result=='éxito' and c['boxes'] and detection is None:
         result='inconcluso'
     if result=='éxito' and 1 not in credits:
@@ -212,10 +220,14 @@ def analyze(c, rows):
         return next((s for t,k,d,s in events if k=='ROUTE_CHECKPOINT_REACHED'
                      and d.get('input_index')==str(index)),None)
     t1,t3=arrival(1),arrival(3)
-    return dict(result=result, first_supported_scan=detection, occupied_to_skipped_s=bypass_timing(events),
+    if c.get('reentry'):
+        t1, t3 = arrival(1), arrival(5)
+        lateral, rejoin = [], None
+    return dict(reentry=extra, result=result, first_supported_scan=detection,
+                occupied_to_skipped_s=bypass_timing(events, c.get('occupied_index', 2)),
                 leg_s=t3-t1 if t1 is not None and t3 is not None else None,
                 steering_reversals=switches(steer,3) if steer else None,
-                centerline_crossings=switches(lateral,.5), restart=restart, rejoin_s=rejoin,
+                centerline_crossings=None if extra else switches(lateral,.5), restart=restart, rejoin_s=rejoin,
                 max_scan_age=max(scan_ages,default=None),max_costmap_age=max(costs,default=None),
                 wall_s=wall[-1]-wall[0] if wall else None,credits=credits, skipped=skipped, trigger=changed, blocked=blocked,
                 start=first, duration=last-first, distance=sum(math.dist(a[1:3],b[1:3]) for a,b in pairs),

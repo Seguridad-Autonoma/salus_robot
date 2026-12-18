@@ -18,9 +18,13 @@ summary,button{cursor:pointer}button{padding:7px 16px}td{padding:3px 10px;border
 const [c,m,s]=DATA_HERE, el=id=>document.getElementById(id), timer=el('timer'), end=s.truth.at(-1)?.[0]||1
 el('title').textContent=c.id+' · '+m.result
 el('desc').textContent=c.source+' · '+c.expect+' · '+c.profile+' ×'+c.rtf+' · semilla '+c.seed
+if(m.reentry?.chunks){
+ const r=m.reentry
+ el('desc').textContent+=' · WP1 '+(r.bypass?'omitido por ocupación':'sin omisión confirmada')+' · WP2 '+(r.wp2?'acreditado':'pendiente')+' · Propuestas con veto U '+r.rejected_uturn+' · WP4 '+(r.wp4?'acreditado':'pendiente')+' · Detenido '+r.stopped_s.toFixed(2)+' s · Intervención '+(r.intervention?'solicitada':'sin evento')
+}
 el('raw').textContent=JSON.stringify({...m,events:undefined},null,2)
 for(let e of m.events){let row=el('events').insertRow();for(let v of e)row.insertCell().textContent=v;row.onclick=()=>set(e[0])}
-const height=c.corner?790:310
+const height=c.reentry?550:c.corner?790:310
 el('map').height=height
 timer.max=end
 function set(t){timer.value=t;draw()}
@@ -28,15 +32,15 @@ function line(g,p,col,w=2){g.beginPath();for(let [x,y] of p)g.lineTo(x,y);g.stro
 function draw(){
  const t=+timer.value, last=k=>s[k]?.findLast(r=>r[0]<=t), pose=last('truth'), plan=last('plan'), scan=last('scan')
  el('time').textContent=t.toFixed(2)+' s ROS'
- const g=el('map').getContext('2d'),scale=Math.min(18,1080/(c.route[c.finish][0]+5)), X=x=>42+scale*x,Y=y=>height-146-scale*y
+ const g=el('map').getContext('2d'),scale=c.reentry?10:Math.min(18,1080/(c.route[c.finish][0]+5)), X=x=>42+scale*x,Y=y=>(c.reentry?210:height-146)-scale*y
  g.clearRect(0,0,1160,height);g.font='13px system-ui'
  for(let i=0;i<=c.route[c.finish][0]+5;i+=5){line(g,[[X(i),0],[X(i),height-30]],'#e1e6ea',1);g.fillStyle='#445566';g.fillText(i+' m',X(i),height-10)}
  let active=(c.trigger==='x12')===(m.trigger!=null && t>=m.trigger)
  for(let [x,y,l,w] of c.edges.concat(active?c.boxes:[])){g.fillStyle='#506177';g.fillRect(X(x-l/2),Y(y+w/2),Math.max(1,l*scale),Math.max(1,w*scale))}
  const xy=([x,y])=>[X(x),Y(y)]
- let route=c.route.slice(0,c.finish+1)
+ let route=c.route.slice(0,c.finish+(c.reentry?2:1))
  g.setLineDash([6,5]);line(g,route.map(xy),'#687383');g.setLineDash([])
- route.forEach(([x,y],i)=>{g.fillStyle='#283c4c';g.fillRect(X(x)-3,Y(y)-3,6,6);g.fillText(c.corner?'Punto '+(21+i):'P'+i,X(x),Y(y)-13)})
+ route.forEach(([x,y],i)=>{g.fillStyle='#283c4c';g.fillRect(X(x)-3,Y(y)-3,6,6);g.fillText(c.labels?c.labels[i]:c.corner?'Punto '+(21+i):'P'+i,X(x),Y(y)-13)})
  if(plan)line(g,plan[1].map(xy),'#da7200',3)
  if(scan){let r=s.truth.findLast(r=>r[0]<=t && r[5]<=scan[1])
  if(r && scan[1]-r[5]<.1){g.fillStyle='#398de5';for(let [a,d] of scan[2])g.fillRect(X(r[1]+d*Math.cos(r[3]+a)),Y(r[2]+d*Math.sin(r[3]+a)),2,2)}}
