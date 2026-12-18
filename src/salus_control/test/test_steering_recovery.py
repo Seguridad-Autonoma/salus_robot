@@ -132,7 +132,9 @@ def test_stop_during_handshake_vetoes_restart():
     assert client.events == [(42, 1), (42, 2)]
 
 
-@pytest.mark.parametrize("fault", ["unsent", "timeout", "wrong_token", "brake", "paused", "initial"])
+@pytest.mark.parametrize("fault", [
+    "unsent", "timeout", "wrong_token", "brake", "paused", "initial",
+])
 def test_dispatch_recovery(fault):
     client = Patrol()
     request = client.request
