@@ -16,6 +16,7 @@ from rcl_interfaces.srv import GetParameters
 from rclpy.node import Node
 from rclpy.parameter import parameter_value_to_python
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.qos_event import SubscriptionEventCallbacks
 from rclpy.serialization import deserialize_message, serialize_message
 from rosidl_runtime_py.utilities import get_message
 import rosbag2_py
@@ -187,6 +188,10 @@ class Recorder(Node):
                 message_type, topic,
                 lambda raw, name=topic, kind=type_name, cls=message_type: self.receive(name, kind, cls, raw),
                 qos, raw=True,
+                # Humble adds one incompatible-QoS waitable per subscription.
+                # Volatile best-effort readers accept both durability and
+                # reliability offers. Keep warnings for stricter readers.
+                event_callbacks=SubscriptionEventCallbacks(use_default_callbacks=reliable),
             )
 
     def read_config(self):
@@ -302,13 +307,13 @@ class Recorder(Node):
         self.enqueue(stamp, topic, kind, raw, baseline_key, reason)
 
     def enqueue(self, stamp, topic, kind, raw, baseline_key, reason):
-        item = (stamp, topic, kind, raw, baseline_key, reason, self.mission, self.mission_context)
         with self.byte_lock:
             try:
                 over_budget = self.queued_bytes + len(raw) > 32 << 20
                 if over_budget:
                     raise Full
-                self.queue.put_nowait((*item, self.losses.epochs))
+                self.queue.put_nowait((stamp, topic, kind, raw, baseline_key, reason,
+                                       self.mission, self.mission_context, self.losses.epochs))
                 self.queued_bytes += len(raw)
             except Full:
                 self.losses.add(topic, "queue_bytes" if over_budget else "queue_items")
@@ -377,7 +382,9 @@ class Recorder(Node):
                 writer.create_topic(metadata(topic, kind))
                 registered.add(topic)
             writer.write(topic, raw, stamp)
-            stats = topics.setdefault(topic, dict(first_ns=stamp, last_ns=stamp, count=0))
+            stats = topics.get(topic)
+            if stats is None:
+                stats = topics[topic] = dict(first_ns=stamp, count=0)
             stats["last_ns"] = stamp
             stats["count"] += 1
 

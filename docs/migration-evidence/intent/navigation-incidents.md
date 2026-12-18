@@ -44,3 +44,16 @@ descartados, y agregan segmentos con y sin diagnóstico de causas.
 La validación local incluye la ventana sintética de 17 minutos y el smoke
 de ruta con y sin grabación en contenedores aislados. No modifica las
 autoridades de movimiento ni acredita la carga sostenida en la Jetson.
+
+### Coste del ejecutor en Humble
+
+Con 45 lectores crudos, dos corridas de 2000 ciclos de espera sin datos
+por variante (orden ABBA, reloj CPU del hilo) dieron 502 y 495 µs antes,
+273 y 299 µs después. El ejecutor pasó de 47 a 7 entidades de espera
+adicionales. Se omite únicamente el aviso automático de QoS incompatible
+para lectores best-effort volátiles con los demás requisitos por defecto.
+Los lectores fiables y transitorios conservan los avisos. Se mantienen
+tópicos, profundidad, políticas de entrega y diagnóstico del archivo.
+
+Este ensayo mide preparación de la espera. No determina por sí solo la
+causa del p99 de comandos ni acredita rendimiento de la misión o del robot.

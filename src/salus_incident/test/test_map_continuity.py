@@ -170,3 +170,36 @@ def test_assembled_incident_keeps_patch_across_rotation(recorder, tmp_path):
     rows = list(records(tmp_path / "assembled"))
     assert [r[1] for r in rows] == [topic, topic + "_updates"] * 2
     assert list(deserialize_message(rows[2][-1], OccupancyGrid).data) == [0, 100, -1, 0, 50, 10]
+
+
+def test_discovery_keeps_strict_qos_warnings_and_raw_subscriptions(recorder, monkeypatch):
+    from rclpy.qos import DurabilityPolicy, ReliabilityPolicy
+    from salus_incident.recorder import DURABLE_TOPICS, RELIABLE_TRACE_TOPICS, TOPICS
+
+    # Exercise the actual Humble subscription factory, including its defaults.
+    from rclpy.qos_event import SubscriptionEventCallbacks
+
+    callbacks = {}
+    create = recorder.create_subscription
+
+    def capture(cls, name, *args, **kwargs):
+        callbacks[name] = kwargs.get("event_callbacks", SubscriptionEventCallbacks())
+        return create(cls, name, *args, **kwargs)
+
+    advertised = [(name, ["rcl_interfaces/msg/Log" if name == "/rosout"
+                          else "nav_msgs/msg/OccupancyGrid"]) for name in TOPICS]
+    monkeypatch.setattr(recorder, "create_subscription", capture)
+    monkeypatch.setattr(recorder, "get_topic_names_and_types", lambda: advertised)
+    recorder.discover()
+    subscriptions = recorder.subscriptions_by_topic.copy()
+    recorder.discover()
+    assert subscriptions == recorder.subscriptions_by_topic
+    assert subscriptions.keys() == TOPICS
+    for name, sub in subscriptions.items():
+        strict = name in DURABLE_TOPICS or name in RELIABLE_TRACE_TOPICS
+        assert callbacks[name].use_default_callbacks == strict
+        assert sub.raw
+        assert (sub.qos_profile.reliability == ReliabilityPolicy.RELIABLE) == strict
+        assert (sub.qos_profile.durability == DurabilityPolicy.TRANSIENT_LOCAL) == (name in DURABLE_TOPICS)
+        if not strict:
+            assert not sub.event_handlers
