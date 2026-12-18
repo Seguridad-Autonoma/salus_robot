@@ -40,7 +40,7 @@ def generate_launch_description() -> LaunchDescription:
     snapshot_launch = PathJoinSubstitution([
         package_share, "launch", "navigation_snapshot_real.launch.py",
     ])
-    # Keep all five options off in incomplete hardware compositions.
+    # Require every guard before enabling the shared recovery profile.
     guards = [
         "patrol_recovery", "route_preference", "early_occupied_bypass",
         "experimental_waypoint_occupancy_evidence", "direct_path_probe",
