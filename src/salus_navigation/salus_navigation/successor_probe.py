@@ -1,4 +1,4 @@
-"""Simulated patrol reference curves for a persistent obstacle on approach."""
+"""Patrol reference curves for a persistent obstacle on approach."""
 from math import atan2, ceil, cos, dist, isfinite, radians, sin
 
 from geometry_msgs.msg import PoseStamped

@@ -1,4 +1,4 @@
-"""Simulation-only preview. No command interfaces are needed."""
+"""Patrol preview. No command interfaces are needed."""
 from dataclasses import replace
 from math import dist, pi
 from builtin_interfaces.msg import Time
@@ -113,7 +113,7 @@ def test_shadow_query_preserves_goal_and_marks_late_results():
 
 @pytest.mark.parametrize("fault", [
     "", "zero_samples", "stale_map", "stale_result", "cleared", "collision", "old_goal",
-    "unknown", "changed_successor", "no_ack", "moved", "stop", "wrong_mission",
+    "unknown", "changed_successor", "no_ack", "moved", "stop", "wrong_mission", "paused",
 ])
 def test_adoption_requires_current_evidence_and_blocked_approach(fault):
     from types import SimpleNamespace as Obj
@@ -148,7 +148,9 @@ def test_adoption_requires_current_evidence_and_blocked_approach(fault):
     health = PathHealth(state=PathHealth.KEEP_PATH, reason="path_healthy",
                         checked_samples=500, stamp=Time(sec=10), costmap_age_s=.2)
     side, radius, points = next(detours(start, 0., point_now, goal))
-    if fault == "zero_samples":
+    if fault == "paused":
+        node._localization_paused = True
+    elif fault == "zero_samples":
         health.checked_samples = 0
     elif fault == "stale_map":
         node._guide_map = (grid((-1., 0., 254), stamp=9.), 10.9)

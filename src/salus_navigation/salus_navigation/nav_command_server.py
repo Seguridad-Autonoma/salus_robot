@@ -244,8 +244,7 @@ class NavCommandServer(Node):
         self._experimental_collision_hold = bool(p("experimental_collision_hold"))
         self._polo_motion = bool(p("optional_prefix_bt") and self._experimental_collision_hold)
         self._slow_replan_pub = None
-        if (self._polo_motion and p("use_sim_time")
-                and self.declare_parameter("polo_replan", False).value):
+        if self._polo_motion and self.declare_parameter("polo_replan", False).value:
             from builtin_interfaces.msg import Time
             self._slow_replan_pub = self.create_publisher(Time, "/polo/slow_replan", 1)
         self._motion_state = ""

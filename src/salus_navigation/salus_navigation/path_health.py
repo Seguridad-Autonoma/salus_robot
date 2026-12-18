@@ -320,8 +320,7 @@ class PathHealthNode(Node):
                                      self._on_restart_local_costmap, 10)
             self.create_subscription(ControllerPathEvent, "/controller_server/path_events",
                                      self._on_restart_controller_event, 10)
-            if (self.get_parameter("use_sim_time").value
-                    and self.declare_parameter("polo_replan", False).value):
+            if self.declare_parameter("polo_replan", False).value:
                 from builtin_interfaces.msg import Time
                 self.create_subscription(Time, "/polo/slow_replan", self._on_slow_replan, 1)
             self.create_service(ValidateCollisionRestart, "/path_health/validate_collision_restart",

@@ -369,3 +369,16 @@ solo invalida planes anteriores. Mantener las cuatro zonas de Nav2, sin
 reconstruir velocidades a partir de la orden segura. Acortar solo la primera
 espera por separación degradada sin colisión. Conservar los demás plazos y
 la validación de datos. Comprobar el cierre después del último checkpoint.
+
+## Perfil compartido de patrulla · 18/12/2026
+
+Separar la selección de recuperación del reloj. El perfil real requiere
+activación explícita, guarda GNSS activa, confirmación de la preferencia,
+ocupación temprana y retención y validación de rearranque. Conservar
+la cancelación, el límite temporal del permiso, las cuatro zonas de Nav2,
+los límites de separación y los tiempos de frescura. Enviar una referencia
+al planificador nunca autoriza al controlador a mover el vehículo.
+Probar ambos relojes y la configuración incompleta. Reproducir en ARM64
+mapa y odometría de la aproximación con ROS aislado y sin actuadores.
+El paso por un punto solo se acredita con odometría. La prueba física
+de maniobra y frenado queda pendiente.
