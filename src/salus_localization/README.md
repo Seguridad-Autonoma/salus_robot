@@ -320,3 +320,45 @@ protegidos son `nav_msgs/Odometry` e `sensor_msgs/Imu`, reliable profundidad 10;
 sólo los consume el EKF en `active`. Se conservan los stamps y covarianzas
 originales incluso en las correcciones limitadas: ese tratamiento aún requiere
 comparación cuantitativa con una alternativa que modele la incertidumbre.
+
+### Confirmación de rumbo para una ruta real
+
+En el perfil real experimental, el diagnóstico de GNSS añade
+`heading_age_s` (edad del último rumbo aceptado, o `None`) y `route_ready`.
+El error angular se conserva entre mediciones, por lo que se debe consultar
+también su antigüedad. La admisión requiere TRACKING, posición y rumbo
+confirmados, calidad vigente, estimación disponible y tres rumbos aceptados
+con discrepancia de hasta 5°. El último debe tener como máximo 30 s, umbral
+experimental para el inicio. Una solicitud de reversa en telemetría fresca
+invalida las confirmaciones de rumbo. Se necesitan nuevas muestras para
+admitir otra ruta. No se cambia la covarianza ni el EKF durante la maniobra.
+
+A 2 Hz, el temporizador de salud admite hasta 1 s entre fixes en seguimiento
+normal. La fusión, la admisión y la relocalización conservan 0,6 s. La
+pérdida de calidad RTK sigue invalidando el seguimiento. El nuevo diagnóstico
+no habilita movimientos ni reemplaza la pausa de localización.
+
+### Orientación al retroceder
+
+El curso de desplazamiento y la orientación del chasis difieren en π al
+retroceder en línea recta. El estimador de curso descarta la ventana al
+cambiar de sentido y exige acuerdo entre la solicitud de reversa y la
+velocidad longitudinal firmada de odometría. Cuando ambas confirman la
+reversa invierte el vector de desplazamiento antes de calcular el rumbo.
+Los criterios de distancia, velocidad, giro y RTK siguen vigentes. Este
+cálculo está aguas arriba del guard y también afecta al perfil directo.
+
+Con el guard en seguimiento o recuperación, una solicitud de reversa fresca
+selecciona una referencia temporal en /localization/heading_guarded. Se toma
+el rumbo de mapa al entrar y se añade el cambio angular de
+/odometry/local_global. Se excluye el curso GNSS durante esa maniobra.
+La referencia local no confirma rumbo GNSS para otra misión. Solo active
+alimenta el EKF con esta salida. Shadow permite observarla. La posición
+GPS conserva las covarianzas de entrada.
+
+El propagador deja de emitir después de 15 s, discontinuidades angulares
+o huecos mayores a 0,5 s. Requiere telemetría y odometría recientes.
+Los umbrales y la varianza de 0,01 rad² son experimentales. El giro local
+está correlacionado con la velocidad angular que ya recibe el EKF. Verificar
+la consistencia de la covarianza y el comportamiento de salida de reversa
+antes de habilitar active por defecto.

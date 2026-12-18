@@ -10,6 +10,9 @@ import math
 from .gnss_recapture_policy import angle_delta, good_fix
 
 
+ROUTE_HEADING_MAX_AGE_S = 30.0
+
+
 class State(str, Enum):
     WAIT_POSITION = 'WAIT_POSITION'
     WAIT_HEADING = 'WAIT_HEADING'
@@ -54,6 +57,9 @@ class GnssInitializationPolicy:
         self.alignment_count = 0
         self.last_position_stamp = None
         self.last_heading_stamp = None
+        self.last_reverse_stamp = None
+        self.last_accepted_heading = None
+        self.route_heading_count = 0
         self.last_heading = None
         self.last_alignment_heading_stamp = None
         self.last_fix = None
@@ -70,6 +76,24 @@ class GnssInitializationPolicy:
         self.acquisition_finished = None
         self.accepted_positions = self.rejected_positions = 0
         self.accepted_headings = self.rejected_headings = 0
+
+    def observe_reverse(self, stamp):
+        """Do not reuse a pre-reverse course to select a new route entry."""
+        if not math.isfinite(stamp) or stamp <= 0:
+            return
+        self.last_reverse_stamp = max(stamp, self.last_reverse_stamp or 0.)
+        self.route_heading_count = 0
+        self.last_heading = None
+        self.alignment_count = 0
+
+    def route_ready(self, now):
+        """Admission only. A bend or stop must not cancel an ongoing route."""
+        return (self.state == State.TRACKING and self.heading_established
+                and self.position_established and self.route_heading_count >= 3
+                and self.last_accepted_heading is not None
+                and 0 <= now - self.last_accepted_heading <= ROUTE_HEADING_MAX_AGE_S
+                and self.last_position_stamp is not None
+                and 0 <= now - self.last_position_stamp <= 1.)
 
     def fault(self, reason):
         if self.state != State.FAULT:
@@ -112,6 +136,7 @@ class GnssInitializationPolicy:
             self.fault('relocalization_quality_lost')
         self.good_positions = 0
         self.alignment_count = 0
+        self.route_heading_count = 0
         self.coherent_count = 0
         self.heading_rejections = 0
         self.discrepancy_count = 0
@@ -217,6 +242,8 @@ class GnssInitializationPolicy:
     def heading(self, stamp, measured, predicted, *, quality=True):
         if not math.isfinite(stamp) or stamp <= 0:
             return self._result('headings', None, 'invalid_timestamp')
+        if self.last_reverse_stamp is not None and stamp <= self.last_reverse_stamp:
+            return self._result('headings', None, 'pre_reverse_heading')
         if self.last_heading_stamp is not None and stamp <= self.last_heading_stamp:
             return self._result('headings', None, 'non_monotonic_timestamp')
         if self.last_heading_stamp is not None and stamp - self.last_heading_stamp > 1.0:
@@ -237,6 +264,7 @@ class GnssInitializationPolicy:
             return self._result('headings', None, 'persistent_discrepancy')
         if self.state in (State.TRACKING, State.RECOVERING, State.DEGRADED):
             if self.last_heading_error > math.radians(15):
+                self.route_heading_count = 0
                 self.heading_rejections += 1
                 if self.heading_rejections >= 10:
                     self.fault('persistent_heading_discrepancy')
@@ -247,6 +275,13 @@ class GnssInitializationPolicy:
             if self.last_heading_error > math.radians(5):
                 self.alignment_count = 0
             self.last_heading = (stamp, measured, predicted)
+        if self.last_accepted_heading is None or stamp - self.last_accepted_heading > ROUTE_HEADING_MAX_AGE_S:
+            self.route_heading_count = 0
+        self.last_accepted_heading = stamp
+        if self.last_heading_error <= math.radians(5):
+            self.route_heading_count = min(3, self.route_heading_count + 1)
+        else:
+            self.route_heading_count = 0
         return self._result('headings', angle_delta(measured, 0.0), 'accepted')
 
     def authorize_relocalization(self, *, now, stationary, quality):
@@ -257,6 +292,7 @@ class GnssInitializationPolicy:
             return False
         self.position_established = False
         self.heading_established = False
+        self.route_heading_count = 0
         self.alignment_count = 0
         self.last_alignment_heading_stamp = None
         self.last_heading = None

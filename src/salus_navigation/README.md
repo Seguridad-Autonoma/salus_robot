@@ -442,3 +442,16 @@ revertir, relanzar con la opción falsa. Con la prueba directa habilitada,
 registrar DirectCandidate antes de GridBased para que pluginlib cargue
 la fábrica de Smac antes de cargar el adaptador. El árbol sigue decidiendo
 el orden de búsqueda por identificador. No se cambia el verificador.
+
+### Admisión por rumbo GNSS en el perfil real
+
+Con `gnss_guard_mode:=active` en real_mvp, el ejecutor requiere
+`require_gnss_route_ready:=true`. Antes de aceptar SetRouteMissionLL y
+después de convertir la geometría, requiere el estado `salus/gnss_guard`
+de `/localization/gnss_guard/status` en modo active con `route_ready=True`.
+El sello ROS y la recepción monotónica deben tener como máximo 0,5 s.
+Si falta la confirmación, se rechaza con `localization_not_ready` y no se
+reintenta automáticamente. También aplica a rutas abiertas y nuevas fases
+delegadas por patrulla. No cancela una ruta en curso al envejecer el rumbo.
+El control manual y las pausas por fallo conservan sus reglas. Los modos
+off y shadow y el perfil simulado no exigen este permiso.

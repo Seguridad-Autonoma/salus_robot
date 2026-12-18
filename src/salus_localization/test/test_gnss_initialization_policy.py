@@ -225,3 +225,20 @@ def test_relocalization_watchdog_and_full_reacquisition(lost):
         position(p, t, 44, (44, 0))
     assert p.state == State.TRACKING
     assert not p.relocalizing
+
+
+def test_route_readiness_expires_and_reverse_requires_new_alignment():
+    p = GnssInitializationPolicy()
+    assert not p.route_ready(1.)
+    align(p)
+    assert p.route_ready(1.6)
+    assert not p.route_ready(32.)
+    p.observe_reverse(1.7)
+    assert not p.route_ready(1.8)
+    assert not p.heading(1.6, 0, 0).accepted
+    for t in (1.9, 2., 2.1):
+        p.heading(t, 0, 0)
+        position(p, t+.01)
+    assert p.route_ready(2.2)
+    p.invalidate()
+    assert not p.route_ready(2.3)

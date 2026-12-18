@@ -203,3 +203,90 @@ def test_fault_is_latched_and_relocalization_needs_stopped_fix_history():
     finally:
         node.destroy_node()
         rclpy.shutdown()
+
+
+def test_reverse_invalidates_entry_without_altering_position_covariance():
+    rclpy.init()
+    node = GnssInitializationGuard()
+    try:
+        node.position_pub, node.heading_pub, node.status_pub, node.pause_pub = (Capture() for _ in range(4))
+        for t in (1., 1.1, 1.2, 1.3, 1.4, 1.5):
+            feed(node, t, measured_heading=0)
+        drive = node.drive
+        drive.reverse_requested = True
+        node.on_drive(drive)
+        gps = feed(node, 1.7)
+        assert gps.pose.covariance[0] == .01
+        assert node.position_pub.messages[-1].pose.covariance[0] == .01
+        assert node.position_pub.messages[-1].pose.covariance[7] == .01
+        assert not node.policy.route_ready(1.7)
+        for t in (2., 2.4, 2.8):
+            feed(node, t)
+        assert node.position_pub.messages[-1].pose.covariance[0] == .01
+        assert not node.pause_pub.messages
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+def test_watchdog_tolerates_one_late_fix_but_cannot_authorize_start_or_fusion():
+    rclpy.init()
+    node = GnssInitializationGuard()
+    try:
+        node.position_pub, node.heading_pub, node.status_pub, node.pause_pub = (Capture() for _ in range(4))
+        for t in (1., 1.1, 1.2, 1.3, 1.4, 1.5):
+            feed(node, t, measured_heading=0)
+        node.now = lambda: 2.2
+        node.tick()
+        assert node.policy.state == State.TRACKING
+        assert not node.quality(2.2, 2.2)
+        values = {v.key: v.value for v in node.status_pub.messages[-1].status[0].values}
+        assert values['route_ready'] == 'False'
+        node.now = lambda: 2.6
+        stamp(node.estimate, 2.6)
+        node.on_estimate(node.estimate)
+        node.tick()
+        assert node.policy.state == State.DEGRADED
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+def test_reverse_propagates_only_local_rotation_without_confirming_course():
+    rclpy.init()
+    node = GnssInitializationGuard()
+    try:
+        node.position_pub, node.heading_pub, node.status_pub, node.pause_pub = (Capture() for _ in range(4))
+        for t in (1., 1.1, 1.2, 1.3, 1.4, 1.5):
+            feed(node, t, predicted_yaw=.6, measured_heading=.6)
+        drive = node.drive
+        drive.reverse_requested = True
+        node.on_drive(drive)
+        n = node.policy.accepted_headings
+        local = Odometry()
+        local.header.frame_id, local.child_frame_id = 'odom', 'base_footprint'
+        local.twist.twist.linear.x = -0.4
+
+        def sample(t, angle):
+            node.now = lambda: t
+            stamp(local, t)
+            local.pose.pose.orientation.z = math.sin(angle/2)
+            local.pose.pose.orientation.w = math.cos(angle/2)
+            node.on_local(local)
+
+        sample(1.51, math.pi-.05)
+        sample(1.61, -math.pi+.05)
+        heading = node.heading_pub.messages[-1]
+        assert math.isclose(heading.orientation.z, math.sin(.7/2))
+        assert node.policy.accepted_headings == n
+        assert not node.policy.route_ready(1.61)
+        size = len(node.heading_pub.messages)
+        sample(1.62, 0.)  # local reset
+        sample(2.2, 0.)   # telemetry expired
+        drive.reverse_requested = False
+        node.on_drive(drive)
+        sample(2.3, 0.)
+        assert len(node.heading_pub.messages) == size
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
