@@ -49,7 +49,12 @@ TOPICS = frozenset("""
 BASELINES = frozenset({
     "/tf_static", "/plan", "/route_executor/active_chunk_path",
 })
-DURABLE_TOPICS = frozenset({"/tf_static", "/route_executor/mission_path", "/route_executor/active_chunk_path"})
+# Nav2 can publish the global grid only once before discovery. Request
+# its last sample, never historical patches from a different grid.
+GLOBAL_GRID = "/global_costmap/costmap"
+DURABLE_TOPICS = frozenset({
+    "/tf_static", "/route_executor/mission_path", "/route_executor/active_chunk_path", GLOBAL_GRID,
+})
 RELIABLE_TRACE_TOPICS = frozenset({"/planner_server/trace", "/controller_server/path_events"})
 SNAPSHOT = "/salus/incident/planner_snapshot"
 REQUIRED_TOPICS = frozenset({"/plan", "/tf", "/odometry/global", "/scan", "/cmd_vel_final"})
@@ -87,7 +92,8 @@ def source_version():
 def metadata(topic, type_name):
     qos = ""
     if topic in DURABLE_TOPICS:
-        qos = ("- history: 1\n  depth: 100\n  reliability: 1\n  durability: 1\n"
+        depth = 1 if topic == GLOBAL_GRID else 100
+        qos = (f"- history: 1\n  depth: {depth}\n  reliability: 1\n  durability: 1\n"
                "  deadline: {sec: 9223372036, nsec: 854775807}\n"
                "  lifespan: {sec: 9223372036, nsec: 854775807}\n"
                "  liveliness: 1\n  liveliness_lease_duration: {sec: 9223372036, nsec: 854775807}\n"
@@ -184,7 +190,7 @@ class Recorder(Node):
             durable = topic in DURABLE_TOPICS
             reliable = durable or topic in RELIABLE_TRACE_TOPICS
             qos = QoSProfile(
-                depth=100 if durable else 10,
+                depth=1 if topic == GLOBAL_GRID else (100 if durable else 10),
                 reliability=ReliabilityPolicy.RELIABLE if reliable else ReliabilityPolicy.BEST_EFFORT,
                 durability=DurabilityPolicy.TRANSIENT_LOCAL if durable else DurabilityPolicy.VOLATILE,
             )

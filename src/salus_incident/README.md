@@ -19,7 +19,7 @@ informar explícitamente `profile` y `datum` como `[latitud, longitud, yaw]`.
 Use `SOURCE_SHA` para fijar el SHA cuando no hay checkout accesible.
 Por defecto el grabador escucha los mensajes publicados sin consultar servicios
 de navegación ni de localización. Los lanzamientos le asignan menor prioridad
-de CPU y E/S. Comparte recursos y transporte DDS con otros nodos. Si se llena
+de E/S con `ionice -c 3`. El proceso aplica `os.nice(10)` una sola vez. Comparte recursos y transporte DDS con otros nodos. Si se llena
 la cola, descarta la copia y contabiliza la pérdida sin esperar al disco.
 El contexto registra `active_queries` para distinguir la ausencia intencional
 de consultas de una falla de captura.
@@ -108,9 +108,20 @@ espera la captura ni depende de que el grabador esté activo.
 
 ### Cómo interpretar los mapas entre segmentos
 
+Nav2 puede publicar la grilla global completa antes del descubrimiento y
+luego enviar solo parches. Para `/global_costmap/costmap` se solicita
+`RELIABLE`, `TRANSIENT_LOCAL` y profundidad 1, también en la bolsa.
+El publicador debe ofrecer esas políticas. Los parches siguen siendo
+volátiles para evitar aplicar actualizaciones históricas a una base nueva.
+El mapa retenido no recupera los parches perdidos antes de conectarse.
+Una reconstrucción describe lo observado desde esa base, sin garantizar
+que coincida con el estado interno de Nav2.
+
 Cada segmento puede comenzar con una base de cada mapa disponible. El
 escritor aplica los rectángulos válidos sobre una copia privada y conserva
-el sello del último parche. Al rotar escribe ese estado antes de los nuevos
+la última marca temporal válida. Si Nav2 deja la marca del parche en cero,
+se aplica en orden de recepción sin modificar la marca de la base ni los
+bytes originales. Una marca explícita anterior se rechaza como `older_patch`. Al rotar escribe ese estado antes de los nuevos
 parches. Si el primer mensaje ya es un mapa completo de ese tópico, tiene
 prioridad. Un mapa completo reemplaza la geometría, el origen y las celdas
 anteriores, incluso cuando el límite de frecuencia difiere su escritura.

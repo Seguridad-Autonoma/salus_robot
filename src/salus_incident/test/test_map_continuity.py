@@ -278,3 +278,59 @@ def test_stalled_writer_drops_recording_but_independent_reader_receives_commands
         recorder.destroy_node()
         peer.destroy_node()
         rclpy.shutdown()
+
+
+def test_unstamped_nav2_patch_keeps_last_known_stamp_and_original_bytes(recorder):
+    topic = "/global_costmap/costmap"
+    send(recorder, topic, 100, full(100))
+    send(recorder, topic, 101, patch(101))
+    send(recorder, topic, 102, patch(0, 0))
+    send(recorder, topic, 132, patch(100))
+    first, second = finish(recorder)
+    assert not json.loads(first.read_text())["map_issues"]
+    assert list(records(first.parent))[-1][-1] == serialize_message(patch(0, 0))
+    seed = deserialize_message(next(records(second.parent))[-1], OccupancyGrid)
+    assert seed.header.stamp.sec == 101
+    assert list(seed.data) == [100, -1, -1, 50, 10, 10]
+    assert json.loads(second.read_text())["map_issues"] == {topic + "_updates": {"older_patch": 1}}
+
+
+def test_late_global_grid_reader_gets_retained_base_only(recorder, monkeypatch):
+    import time
+    from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+    from salus_incident.recorder import metadata
+
+    topic = "/global_costmap/costmap"
+    updates = topic + "_updates"
+    monkeypatch.setattr("salus_incident.recorder.TOPICS", {topic, updates})
+    publisher = rclpy.create_node("test_retained_grid", namespace="/incident_test")
+    # Keep even transient samples off the operational topics.
+    isolated = "/incident_test" + topic
+    create = recorder.create_subscription
+    monkeypatch.setattr(recorder, "create_subscription",
+                        lambda cls, name, *a, **kw: create(cls, "/incident_test" + name, *a, **kw))
+    monkeypatch.setattr(recorder, "get_topic_names_and_types", lambda: [
+        (topic, ["nav_msgs/msg/OccupancyGrid"]), (updates, ["map_msgs/msg/OccupancyGridUpdate"])])
+    qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                     reliability=ReliabilityPolicy.RELIABLE)
+    try:
+        grids = publisher.create_publisher(OccupancyGrid, isolated, qos)
+        patches = publisher.create_publisher(OccupancyGridUpdate, isolated + "_updates", qos)
+        grids.publish(full(100))
+        patches.publish(patch(0))
+        recorder.discover()
+        sub = recorder.subscriptions_by_topic[topic]
+        assert sub.qos_profile.depth == 1
+        assert "depth: 1\n" in metadata(topic, "nav_msgs/msg/OccupancyGrid").offered_qos_profiles
+        assert recorder.subscriptions_by_topic[updates].qos_profile.durability == DurabilityPolicy.VOLATILE
+        deadline = time.monotonic() + 4
+        received = []
+        monkeypatch.setattr(recorder, "enqueue", lambda *args: received.append(args[1:4]))
+        while not received and time.monotonic() < deadline:
+            rclpy.spin_once(recorder, timeout_sec=.05)
+        assert len(received) == 1
+        assert received[0][:2] == (topic, "nav_msgs/msg/OccupancyGrid")
+        # The DDS transport may align the CDR payload with trailing padding.
+        assert deserialize_message(received[0][2], OccupancyGrid) == full(100)
+    finally:
+        publisher.destroy_node()

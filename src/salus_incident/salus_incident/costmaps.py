@@ -35,12 +35,16 @@ class MapBase:
         if update.header.frame_id and update.header.frame_id != grid.header.frame_id:
             return "frame_mismatch"
         previous, current = grid.header.stamp, update.header.stamp
-        if (current.sec, current.nanosec) < (previous.sec, previous.nanosec):
+        # Humble Nav2 can leave the patch stamp unset. Apply those in
+        # receive order without erasing the last known source timestamp.
+        stamped = current.sec != 0 or current.nanosec != 0
+        if stamped and (current.sec, current.nanosec) < (previous.sec, previous.nanosec):
             return "older_patch"
         for row in range(h):
             offset = (y + row) * width + x
             grid.data[offset:offset + w] = update.data[row*w:(row+1)*w]
-        grid.header.stamp = current
+        if stamped:
+            grid.header.stamp = current
         self.grid = grid
         self.patches += 1
         return None
