@@ -20,7 +20,11 @@ el('title').textContent=c.id+' · '+m.result
 el('desc').textContent=c.source+' · '+c.expect+' · '+c.profile+' ×'+c.rtf+' · semilla '+c.seed
 if(m.reentry?.chunks){
  const r=m.reentry
- el('desc').textContent+=' · WP1 '+(r.bypass?'omitido por ocupación':'sin omisión confirmada')+' · WP2 '+(r.wp2?'acreditado':'pendiente')+' · Propuestas con veto U '+r.rejected_uturn+' · WP4 '+(r.wp4?'acreditado':'pendiente')+' · Detenido '+r.stopped_s.toFixed(2)+' s · Intervención '+(r.intervention?'solicitada':'sin evento')
+ const yaw=r.plans_wp3.find(p=>r.wp2!=null && p.t>=r.wp2)?.map_deg
+ const extra=document.createElement('div')
+ extra.textContent='Tramos por índice local · '+r.chunks.map(c=>c.indices.join(' → ')).join(' / ')+' · Tramo único a WP2 '+(r.singleton?'observado':'sin evidencia')+' · Primer plan en WP3 tras WP2 '+(yaw==null?'sin dato':yaw.toFixed(1)+'°')+' · Aceptaciones tras WP2 '+r.admitted_after+' · Local 1 = WP0 = Punto 1'
+ el('desc').after(extra)
+ el('desc').textContent+=' · WP1 '+(r.bypass?'omitido por ocupación':c.boxes.length?'rama no ejercitada':'control libre')+' · WP2 '+(r.wp2?'acreditado':'pendiente')+' · Propuestas con veto U '+r.rejected_uturn+' · WP4 '+(r.wp4?'acreditado':'pendiente')+' · Detenido '+r.stopped_s.toFixed(2)+' s · Intervención '+(r.intervention?'solicitada':'sin evento')
 }
 el('raw').textContent=JSON.stringify({...m,events:undefined},null,2)
 for(let e of m.events){let row=el('events').insertRow();for(let v of e)row.insertCell().textContent=v;row.onclick=()=>set(e[0])}

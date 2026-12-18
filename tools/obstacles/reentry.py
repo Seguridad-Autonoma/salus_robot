@@ -38,8 +38,26 @@ def summarize(c, events, rows, credits, skipped, poses, pauses):
               and reason == ['WAYPOINT_OCCUPIED'] and 2 not in credits)
     # Replacement is sometimes announced by the preview rather than as a new chunk.
     indices = [r['indices'] for r in chunks]
+    singleton = any(r[2] == 'chunk_path' and len(r[3]) == 1 and
+                    math.dist(r[3][0], c['route'][3]) < 1.0 for r in rows)
+    # Report angles in the original map convention, removing the +90 degree rotation.
+    def field(deg):
+        return (deg + 90) % 360 - 180
+    for plan in plans:
+        plan['map_deg'] = field(plan['yaw'])
+    for chunk in chunks:
+        chunk['map_deg'] = [field(yaw) for yaw in chunk['yaw']]
+    at_hit = min(poses, key=lambda p: abs(p[0]-hit)) if hit is not None else None
+    pose = None
+    if at_hit is not None and abs(at_hit[0]-hit) <= .25:
+        _, x, y, heading, speed = at_hit
+        pose = [y+8.73, 74.59-x, field(math.degrees(heading)), speed]
+    observed = any(r[2] == 'controller_plan' for r in rows)
+    if not observed:
+        for plan in plans:
+            plan['loaded'] = None
     after = [v for t,v in verdicts if hit is not None and t >= hit]
-    return dict(chunks=chunks, plans_wp3=plans, decisions=verdicts, occupied=occ,
+    return dict(chunks=chunks, singleton=singleton, wp2_pose=pose, controller_seen=observed, plans_wp3=plans, decisions=verdicts, occupied=occ,
                 skipped_at=omit, bypass=bypass, wp2=hit, wp3=event('REACHED', 4),
                 wp4=event('REACHED', 5), approach=[1,2,3,4,5] in indices,
                 resumed=[4,5,6] in indices, rejected_uturn=sum('PLANNER_U_TURN' in v for v in after),

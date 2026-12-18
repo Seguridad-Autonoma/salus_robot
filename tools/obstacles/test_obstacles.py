@@ -113,3 +113,20 @@ class Tests(unittest.TestCase):
         c = case('reingreso_wp2_cierre')
         self.assertEqual(score(False,[],[]),'inconcluso')
         self.assertEqual(verdict(c, {}, [], True, False, [1], True, []),'éxito')
+
+    def test_reentry_orientation_and_causality(self):
+        from reentry import summarize
+        c = case('reingreso_wp2_camion')
+        events = [(t, 'ROUTE_CHECKPOINT_'+k, dict(input_index=i, reason_code='WAYPOINT_OCCUPIED'), t)
+                  for t,k,i in [(1,'OCCUPIED','2'),(2,'SKIPPED','2'),(4,'REACHED','3')]]
+        rows = [(1,0,'notice','bt','SALUS_PLAN reason=PLANNER_U_TURN'),
+                (3,0,'chunk_path',[c['route'][3]]),
+                (4,0,'controller_plan',3.0), (5,0,'wp3',4.5,5.625),
+                (6,0,'notice','bt','SALUS_PLAN reason=PLANNER_U_TURN')]
+        r = summarize(c,events,rows,[1,3],[2],[(4,74.59,-8.73,0,0)],[])
+        self.assertTrue(r['singleton'] and r['bypass'])
+        self.assertEqual(r['rejected_uturn'],1)
+        self.assertFalse(r['plans_wp3'][0]['loaded'])
+        self.assertEqual(r['plans_wp3'][0]['map_deg'],-84.375)
+        self.assertEqual(r['wp2_pose'],[0.,0.,-90.,0])
+        self.assertFalse(summarize(c,events[1:],rows,[1,3],[2],[(4,0,0,0,0)],[])['bypass'])
