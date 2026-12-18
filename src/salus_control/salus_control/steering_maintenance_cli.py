@@ -44,6 +44,15 @@ class Observer:
             node.create_subscription(String, "/controller/telemetry", self.on_controller, 10),
         ]
 
+    def wait_for_mission_service(self):
+        # Discovery must not starve telemetry on the private executor.
+        deadline = time.monotonic() + 1
+        while not self.patrol_client.service_is_ready():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError("patrol state unavailable")
+            self.wait(min(.05, remaining))
+
     def patrol_identity(self):
         from salus_interfaces.srv import GetPatrolMissionState, GetRouteMissionState
         service = GetRouteMissionState if self.loop_id else GetPatrolMissionState
@@ -51,8 +60,7 @@ class Observer:
         if not hasattr(self, "patrol_client"):
             self.patrol_client = self.node.create_client(
                 service, f"/route_executor/get_{kind}_mission_state")
-        if not self.patrol_client.wait_for_service(timeout_sec=1):
-            raise RuntimeError("patrol state unavailable")
+        self.wait_for_mission_service()
         future = self.patrol_client.call_async(service.Request())
         self.executor.spin_until_future_complete(future, timeout_sec=1)
         if not future.done():

@@ -273,3 +273,41 @@ def test_command_pause_reaches_real_client_and_resumes(monkeypatch):
     client.wait(.18)
     g.plan("accepted", client.now)
     assert cli.Observer.active_code(reader) == 128
+
+
+@pytest.mark.parametrize("fault", ["isolated", "mission", "stale", "token", "manual", "paused"])
+def test_continuous_late_wakeup_requires_positive_expiry_and_same_mission(fault):
+    client = Patrol()
+    client.continuous = Msg(stopping=False, braking=False, mission="A", check=lambda now: None)
+    client.patrol_identity = lambda: "B" if fault == "mission" else "A"
+    request = client.request
+    wait = client.wait
+    reads = []
+
+    def acknowledged(op, payload=b""):
+        if op == 13 and len(client.events) == 2:
+            reads.append(client.now)
+        result = request(op, payload)
+        if op == 14 and len(client.events) == 2:
+            return reply(0, 5, 1, 42)
+        return result
+
+    def late(seconds):
+        if len(client.events) == 2 and client.recovery.start is None and seconds <= .2 + 1e-8:
+            client.status = reply(0, 0, 3, 44 if fault == "token" else 43)
+            client.manual = fault == "manual"
+            if fault == "stale":
+                client.now += .41
+                return
+            wait(.41)
+            return
+        wait(seconds)
+
+    client.request = acknowledged
+    client.wait = late
+    client.pause = fault == "paused"
+    with pytest.raises(RuntimeError):
+        observer.observe(client, "patrulla", None, lambda: client.now)
+    assert ((43, 1) in client.events) == (fault == "isolated")
+    if fault == "isolated":
+        assert len(reads) >= 2 and reads[1] - reads[0] >= .25
