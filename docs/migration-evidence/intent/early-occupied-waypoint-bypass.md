@@ -266,3 +266,24 @@ condiciones de detección, los márgenes o la validación de trayectorias.
 La reproducción de los 176 mapas conserva el aviso y suprime la
 cancelación transitoria. Falta validar continuidad en Gazebo. Se completó
 también el doble de prueba de restauración con el registro de créditos.
+
+## Desvío ya adoptado · 18/12/2026
+
+En 9903c24 se esperó la cuarta observación de una sola celda letal.
+El mapa se despejó antes de despachar al sucesor. Se reenvió WP36 y
+se solicitó intervención a 79,410 s. Hubo un rechazo por giro en U y
+14 por separación insuficiente. La suite terminó con 1943 pruebas,
+7 omitidas y ningún fallo. El ensayo no comprobó qué sucede al
+despejarse el objetivo después de adoptar una alternativa.
+
+En simulación se ensaya conservar el sucesor bajo retención si se
+despeja un punto normal de patrulla. Se correlacionan el sello del
+plan adoptado por el controlador y el destino admitido por path_health
+después del despacho. Se comprueba la vigencia del objetivo, los datos
+y la evaluación favorable en cada permiso y en la entrega. El permiso
+vence como máximo al cumplirse 500 ms de esa evaluación en tiempo ROS.
+La llegada al punto original se decide con TransitVisit y odometría.
+Un plan provisional sin adopción mantiene el comportamiento anterior.
+La prueba dirigida retira un obstáculo simulado al adoptar el desvío.
+Si la liberación precede al despeje del mapa, el resultado no prueba
+la rama nueva. El lanzamiento real queda sin cambios.

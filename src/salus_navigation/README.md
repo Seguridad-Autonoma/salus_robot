@@ -148,6 +148,11 @@ autoridad de velocidad.
   checkpoint original antes de liberar el movimiento. Al restaurar el tramo
   conserva los créditos de la misma misión y vuelta. Omite las guías ya
   superadas solo si la pose reciente y la proyección lo permiten.
+  En el ensayo de simulación con `SALUS_SIM_KEEP_SUCCESSOR=true`, el
+  ejecutor conserva el sucesor si el controlador ya adoptó el plan admitido
+  para ese destino y la evaluación sigue vigente y favorable. La opción
+  está desactivada por defecto. El paso por el punto de tránsito requiere
+  evidencia de odometría.
   No acredita el waypoint
   ocupado por el bypass y conserva el yaw ya resuelto del sucesor. La función
   sigue siendo experimental y está desactivada por defecto. El launch real

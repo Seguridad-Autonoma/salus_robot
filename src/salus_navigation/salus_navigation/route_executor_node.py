@@ -318,6 +318,9 @@ class RouteExecutorNode(Node):
             if self._early_occupied_bypass:
                 self._early_hold = self.create_client(
                     Trigger, "/nav_command_server/hold_for_early_bypass")
+                if self.declare_parameter("experimental_keep_validated_successor", False).value:
+                    self.create_subscription(
+                        PoseStamped, "/path_health/terminal_waypoint", self._on_bypass_terminal, 8)
                 self._permit_pub = self.create_publisher(
                     WaypointBypassPermit, "/route_executor/bypass_permit", 1)
                 self._permit_timer = self.create_timer(
@@ -1246,6 +1249,39 @@ class RouteExecutorNode(Node):
             costmap_age_s=job.get("costmap_age_s"),
         )
 
+    def _on_bypass_terminal(self, message):
+        """Correlate candidate admission with the controller's adopted plan."""
+        if message.header.frame_id != "map":
+            return
+        stamp = message.header.stamp.sec * 1_000_000_000 + message.header.stamp.nanosec
+        with self._lock:
+            job = self._waypoint_bypass
+            if (not job or job.get("dispatch_epoch") != self._goal_epoch
+                    or job["stage"] != "validating" or job.get("reverted")
+                    or self._arrival_dispatch_ns is None or stamp <= self._arrival_dispatch_ns):
+                return
+            point = message.pose.position
+            job["admitted_terminal"] = (stamp, point.x, point.y)
+
+    def _can_keep_successor(self, job, ros_ns):
+        terminal = job.get("admitted_terminal")
+        if (not terminal or job.get("dispatch_epoch") != self._goal_epoch
+                or not self._mission.parent_patrol_id or not eligible_checkpoint(job["original_point"])
+                or self._chunk is not job["replacement"] or self._goal_request_pending
+                or self._preference_dispatch is not None or self._arrival_dispatch_ns is None):
+            return False
+        plan, x, y = terminal
+        goal = self._chunk.waypoints[-1]
+        health = self._path_health
+        if (not job["dispatched_ns"] <= self._arrival_dispatch_ns < plan
+                or plan != self._arrival_plan_ns
+                or not hypot(x - goal.map_x, y - goal.map_y) <= .001
+                or health is None or health.state != PathHealth.KEEP_PATH
+                or health.reason != "path_healthy" or health.checked_samples <= 0):
+            return False
+        stamp = health.stamp.sec * 1_000_000_000 + health.stamp.nanosec
+        return plan <= stamp and 0 <= ros_ns - stamp < 500_000_000
+
     def _bypass_release_block(self, job, now, ros_ns):
         if (self._mission.phase != RoutePhase.ACTIVE or self._mission.mission_id != job["key"][0]
                 or job["stage"] != "validating" or now >= job["deadline"]
@@ -1265,7 +1301,12 @@ class RouteExecutorNode(Node):
             return ""
         if job.get("reverted"):
             return "" if self._waypoint_occupancy.cleared(job["key"], now=now) else "not_clear"
-        return "" if self._waypoint_occupancy.confirmed(job["key"], now=now) else "unconfirmed"
+        if self._waypoint_occupancy.confirmed(job["key"], now=now):
+            return ""
+        if (self._can_keep_successor(job, ros_ns)
+                and self._waypoint_occupancy.cleared(job["key"], now=now)):
+            return ""
+        return "unconfirmed"
 
     def _stop_permit_timer(self):
         timer = getattr(self, "_permit_timer", None)
@@ -1300,6 +1341,12 @@ class RouteExecutorNode(Node):
                 expiry = min(expiry + int(budget * 1e9),
                              int((pose.source_stamp_s + limit) * 1e9),
                              int((self._guide_map[0].stamp_s + 1.) * 1e9))
+                if (job.get("admitted_terminal") and not job.get("reverted")
+                        and not job.get("transit")
+                        and self._waypoint_occupancy.cleared(job["key"], now=now)):
+                    health_stamp = self._path_health.stamp
+                    expiry = min(expiry, health_stamp.sec * 1_000_000_000
+                                 + health_stamp.nanosec + 500_000_000)
             permit.valid_until.sec, permit.valid_until.nanosec = divmod(expiry, 1_000_000_000)
             self._permit_pub.publish(permit)
 
@@ -1354,6 +1401,16 @@ class RouteExecutorNode(Node):
                     self._fail_waypoint_bypass("WAYPOINT_BYPASS_TARGET_CHANGED")
                     return
                 if not job.get("transit") and self._bypass_occupancy_cleared(job, now):
+                    if RouteExecutorNode._can_keep_successor(
+                            self, job, self.get_clock().now().nanoseconds):
+                        if not job.get("retention_reported"):
+                            job["retention_reported"] = True
+                            self._event(
+                                DiagnosticStatus.OK, "WAYPOINT_SUCCESSOR_RETAINED",
+                                "checkpoint cleared with a validated successor already adopted",
+                                mission_id=job["key"][0], input_index=job["key"][2],
+                                loop_iteration=job["key"][1], plan_stamp_ns=self._arrival_plan_ns)
+                        return
                     # The successor is still behind the waypoint collision hold.
                     # Cancel that provisional goal and re-arm the hold before
                     # dispatching the original checkpoint through normal validation.
@@ -1512,8 +1569,11 @@ class RouteExecutorNode(Node):
                 return
             reason = "PLANNER_FORWARD_REJOIN" if job.get("forward") else "WAYPOINT_OCCUPIED"
             route_id, iteration, index = job["key"]
-            if job.get("transit"):
-                reason = job["transit"]
+            retained = (job.get("early") and not job.get("transit")
+                        and job.get("admitted_terminal") is not None
+                        and self._waypoint_occupancy.cleared(job["key"], now=self._steady_now()))
+            if job.get("transit") or retained:
+                reason = job.get("transit") or "VALIDATED_SUCCESSOR_RETAINED"
                 _, following, lap = self._chunk.checkpoint_occurrences[0]
                 self._transit_visit = TransitVisit(
                     job["key"], job["original_point"], (route_id, lap, following),
@@ -2562,6 +2622,11 @@ class RouteExecutorNode(Node):
         if require_validated_path:
             self._candidate_goal_deadline_s = self._steady_now() + self._retry_goal_timeout_s
             request.dispatch_deadline_steady_ns = int(self._candidate_goal_deadline_s * 1e9)
+        job = getattr(self, "_waypoint_bypass", None)
+        if (job and job.get("early") and not job.get("reverted")
+                and self._chunk is job.get("replacement")):
+            job["dispatch_epoch"] = epoch
+            job.pop("admitted_terminal", None)
         self._arrival_dispatch_ns = self.get_clock().now().nanoseconds
         self._arrival_plan_ns = None
         self._arrival_measurement = None
