@@ -685,6 +685,8 @@ components:
     target: salus_navigation
     state: ported
     evidence:
+      - docs/migration-evidence/intent/navigation-cancel-arbitration.md
+      - src/salus_navigation/test/test_nav_goal_cancellation.py
       - docs/migration-evidence/intent/issue-315-loop-anchor-direction.md
       - docs/migration-evidence/intent/polo-navigation-defaults.md
       - docs/migration-evidence/intent/polo-odometry-freshness.md
