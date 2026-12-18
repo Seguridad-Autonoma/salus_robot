@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
+from collections.abc import Mapping
 from dataclasses import dataclass
 import json
 import logging
 import math
-from typing import Any, Callable, Iterable, Mapping, Protocol
+from threading import Event
+from typing import Any, Callable, Iterable, Protocol
 from urllib.parse import parse_qs, urlsplit
 import uuid
 
@@ -42,6 +44,21 @@ class SlowClientError(RuntimeError):
 class OutgoingMessage:
     payload: dict[str, Any]
     replaceable: bool
+
+
+def _encode(payload: dict[str, Any]) -> str:
+    return json.dumps(_json_safe(payload), separators=(",", ":"), allow_nan=False)
+
+
+class _SharedScan(dict):
+    """One preview per broadcast, encoded lazily by the first asyncio writer."""
+
+    _encoded: str | None = None
+
+    def encode_once(self) -> str:
+        if self._encoded is None:
+            self._encoded = _encode(self)
+        return self._encoded
 
 
 class ClientOutbox:
@@ -118,6 +135,7 @@ class CockpitWebSocketServer:
         self._port = port
         self._queue_capacity = queue_capacity
         self._observe_operator = observe_operator
+        self._listeners = Event()
         self._clients: dict[str, _Client] = {}
         self._server = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -159,20 +177,28 @@ class CockpitWebSocketServer:
                 *(client.writer for client in clients), return_exceptions=True
             )
         self._clients.clear()
+        self._listeners.clear()
+
+    def has_broadcast_listeners(self) -> bool:
+        """ROS threads never need to inspect the asyncio client registry."""
+        return self._listeners.is_set()
 
     def broadcast_from_thread(self, payload: dict[str, Any]) -> None:
-        if self._loop is None or self._loop.is_closed():
+        if self._loop is None or self._loop.is_closed() or not self.has_broadcast_listeners():
             return
         self._loop.call_soon_threadsafe(
             lambda: asyncio.create_task(self.broadcast(payload))
         )
 
     async def broadcast(self, payload: dict[str, Any]) -> None:
+        # Only previews have a common wire representation. Lock/lease fields
+        # on state and telemetry must still be projected separately per client.
+        scan = _SharedScan(payload) if payload.get("op") == "scan_preview" else None
         for client_id, client in list(self._clients.items()):
             if client.nav_live:
                 continue
             try:
-                await client.outbox.put(self._decorate(payload, client_id))
+                await client.outbox.put(scan if scan is not None else self._decorate(payload, client_id))
             except SlowClientError:
                 await client.websocket.close(code=1013, reason="operator client too slow")
                 self._logger.warning("closed slow Cockpit client %s", client_id)
@@ -184,6 +210,8 @@ class CockpitWebSocketServer:
         path = _path or str(getattr(websocket, "path", ""))
         nav_live = parse_qs(urlsplit(path).query).get("client", [""])[0] == "nav-live"
         self._clients[client_id] = _Client(websocket, outbox, writer, nav_live=nav_live)
+        if not nav_live:
+            self._listeners.set()
         pending: set[asyncio.Task[Any]] = set()
         try:
             await outbox.put(self._decorate(await self._gateway.initial_state(), client_id))
@@ -198,6 +226,8 @@ class CockpitWebSocketServer:
             if pending:
                 await asyncio.gather(*pending, return_exceptions=True)
             self._clients.pop(client_id, None)
+            if not any(not client.nav_live for client in self._clients.values()):
+                self._listeners.clear()
             await outbox.close()
             writer.cancel()
             await asyncio.gather(writer, return_exceptions=True)
@@ -267,9 +297,8 @@ class CockpitWebSocketServer:
             payload = await outbox.get()
             if payload is None:
                 return
-            await websocket.send(
-                json.dumps(_json_safe(payload), separators=(",", ":"), allow_nan=False)
-            )
+            text = payload.encode_once() if isinstance(payload, _SharedScan) else _encode(payload)
+            await websocket.send(text)
 
     async def _heartbeat_watchdog(self) -> None:
         previous = self._lock_signature()

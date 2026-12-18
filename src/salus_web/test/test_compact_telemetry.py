@@ -109,3 +109,94 @@ def test_quaternion_yaw_projection(yaw_deg: float, expected: float) -> None:
 )
 def test_quaternion_yaw_projection_rejects_invalid_input(quaternion: tuple[float, ...]) -> None:
     assert quaternion_yaw_deg(*quaternion) is None
+
+
+def test_compact_gateway_only_copies_emissions_and_freezes_nested_state(monkeypatch):
+    from threading import Lock
+    from types import SimpleNamespace
+    from salus_web.ros_gateway import CockpitRosGateway
+
+    clock = Clock()
+    policy = CompactTelemetryPolicy(2, clock)
+    snapshots = []
+    original = policy.snapshot
+
+    def capture(cache):
+        snapshots.append(clock.now)
+        return original(cache)
+
+    monkeypatch.setattr(policy, "snapshot", capture)
+    messages = []
+    cache = {"drive_telemetry": {"estop": False, "speed": 0}}
+    gateway = SimpleNamespace(
+        _telemetry_profile="compact", _lock=Lock(), _cache=cache,
+        _compact_policy=policy, _emit=messages.append, _has_listeners=lambda: True,
+    )
+    observe = CockpitRosGateway._on_cached_telemetry_change
+    observe(gateway)
+    for speed in range(1, 101):
+        cache["drive_telemetry"]["speed"] = speed
+        observe(gateway)
+    assert snapshots == [0]
+    clock.now = .5
+    CockpitRosGateway._on_compact_telemetry_timer(gateway)
+    clock.now = .51
+    cache["drive_telemetry"]["estop"] = True
+    observe(gateway)
+    assert snapshots == [0, .5, .51]
+    assert [msg["drive_telemetry"] for msg in messages] == [
+        {"estop": False, "speed": 0},
+        {"estop": False, "speed": 100},
+        {"estop": True, "speed": 100},
+    ]
+
+
+def test_scan_skips_projection_without_broadcast_listeners(monkeypatch):
+    from types import SimpleNamespace
+    from salus_web import ros_gateway
+
+    calls = []
+    monkeypatch.setattr(ros_gateway, "scan_preview_payload", calls.append)
+    gateway = SimpleNamespace(_has_listeners=lambda: False)
+    ros_gateway.CockpitRosGateway._on_scan_preview(gateway, "unused")
+    assert calls == []
+    gateway._has_listeners = lambda: True
+    ros_gateway.CockpitRosGateway._on_scan_preview(gateway, "visible")
+    assert calls == ["visible"]
+
+
+def test_scan_validity_includes_both_bounds_and_excludes_nonfinite_values():
+    message = LaserScan()
+    message.header.frame_id = "laser"
+    message.angle_increment = 0.1
+    message.range_min, message.range_max = 0.5, 12.0
+    message.ranges = [0.5, 12.0, 0.49, 12.1, math.inf, -math.inf, math.nan]
+    assert scan_preview_payload(message)["valid_count"] == 2
+
+
+@pytest.mark.parametrize("profile", ["full", "compact"])
+def test_no_listeners_skip_copies_but_reconnect_sees_current_state(profile):
+    from threading import Lock
+    from types import SimpleNamespace
+    from salus_web.ros_gateway import CockpitRosGateway
+
+    clock = Clock()
+    policy = CompactTelemetryPolicy(2, clock)
+    messages = []
+    cache = {"goal_active": False}
+    gateway = SimpleNamespace(
+        _telemetry_profile=profile, _lock=Lock(), _cache=cache,
+        _compact_policy=policy, _emit=messages.append, _has_listeners=lambda: False,
+    )
+    gateway._cached_payload = lambda op: CockpitRosGateway._cached_payload(gateway, op)
+    CockpitRosGateway._on_cached_telemetry_change(gateway)
+    cache["speed"] = 1.0
+    CockpitRosGateway._on_cached_telemetry_change(gateway)
+    clock.now = .5
+    CockpitRosGateway._on_compact_telemetry_timer(gateway)
+    assert messages == []
+    gateway._has_listeners = lambda: True
+    assert gateway._cached_payload("state")["speed"] == 1.0
+    cache["goal_active"] = True
+    CockpitRosGateway._on_cached_telemetry_change(gateway)
+    assert messages == [{"op": "nav_telemetry", "goal_active": True, "speed": 1.0}]

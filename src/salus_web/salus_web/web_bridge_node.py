@@ -35,7 +35,9 @@ async def _serve(node: CockpitRosGateway) -> None:
         queue_capacity=int(node.get_parameter("client_queue_capacity").value),
         observe_operator=node.observe_operator_lease,
     )
-    node.set_broadcast_callback(server.broadcast_from_thread)
+    node.set_broadcast_callback(
+        server.broadcast_from_thread, has_listeners=server.has_broadcast_listeners,
+    )
     if bool(node.get_parameter("require_camera_service").value):
         await node.wait_for_required_service(
             "get_camera_ptz_state",
