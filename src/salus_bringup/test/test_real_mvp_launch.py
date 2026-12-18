@@ -193,3 +193,22 @@ def test_real_mvp_show_args_does_not_start_devices() -> None:
         "patrol_turn_profile",
     ):
         assert argument in result.stdout
+
+
+def test_wheel_stream_is_enabled_only_for_the_real_odometry_include():
+    spec = spec_from_file_location("real_mvp", MVP)
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    includes = module.generate_launch_description().entities
+    streams = {}
+    for action in includes:
+        if isinstance(action, IncludeLaunchDescription):
+            arguments = dict(action.launch_arguments)
+            for key in ("enable_wheel_samples", "wheel_input_topic"):
+                if key in arguments:
+                    assert key not in streams
+                    streams[key] = arguments[key]
+    assert streams == {
+        "enable_wheel_samples": "true",
+        "wheel_input_topic": "/controller/wheel_samples",
+    }

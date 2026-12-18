@@ -10,6 +10,7 @@ from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
@@ -34,6 +35,9 @@ def generate_launch_description() -> LaunchDescription:
             package="salus_localization",
             executable="ackermann_odometry",
             name="ackermann_odometry",
+            remappings=[
+                (TELEMETRY_TOPIC, LaunchConfiguration("wheel_input_topic", default=TELEMETRY_TOPIC))
+            ],
             output="screen",
             parameters=[
                 {

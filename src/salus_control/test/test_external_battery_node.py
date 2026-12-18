@@ -112,3 +112,9 @@ def test_invalid_sample_does_not_clear_home_latch(node):
     instance._telemetry_tick()
     assert output['guard'].return_home_recommended
     assert not output['guard'].ready
+
+
+def test_standalone_controller_keeps_wheel_stream_disabled(node):
+    instance, _ = node
+    assert instance._wheel_pub is None
+    assert all(timer.timer_period_ns != 50_000_000 for timer in instance.timers)
