@@ -14,6 +14,7 @@ def stopped():
     node._odom_received_ns = None
     node._waypoint_hold_id = ""
     node._slow_hold_epoch = None
+    node._slow_replan_pub = None
     node._restart_permission = None
     node._polo_motion = node._experimental_collision_hold = True
     node._curved_restart = True
@@ -212,3 +213,43 @@ def test_slow_hold_timer_requires_current_arc_and_goal(fault):
     assert node._event.call_count == int(fault == "clear")
     assert node._arbiter.predicted_collision_latched == (fault != "clear")
     assert node._publish.call_args.args[0].twist.linear.x == (1.2 if fault == "clear" else 0.)
+
+
+def test_slow_hold_requests_one_new_plan_without_releasing_brake(monkeypatch):
+    from builtin_interfaces.msg import Time
+    from salus_interfaces.srv import EvaluatePathHealth
+    from test_maneuver_adapter import node_fixture, make_path
+
+    server = stopped()
+    server._slow_replan_pub = Mock()
+    server._on_safe(command())
+    server._on_safe(command())
+    server._slow_replan_pub.publish.assert_called_once_with(Time(sec=12))
+    assert server._arbiter.predicted_collision_latched
+    assert server._publish.call_args.args[0].brake_pct == 100
+    assert server._restart_permission is None
+
+    health, _, _ = node_fixture(monkeypatch)
+    health._restart_evidence_enabled = True
+    health._restart_local_grid = None
+    health.get_logger = Mock()
+    req = EvaluatePathHealth.Request()
+    req.path = make_path(((0., 0.), (12., 0.)))
+
+    def evaluate(context, ns):
+        req.context = context
+        req.path.header.stamp = Time(sec=9, nanosec=ns)
+        return health._on_evaluate(req, EvaluatePathHealth.Response()).health.state
+
+    assert evaluate(req.CANDIDATE, 100) == PathHealth.KEEP_PATH
+    for stamp in (Time(sec=8), Time(sec=11), Time(sec=9)):
+        health._on_slow_replan(stamp)
+        assert health._restart_candidate is not None
+    hold = Time(sec=9, nanosec=900000000)
+    health._on_slow_replan(hold)
+    assert health._restart_candidate is None
+    assert evaluate(req.ACTIVE, 100) == PathHealth.REPLAN
+    assert evaluate(req.CANDIDATE, 950000000) == PathHealth.KEEP_PATH
+    health._on_slow_replan(hold)
+    assert health._restart_candidate is not None
+    assert evaluate(req.ACTIVE, 950000000) == PathHealth.KEEP_PATH

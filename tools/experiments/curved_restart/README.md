@@ -187,3 +187,19 @@ existente exige un plan posterior al bloqueo y una nueva validación del
 arco. El temporizador puede consumir la autorización para esa misma
 meta con una orden reciente y coincidente. Un cambio de meta o una
 cancelación invalida la salida. Esta variante es exclusiva de Gazebo.
+
+### Plan nuevo al entrar en retención de zona lenta
+
+Solo en el montaje desechable de Gazebo con reloj simulado, Polo y
+rearranque experimental. Al trabar el freno, nav_command_server publica
+una vez el instante del bloqueo en /polo/slow_replan (builtin_interfaces/msg/Time,
+QoS fiable, volátil, profundidad 1). PathHealthNode escucha mientras está
+activa la evidencia de rearranque. Ignora tiempos futuros, de un segundo o
+más, duplicados, ausencia de candidato y planes posteriores al bloqueo.
+
+El aviso invalida el candidato anterior y pide REPLAN en la siguiente
+evaluación ACTIVE. Se conserva el ciclo normal del árbol, sin cancelar la
+misión ni liberar el freno. Si falta el aviso sigue disponible la recuperación
+normal. Comparar SLOW_REPLAN requested y accepted, el primer SALUS_PLAN
+posterior, el sello del nuevo plan, SLOW_RESTART released y el movimiento
+físico. Una parada breve sin SLOW_RESTART held no activa este mecanismo.

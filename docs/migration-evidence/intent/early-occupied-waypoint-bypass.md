@@ -345,3 +345,17 @@ una actualización dentro del plazo original de la fase. Exigir edad menor
 a un segundo en ambos relojes antes de avanzar. Mantener los controles de
 pose, objetivo, entradas, ACK y permiso. Si vence el plazo, bloquear.
 Repetir el mismo escenario antes de evaluar el seguimiento del desvío.
+
+### Gazebo WP36 · replanificación al bloquear el rearranque
+
+En 85e5c76 con obstáculo persistente se llegó a WP37 en los cuatro
+recorridos completos. Una retención por zona lenta duró hasta que Nav2
+detectó falta de progreso. La parada física fue de 7,602 s. Las tres
+repeticiones no activaron esa retención. Los cortes breves de la segunda
+repetición se contabilizan aparte.
+
+Objetivo exclusivo de Polo en Gazebo. Pedir un plan posterior al bloqueo
+una vez al entrar en retención, incluso por pérdida de barrido. El ciclo
+ACTIVE debe solicitarlo sin esperar el fallo de progreso. Mantener los
+controles del permiso, el freno y el mínimo de 1,2 m/s. Una llegada sin
+retención no demuestra una mejora de latencia.
