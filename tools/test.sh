@@ -3,6 +3,7 @@ set -euo pipefail
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${repo_dir}"
 python3 tools/validate_repository.py
+python3 -m unittest discover -s tools/obstacles
 python3 -m unittest tools/test_real_runtime_cache.py
 python3 -m unittest tools/test_real_runtime_exec_env.py
 python3 -m unittest \

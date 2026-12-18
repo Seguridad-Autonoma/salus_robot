@@ -8,10 +8,12 @@ usage() {
   echo "       ./tools/nav_eval.sh matrix-summary <matrix.yaml> <output-dir> <trial-dir>..." >&2
   echo "       ./tools/nav_eval.sh matrix <matrix.yaml> [output-dir]" >&2
   echo "       ./tools/nav_eval.sh isolation <output-dir> [options]" >&2
-  echo "Runs against an already started sim_operational.launch.py instance." >&2
+  echo "       ./tools/nav_eval.sh obstacles <release-build> <output-dir> [all|case ...]" >&2
+  echo "Obstacles launches isolated Gazebo trials. Other modes use the operational simulator." >&2
 }
 mode="${1:-}"
 case "${mode}" in
+  obstacles) shift; cd "$repo_dir"; exec bash tools/obstacles/queue.sh "$@" ;;
   run)
     scenario="${2:-}"; test -n "${scenario}" || { usage; exit 2; }
     output="${3:-${repo_dir}/artifacts/evaluations/run-$(date -u +%Y%m%dT%H%M%S)}"

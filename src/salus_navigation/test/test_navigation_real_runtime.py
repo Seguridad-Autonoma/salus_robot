@@ -18,9 +18,10 @@ from collections import deque
 from pathlib import Path
 
 # This must happen before importing or initializing rclpy.
+# Keep DDS ports (7400 + 250 * domain + offset) below Linux ephemeral ports.
 _DOMAIN_ID = os.environ.get(
     "SALUS_NAVIGATION_REAL_DOMAIN_ID",
-    str(70 + (os.getpid() % 100)),
+    str(70 + (os.getpid() % 30)),
 )
 os.environ["ROS_DOMAIN_ID"] = _DOMAIN_ID
 

@@ -14,9 +14,12 @@ from salus_navigation.route_recovery import BlockedRecoveryPolicy
 
 
 @pytest.fixture
-def rover():
+def rover(request):
     rclpy.init()
+    # Pytest runs finalizers in reverse order, including after setup failures.
+    request.addfinalizer(rclpy.shutdown)
     node = RouteExecutorNode()
+    request.addfinalizer(node.destroy_node)
     point = RouteWaypoint(-31.4, -64.2, 0.0, 0, map_x=20.0, map_y=0.0)
     node._mission = RouteMission(
         prepared=PreparedRoute((point,), False, 1, 0.0, 20.0, 1),
@@ -29,11 +32,7 @@ def rover():
     node._cancel_goal = Mock()
     node._brake = Mock()
     node._set_goal = Mock()
-    try:
-        yield node
-    finally:
-        node.destroy_node()
-        rclpy.shutdown()
+    return node
 
 
 def path_health(node, reason, *, healthy=False):

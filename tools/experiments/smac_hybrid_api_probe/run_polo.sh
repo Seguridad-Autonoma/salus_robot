@@ -9,7 +9,16 @@ d=$(mktemp -d /tmp/salus-full-XXXXXXXX)
 probe=tools/experiments/smac_hybrid_api_probe
 image=salus-robot:humble-dev
 consolidated=false
-if [[ ${3:-} == --consolidated ]]; then
+if [[ ${3:-} == --obstacles ]]; then
+    consolidated=true
+    image=$(cat "$trial/polo.image")
+    # Reuse the Release build only for an identical committed source tree.
+    test "$(git rev-parse HEAD:src)" = "$(git rev-parse "$(cat "$trial/polo.commit"):src")"
+    git diff --quiet HEAD -- src tools
+    git rev-parse HEAD > "$profile/launch.sha"
+    cp "$profile"/{launch.txt,waypoints_private.yaml,patrol_mission_private.json,replay.world,case.json} "$d/"
+    printf '\nsim_wheel_hz:=20\n' >> "$d/launch.txt"
+elif [[ ${3:-} == --consolidated ]]; then
     consolidated=true
     image=$(cat "$trial/polo.image")
     test "$(git rev-parse HEAD)" = "$(cat "$trial/polo.commit")" || {
@@ -30,6 +39,10 @@ fi
 polo_set_trial_speed "$d/replay.world" "${4:-}"
 # Physical box centered at the transformed goal in the Polo world.
 sed '/^polo_c /a polo_wp22 319.96 -180.87' tools/polo/obstacles.sh > "$d/obstacles.sh"
+if [[ ${3:-} == --obstacles ]]; then
+    # Fixtures are already in SDF. Wait for the same Gazebo readiness service.
+    sed '/^geometry=/,$d' tools/polo/obstacles.sh > "$d/obstacles.sh"
+fi
 cat > "$d/full.sh" <<'EOF'
 set -e
 source /opt/ros/humble/setup.bash
@@ -41,6 +54,9 @@ if [[ "$SALUS_POLO_CONSOLIDATED" == true ]]; then
 fi
 cd /ros2_ws
 probe=tools/experiments/smac_hybrid_api_probe
+if [[ -f /trial/case.json ]]; then
+    python3 tools/obstacles/observe.py --ros-args -p use_sim_time:=true >/trial/signals.jsonl 2>/trial/signals.err &
+fi
 python3 tools/polo/paths.py >/trial/paths.log 2>&1 &
 python3 $probe/observe_sim.py >/trial/observer.log 2>&1 &
 python3 $probe/record_paths.py >/trial/trace.jsonl 2>/trial/trace.err &
