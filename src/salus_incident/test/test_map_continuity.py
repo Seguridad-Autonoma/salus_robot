@@ -13,8 +13,9 @@ from salus_incident.replay import records
 
 
 @pytest.fixture
-def recorder(tmp_path):
-    rclpy.init(args=["--ros-args", "-p", f"root:={tmp_path}", "-p", "minimum_free_bytes:=1"])
+def recorder(tmp_path, request):
+    rclpy.init(args=["--ros-args", "-p", f"root:={tmp_path}", "-p", "minimum_free_bytes:=1",
+                      *getattr(request, "param", [])])
     node = Recorder()
     try:
         yield node
@@ -203,3 +204,77 @@ def test_discovery_keeps_strict_qos_warnings_and_raw_subscriptions(recorder, mon
         assert (sub.qos_profile.durability == DurabilityPolicy.TRANSIENT_LOCAL) == (name in DURABLE_TOPICS)
         if not strict:
             assert not sub.event_handlers
+
+
+def test_passive_recorder_preserves_events_without_nav_clients(recorder, monkeypatch):
+    from unittest.mock import Mock
+    from salus_interfaces.msg import ControllerPathEvent, PlannerTrace
+
+    assert recorder.capture_context()["active_queries"] is False
+    assert not list(recorder.clients)
+    enqueue = Mock()
+    monkeypatch.setattr(recorder, "enqueue", enqueue)
+    for topic, msg in [
+        ("/planner_server/trace", PlannerTrace(phase=PlannerTrace.FINISHED, succeeded=True)),
+        ("/controller_server/path_events", ControllerPathEvent(kind=ControllerPathEvent.PLAN_RECEIVED)),
+        ("/controller_server/path_events", ControllerPathEvent(kind=ControllerPathEvent.COLLISION_PREDICTED)),
+    ]:
+        raw = serialize_message(msg)
+        recorder.receive(topic, type(msg).__name__, type(msg), raw)
+        assert enqueue.call_args.args[1:4] == (topic, type(msg).__name__, raw)
+    assert enqueue.call_count == 3
+    assert enqueue.call_args.args[-1] == "PREDICTED_COLLISION"
+    assert not recorder.planner_requests
+    assert not recorder.planner_goals
+
+
+@pytest.mark.parametrize("recorder", [["-p", "active_queries:=true"]], indirect=True)
+def test_explicit_queries_enable_diagnostic_clients(recorder):
+    assert recorder.capture_context()["active_queries"] is True
+    assert recorder.planner_maps is not None
+    assert recorder.parameter_clients
+
+
+def test_stalled_writer_drops_recording_but_independent_reader_receives_commands(tmp_path, monkeypatch):
+    import time
+    from rclpy.qos import ReliabilityPolicy
+    from salus_interfaces.msg import CmdVelFinal
+
+    # Isolate the test from any operational topic even outside the CI container.
+    topic = "/incident_test/synthetic_command"
+    rclpy.init(args=["--ros-args", "-p", f"root:={tmp_path}"])
+    monkeypatch.setattr(Recorder, "run_guarded", lambda self: self.stopping.wait())
+    monkeypatch.setattr("salus_incident.recorder.TOPICS", {topic})
+    recorder = Recorder()
+    peer = rclpy.create_node("incident_test_peer")
+    try:
+        received = []
+        publisher = peer.create_publisher(CmdVelFinal, topic, 10)
+        peer.create_subscription(CmdVelFinal, topic, received.append, 10)
+        deadline = time.monotonic() + 5
+        while publisher.get_subscription_count() < 2 and time.monotonic() < deadline:
+            recorder.discover()
+            time.sleep(.01)
+        assert publisher.get_subscription_count() == 2
+        sub = recorder.subscriptions_by_topic[topic]
+        assert sub.qos_profile.reliability == ReliabilityPolicy.BEST_EFFORT
+        for _ in range(recorder.queue.maxsize):
+            recorder.enqueue(NS, topic, "", b"x", topic, None)
+        publisher.publish(CmdVelFinal(source=CmdVelFinal.SOURCE_AUTO))
+        deadline = time.monotonic() + 3
+        overflow = False
+        while time.monotonic() < deadline:
+            rclpy.spin_once(recorder, timeout_sec=.02)
+            rclpy.spin_once(peer, timeout_sec=.02)
+            overflow |= bool(recorder.losses.drain()[0].get(topic))
+            if overflow and received:
+                break
+        else:
+            pytest.fail("missing overflow or independent delivery")
+        assert [msg.source for msg in received] == [CmdVelFinal.SOURCE_AUTO]
+    finally:
+        recorder.stopping.set()
+        recorder.worker.join(timeout=5)
+        recorder.destroy_node()
+        peer.destroy_node()
+        rclpy.shutdown()

@@ -16,9 +16,13 @@ El directorio de trabajo predeterminado es `runtime/incidents`. El lanzamiento
 `integration_sim.launch.py` y el perfil `real_mvp.launch.py` aceptan
 `incident_root` para elegir otro directorio y `incident_context_json` para
 informar explícitamente `profile` y `datum` como `[latitud, longitud, yaw]`.
-Use `SOURCE_SHA` para fijar el SHA cuando no hay checkout accesible. Los
-parámetros efectivos se consultan periódicamente mediante servicios ROS de
-lectura de los nodos de navegación y localización, sobre una lista permitida.
+Use `SOURCE_SHA` para fijar el SHA cuando no hay checkout accesible.
+Por defecto el grabador escucha los mensajes publicados sin consultar servicios
+de navegación ni de localización. Los lanzamientos le asignan menor prioridad
+de CPU y E/S. Comparte recursos y transporte DDS con otros nodos. Si se llena
+la cola, descarta la copia y contabiliza la pérdida sin esperar al disco.
+El contexto registra `active_queries` para distinguir la ausencia intencional
+de consultas de una falla de captura.
 Las rutas planificadas y la misión activa se conservan como mensajes ROS.
 
 El directorio debe estar en almacenamiento persistente local y compartirse con
@@ -29,6 +33,7 @@ la cámara y el intervalo UTC del grabador existente, sujeto a su propia retenci
 
 | Parámetro del grabador | Valor inicial | Unidad y rango |
 |---|---:|---|
+| `active_queries` | false | booleano, consultas adicionales al iniciar el nodo |
 | `segment_s` | 30 | segundos, entero positivo |
 | `pre_s` y `post_s` | 900 y 120 | segundos, enteros positivos |
 | `ring_bytes` | 2147483648 | bytes, entero positivo |
@@ -77,7 +82,12 @@ de carga y confirmar que se conservan los tópicos y el intervalo esperados.
 `/planner_server/trace` registra las metas ordenadas que recibe cada
 solicitud de los árboles de navegación y de la vista previa de entrada.
 También registra el resultado del planificador, incluso si falla o se
-cancela. Una marca de solicitud une esas dos etapas. Para la adopción,
+cancela. Una marca de solicitud une esas dos etapas. La adopción queda registrada en los eventos del controlador.
+
+El modo pasivo conserva mapas y parches publicados. Para obtener también los
+parámetros efectivos cada 30 segundos y las copias de costos internos, usar
+`incident_active_queries:=true` al lanzar. Esto genera trabajo en los nodos
+consultados. En ese modo, para la adopción,
 el grabador cruza la cabecera del plan con `PLAN_RECEIVED` del controlador.
 
 Al observar cualquiera de las tres etapas, el grabador solicita el mapa

@@ -130,16 +130,19 @@ class Recorder(Node):
                 ):
                     self.operator_context[key] = raw_context[key]
         self.effective = {}
+        self.active_queries = self.declare_parameter("active_queries", False).value
         self.parameter_clients = {
             name: self.create_client(GetParameters, name + "/get_parameters")
             for name in CONFIG_PARAMETERS
-        }
+        } if self.active_queries else {}
         self.parameter_requests = {}
-        self.planner_maps = self.create_client(GetCostmap, "/global_costmap/get_costmap")
+        self.planner_maps = (self.create_client(GetCostmap, "/global_costmap/get_costmap")
+                             if self.active_queries else None)
         self.planner_requests = {}
         self.planner_goals = {}
 
-        self.create_timer(30., self.read_config)
+        if self.active_queries:
+            self.create_timer(30., self.read_config)
         self.queue = Queue(maxsize=2048)
         self.trigger_queue = Queue(maxsize=32)
         self.byte_lock = Lock()
@@ -155,7 +158,8 @@ class Recorder(Node):
         self.mission = ""
         self.mission_context = {}
         self.create_timer(1., self.discover)
-        self.read_config()
+        if self.active_queries:
+            self.read_config()
         self.worker = Thread(target=self.run_guarded, name="incident-sqlite-writer")
         self.worker.start()
 
@@ -275,7 +279,7 @@ class Recorder(Node):
             message = deserialize_message(raw, cls)
             if message.state == message.STOP_AND_WAIT and message.reason.endswith(":PLANNER_U_TURN"):
                 reason = "PLANNER_U_TURN"
-        elif topic == "/planner_server/trace":
+        elif topic == "/planner_server/trace" and self.active_queries:
             trace = deserialize_message(raw, PlannerTrace)
             if trace.phase == PlannerTrace.FINISHED and trace.succeeded:
                 header = trace.path_header.stamp
@@ -286,7 +290,7 @@ class Recorder(Node):
             self.capture_planning_map(trace)
         elif topic == "/controller_server/path_events":
             message = deserialize_message(raw, cls)
-            if message.kind == message.PLAN_RECEIVED:
+            if self.active_queries and message.kind == message.PLAN_RECEIVED:
                 stamp_key = message.path_header.stamp
                 trace = deepcopy(self.planner_goals.get((stamp_key.sec, stamp_key.nanosec),
                                                         PlannerTrace(path_header=message.path_header)))
@@ -325,7 +329,7 @@ class Recorder(Node):
 
     def capture_context(self):
         return {"source_version": self.version, "config": self.effective,
-                "operator_context": self.operator_context,
+                "operator_context": self.operator_context, "active_queries": self.active_queries,
                 "costmap_max_hz": NS / self.costmap_period if self.costmap_period else 0,
                 "wall_time_ns": time.time_ns(), "ros_time_ns": self.now_ns()}
 
