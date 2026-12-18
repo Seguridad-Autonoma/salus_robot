@@ -1,0 +1,172 @@
+"""SQLite boundary tests without a live ROS graph."""
+import json
+
+import pytest
+import rclpy
+from map_msgs.msg import OccupancyGridUpdate
+from nav_msgs.msg import OccupancyGrid
+from rclpy.serialization import deserialize_message, serialize_message
+
+from salus_incident.policy import NS
+from salus_incident.recorder import Recorder
+from salus_incident.replay import records
+
+
+@pytest.fixture
+def recorder(tmp_path):
+    rclpy.init(args=["--ros-args", "-p", f"root:={tmp_path}", "-p", "minimum_free_bytes:=1"])
+    node = Recorder()
+    try:
+        yield node
+    finally:
+        node.stopping.set()
+        node.worker.join(timeout=5)
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+def full(sec, origin=0.0):
+    grid = OccupancyGrid()
+    grid.info.width, grid.info.height = 3, 2
+    grid.info.origin.position.x = origin
+    grid.info.resolution = .25
+    grid.header.frame_id = "map"
+    grid.header.stamp.sec = sec
+    grid.data = [0] * 6
+    return grid
+
+
+def patch(sec, x=1):
+    update = OccupancyGridUpdate()
+    update.header.frame_id = "map"
+    update.header.stamp.sec = sec
+    update.width, update.height = 2, 2
+    update.x = x
+    update.data = [100, -1, 50, 10]
+    return update
+
+
+def send(node, topic, stamp, msg):
+    node.now_ns = lambda: int(stamp * NS)
+    if isinstance(msg, OccupancyGridUpdate):
+        topic += "_updates"
+        kind = "map_msgs/msg/OccupancyGridUpdate"
+    else:
+        kind = "nav_msgs/msg/OccupancyGrid"
+    node.receive(topic, kind, type(msg), serialize_message(msg))
+
+
+def finish(node):
+    node.stopping.set()
+    node.worker.join(timeout=5)
+    assert not node.worker.is_alive()
+    return sorted((node.root / "ring").glob("*/segment.json"))
+
+
+@pytest.mark.parametrize("topic", ["/global_costmap/costmap", "/local_costmap/costmap"])
+def test_rotation_preserves_last_patch_and_original_stamps(recorder, topic):
+    send(recorder, topic, 100, full(100))
+    send(recorder, topic, 129, patch(129))
+    send(recorder, topic, 131, patch(131, 0))
+    send(recorder, topic, 162, patch(162))
+    first, second, third = finish(recorder)
+    for path, stamp, data in [
+        (second, 129, [0, 100, -1, 0, 50, 10]),
+        (third, 131, [100, -1, -1, 50, 10, 10]),
+    ]:
+        rows = list(records(path.parent))
+        assert [row[1] for row in rows] == [topic, topic + "_updates"]
+        grid = deserialize_message(rows[0][-1], OccupancyGrid)
+        assert list(grid.data) == data
+        assert grid.header.stamp.sec == stamp
+        assert grid.header.frame_id == "map"
+        assert json.loads(path.read_text())["map_bases"][topic][0]["derived"]
+
+
+def test_new_full_grid_at_boundary_wins_over_seed(recorder):
+    topic = "/global_costmap/costmap"
+    send(recorder, topic, 100, full(100))
+    send(recorder, topic, 130, full(130, 10.0))
+    _, second = finish(recorder)
+    row, = records(second.parent)
+    assert deserialize_message(row[-1], OccupancyGrid).info.origin.position.x == 10.0
+
+
+def test_deferred_rolling_grid_is_written_before_its_patch(recorder):
+    topic = "/global_costmap/costmap"
+    send(recorder, topic, 100, full(100))
+    send(recorder, topic, 100.5, full(100, 1.0))
+    send(recorder, topic, 101, full(101, 2.0))
+    send(recorder, topic, 102, patch(102))
+    send(recorder, topic, 130, patch(130))
+    first, second = finish(recorder)
+    rows = list(records(first.parent))
+    assert [r[1] for r in rows] == [topic, topic, topic + "_updates"]
+    assert deserialize_message(rows[1][-1], OccupancyGrid).info.origin.position.x == 2.0
+    seed = deserialize_message(next(records(second.parent))[-1], OccupancyGrid)
+    assert seed.info.origin.position.x == 2.0
+    assert list(seed.data) == [0, 100, -1, 0, 50, 10]
+
+
+@pytest.mark.parametrize("reason", ["older_patch", "invalid_bounds", "frame_mismatch"])
+def test_invalid_patch_is_retained_but_cannot_seed_the_next_segment(recorder, reason):
+    topic = "/global_costmap/costmap"
+    send(recorder, topic, 100, full(100))
+    msg = patch(101)
+    if reason == "older_patch":
+        msg.header.stamp.sec = 99
+    elif reason == "invalid_bounds":
+        msg.x = 2
+    else:
+        msg.header.frame_id = "odom"
+    send(recorder, topic, 101, msg)
+    send(recorder, topic, 130, patch(130))
+    send(recorder, topic, 131, full(131))
+    send(recorder, topic, 160, patch(160))
+    first, second, third = finish(recorder)
+    assert deserialize_message(list(records(first.parent))[-1][-1], OccupancyGridUpdate) == msg
+    for path, issue in [(first, reason), (second, "missing_base")]:
+        assert json.loads(path.read_text())["map_issues"] == {topic + "_updates": {issue: 1}}
+    assert next(records(second.parent))[1] == topic + "_updates"
+    assert json.loads(third.read_text())["map_issues"] == {}
+    assert next(records(third.parent))[1] == topic
+
+
+def test_clock_reset_forgets_prior_map(recorder):
+    topic = "/local_costmap/costmap"
+    send(recorder, topic, 100, full(100))
+    send(recorder, topic, 50, patch(50))
+    segment, = finish(recorder)
+    assert next(records(segment.parent))[1] == topic + "_updates"
+    assert json.loads(segment.read_text())["map_issues"][topic + "_updates"] == {"missing_base": 1}
+
+
+def test_queue_loss_invalidates_only_the_affected_base(recorder):
+    local, glob = "/local_costmap/costmap", "/global_costmap/costmap"
+    send(recorder, local, 100, full(100))
+    send(recorder, glob, 101, full(101))
+    with recorder.byte_lock:
+        recorder.losses.add(glob + "_updates", "queue_items")
+    send(recorder, glob, 131, patch(131))
+    first, second = finish(recorder)
+    assert [r[1] for r in records(second.parent)] == [local, glob + "_updates"]
+    info = json.loads(first.read_text())
+    assert info["drops"] == {glob + "_updates": 1}
+    assert info["drop_reasons"] == {glob + "_updates": {"queue_items": 1}}
+    assert json.loads(second.read_text())["map_issues"] == {glob + "_updates": {"missing_base": 1}}
+
+
+def test_assembled_incident_keeps_patch_across_rotation(recorder, tmp_path):
+    from salus_incident.replay import assemble
+
+    topic = "/global_costmap/costmap"
+    send(recorder, topic, 100, full(100))
+    send(recorder, topic, 129, patch(129))
+    send(recorder, topic, 130, patch(130, 0))
+    finish(recorder)
+    ring = tmp_path / "ring"
+    (ring / "manifest.json").write_text(json.dumps({"status": "partial", "end_ns": 131 * NS}))
+    assemble(ring, tmp_path / "assembled")
+    rows = list(records(tmp_path / "assembled"))
+    assert [r[1] for r in rows] == [topic, topic + "_updates"] * 2
+    assert list(deserialize_message(rows[2][-1], OccupancyGrid).data) == [0, 100, -1, 0, 50, 10]

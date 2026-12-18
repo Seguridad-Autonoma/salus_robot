@@ -27,3 +27,20 @@ validación inicial corresponde a simulación y reproducción offline.
 - La comparación corresponde a una misión simulada de laboratorio. La carga
   sostenida y la cobertura funcionan como criterios de aceptación para una
   ventana física posterior.
+
+## Continuidad y atribución de pérdidas · 17/12/2026
+
+La reproducción de dos parches en segmentos sucesivos perdía el primero
+porque al rotar se volvía a insertar la cuadrícula original. El control de
+regresión falló para ambos mapas antes de la corrección. La nueva prueba
+SQLite verifica dos rotaciones y la lectura del bag ensamblado. Los tests
+también separan los parches conservados pero inutilizables de los mensajes
+descartados, y agregan segmentos con y sin diagnóstico de causas.
+
+- [Rotación y reproducción](../../../src/salus_incident/test/test_map_continuity.py)
+- [Pérdidas y manifiestos mixtos](../../../src/salus_incident/test/test_losses.py)
+- [Semántica y límites](../../../src/salus_incident/README.md)
+
+La validación local incluye la ventana sintética de 17 minutos y el smoke
+de ruta con y sin grabación en contenedores aislados. No modifica las
+autoridades de movimiento ni acredita la carga sostenida en la Jetson.

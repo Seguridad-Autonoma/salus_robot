@@ -25,6 +25,8 @@ from nav2_msgs.srv import GetCostmap
 from salus_interfaces.msg import CmdVelFinal, NavEvent, PlannerSnapshot, PlannerTrace
 
 from .archive import Archive
+from .costmaps import FULL_COSTMAPS, PATCHES, MapBase
+from .losses import Losses
 from .policy import NS, SteeringJump, navigation_reason
 
 
@@ -45,11 +47,10 @@ TOPICS = frozenset("""
 """.split())
 BASELINES = frozenset({
     "/tf_static", "/plan", "/route_executor/active_chunk_path",
-    "/local_costmap/costmap", "/global_costmap/costmap",
 })
 DURABLE_TOPICS = frozenset({"/tf_static", "/route_executor/mission_path", "/route_executor/active_chunk_path"})
 RELIABLE_TRACE_TOPICS = frozenset({"/planner_server/trace", "/controller_server/path_events"})
-FULL_COSTMAPS = frozenset({"/local_costmap/costmap", "/global_costmap/costmap"})
+SNAPSHOT = "/salus/incident/planner_snapshot"
 REQUIRED_TOPICS = frozenset({"/plan", "/tf", "/odometry/global", "/scan", "/cmd_vel_final"})
 
 
@@ -142,7 +143,7 @@ class Recorder(Node):
         self.trigger_queue = Queue(maxsize=32)
         self.byte_lock = Lock()
         self.queued_bytes = 0
-        self.drops = Counter()
+        self.losses = Losses()
         self.stopping = Event()
         self.subscriptions_by_topic = {}
         self.publisher = self.create_publisher(
@@ -167,6 +168,7 @@ class Recorder(Node):
         return self.get_clock().now().nanoseconds
 
     def discover(self):
+        self.expire_planning_maps()
         advertised = dict(self.get_topic_names_and_types())
         for topic in TOPICS - self.subscriptions_by_topic.keys():
             types = advertised.get(topic)
@@ -203,35 +205,44 @@ class Recorder(Node):
                     GetParameters.Request(names=list(CONFIG_PARAMETERS[node])),
                 )
 
-    def capture_planning_map(self, trace):
-        topic = "/salus/incident/planner_snapshot"
+    def snapshot_loss(self, reason, phase):
+        with self.byte_lock:
+            self.losses.add(SNAPSHOT, f"{reason}:{phase}")
+
+    def expire_planning_maps(self, *, shutdown=False):
         now = time.monotonic()
-        for request, started in tuple(self.planner_requests.items()):
-            if now - started > 2.0:
+        for request, (started, phase) in tuple(self.planner_requests.items()):
+            if shutdown or (now - started > 2.0 and not request.done()):
+                self.planner_requests.pop(request)
                 self.planner_maps.remove_pending_request(request)
-                self.planner_requests.pop(request, None)
-                with self.byte_lock:
-                    self.drops[topic] += 1
-        if not self.planner_maps.service_is_ready() or len(self.planner_requests) >= 3:
-            with self.byte_lock:
-                self.drops[topic] += 1
-            return
-        future = self.planner_maps.call_async(GetCostmap.Request())
-        self.planner_requests[future] = now
+                self.snapshot_loss("shutdown" if shutdown else "timeout", phase)
+
+    def capture_planning_map(self, trace):
+        self.expire_planning_maps()
+        phase = {PlannerTrace.REQUESTED: "requested", PlannerTrace.FINISHED: "finished",
+                 PlannerTrace.ADOPTED: "adopted"}.get(trace.phase, "unknown")
+        if not self.planner_maps.service_is_ready():
+            return self.snapshot_loss("service_unavailable", phase)
+        if len(self.planner_requests) >= 3:
+            return self.snapshot_loss("inflight_limit", phase)
+        try:
+            future = self.planner_maps.call_async(GetCostmap.Request())
+        except RuntimeError:
+            return self.snapshot_loss("request_error", phase)
+        self.planner_requests[future] = (time.monotonic(), phase)
 
         def save(response):
-            if self.planner_requests.pop(response, None) is None or self.stopping.is_set():
-                return
-            if response.exception() is not None or response.result() is None:
-                with self.byte_lock:
-                    self.drops[topic] += 1
-                return
+            pending = self.planner_requests.pop(response, None)
+            if pending is None:
+                return  # The watchdog already accounted for this request.
+            if response.cancelled() or response.exception() is not None or response.result() is None:
+                return self.snapshot_loss("response_error", phase)
             received = self.get_clock().now()
             snapshot = PlannerSnapshot(
                 trace=trace, received_at=received.to_msg(), costmap=response.result().map)
             raw = serialize_message(snapshot)
-            self.enqueue(received.nanoseconds, topic, "salus_interfaces/msg/PlannerSnapshot",
-                         raw, topic, None)
+            self.enqueue(received.nanoseconds, SNAPSHOT, "salus_interfaces/msg/PlannerSnapshot",
+                         raw, SNAPSHOT, None)
 
         future.add_done_callback(save)
 
@@ -294,17 +305,18 @@ class Recorder(Node):
         item = (stamp, topic, kind, raw, baseline_key, reason, self.mission, self.mission_context)
         with self.byte_lock:
             try:
-                if self.queued_bytes + len(raw) > 32 << 20:
+                over_budget = self.queued_bytes + len(raw) > 32 << 20
+                if over_budget:
                     raise Full
-                self.queue.put_nowait(item)
+                self.queue.put_nowait((*item, self.losses.epochs))
                 self.queued_bytes += len(raw)
             except Full:
-                self.drops[topic] += 1
+                self.losses.add(topic, "queue_bytes" if over_budget else "queue_items")
                 if reason:
                     try:
                         self.trigger_queue.put_nowait((stamp, reason, self.mission, self.mission_context))
                     except Full:
-                        self.drops["incident_trigger"] += 1
+                        self.losses.add("incident_trigger", "trigger_queue_full")
 
     def capture_context(self):
         return {"source_version": self.version, "config": self.effective,
@@ -343,17 +355,24 @@ class Recorder(Node):
         segment_bytes = 0
         registered, topics, baselines = set(), {}, {}
 
+        maps = {}
+        epochs = dict.fromkeys(FULL_COSTMAPS, 0)
+        map_bases, map_issues = {}, {}
+
         def close():
             nonlocal writer
             if writer is None:
                 return
             writer = None  # Humble finalizes SQLite and metadata in the destructor.
             with self.byte_lock:
-                drops = dict(self.drops)
-                self.drops.clear()
-            archive.add(folder, dict(start_ns=start, end_ns=end, topics=topics, drops=drops))
+                drops, drop_reasons = self.losses.drain()
+            archive.add(folder, dict(start_ns=start, end_ns=end, topics=topics, drops=drops,
+                                     drop_reasons=drop_reasons, map_bases=map_bases,
+                                     map_issues=map_issues))
 
         def write(stamp, topic, kind, raw):
+            nonlocal segment_bytes
+            segment_bytes += len(raw)
             if topic not in registered:
                 writer.create_topic(metadata(topic, kind))
                 registered.add(topic)
@@ -362,26 +381,38 @@ class Recorder(Node):
             stats["last_ns"] = stamp
             stats["count"] += 1
 
+        def write_base(stamp, name, base):
+            write(stamp, name, "nav_msgs/msg/OccupancyGrid", base.payload())
+            base.pending = False
+            map_bases.setdefault(name, []).append(dict(written_ns=stamp, **base.provenance()))
+
         try:
             while not self.stopping.is_set() or not self.queue.empty() or not self.trigger_queue.empty():
                 if not self.trigger_queue.empty():
                     archive.trigger(*self.trigger_queue.get_nowait())
                 try:
-                    stamp, topic, kind, raw, key, reason, mission, context = self.queue.get(timeout=.25)
+                    item = self.queue.get(timeout=.25)
                 except Empty:
                     if writer and (self.now_ns() >= start + self.segment_ns
                                    or (archive.pending and self.now_ns() >= archive.pending[1]["end_ns"])):
                         close()
                     archive.advance(self.now_ns())
                     continue
+                stamp, topic, kind, raw, key, reason, mission, context, generation = item
                 with self.byte_lock:
                     self.queued_bytes -= len(raw)
+                if generation is not epochs:
+                    for name in FULL_COSTMAPS:
+                        if epochs[name] != generation[name]:
+                            maps.pop(name, None)
+                    epochs = generation
                 if stamp <= 0:
                     continue
                 if previous_stamp is not None and stamp < previous_stamp:
                     close()
                     archive.reset_clock()
                     baselines.clear()
+                    maps.clear()
                 previous_stamp = stamp
                 if writer and (stamp >= start + self.segment_ns
                                or segment_bytes >= 64 << 20
@@ -397,7 +428,8 @@ class Recorder(Node):
                         archive.trim_ring(stamp)
                     if not archive.has_space():
                         with self.byte_lock:
-                            self.drops[topic] += 1
+                            self.losses.add(topic, "disk_floor")
+                        maps.pop(PATCHES.get(topic, topic), None)
                         continue
                     start = stamp
                     folder = archive.ring / f"{stamp:020d}-{time.time_ns()}"
@@ -406,16 +438,33 @@ class Recorder(Node):
                                 rosbag2_py.ConverterOptions("", ""))
                     registered, topics = set(), {}
                     segment_bytes = 0
+                    map_bases, map_issues = {}, {}
+                    for name, base in maps.items():
+                        if name != topic:  # A new full grid supersedes the seed.
+                            write_base(stamp, name, base)
                     for name, type_name, payload in baselines.values():
                         write(stamp, name, type_name, payload)
                 end = stamp
                 if topic in BASELINES:
                     baselines[key] = (topic, kind, raw)
-                if topic in FULL_COSTMAPS and topic in topics and (
-                        stamp - topics[topic]["last_ns"] < self.costmap_period):
-                    continue
+                if topic in FULL_COSTMAPS:
+                    limited = (topic in topics and
+                               stamp - topics[topic]["last_ns"] < self.costmap_period)
+                    maps[topic] = MapBase(raw, stamp, pending=limited)
+                    if limited:
+                        continue
+                elif topic in PATCHES:
+                    name = PATCHES[topic]
+                    base = maps.get(name)
+                    if base and base.pending:
+                        # A patch may refer to a different rolling origin. Emit
+                        # the exact deferred grid before applying that patch.
+                        write_base(stamp, name, base)
+                    problem = base.apply(raw) if base else "missing_base"
+                    if problem:
+                        maps.pop(name, None)
+                        map_issues.setdefault(topic, Counter())[problem] += 1
                 write(stamp, topic, kind, raw)
-                segment_bytes += len(raw)
         except (RuntimeError, OSError) as error:
             self.get_logger().error(f"Incident recording interrupted: {error}")
             self.stopping.set()
@@ -436,6 +485,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        node.expire_planning_maps(shutdown=True)
         node.stopping.set()
         node.worker.join()
         node.destroy_node()

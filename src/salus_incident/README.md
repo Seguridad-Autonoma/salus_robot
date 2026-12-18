@@ -95,3 +95,50 @@ El grabador limita a tres las consultas pendientes y aplica su mismo
 presupuesto de cola y disco. Una consulta sin servicio, vencida o fuera
 del presupuesto se registra como descarte. El árbol de navegación no
 espera la captura ni depende de que el grabador esté activo.
+
+### Cómo interpretar los mapas entre segmentos
+
+Cada segmento puede comenzar con una base de cada mapa disponible. El
+escritor aplica los rectángulos válidos sobre una copia privada y conserva
+el sello del último parche. Al rotar escribe ese estado antes de los nuevos
+parches. Si el primer mensaje ya es un mapa completo de ese tópico, tiene
+prioridad. Un mapa completo reemplaza la geometría, el origen y las celdas
+anteriores, incluso cuando el límite de frecuencia difiere su escritura.
+Si llega un parche que lo necesita, se escribe la última base diferida
+inmediatamente antes del parche. Por eso `costmap_max_hz` limita las muestras
+periódicas y puede superarse para mantener una secuencia reproducible.
+
+En `segment.json`, `map_bases` agrupa por tópico las bases insertadas. Cada
+entrada indica cuándo se escribió (`written_ns`), cuándo llegó el mapa
+completo (`full_received_ns`), si se reconstruyó (`derived`) y cuántos
+parches incorpora (`applied_patches`). Una base insertada **no es una nueva
+medición**. Las capturas del planificador conservan su formato original.
+
+### Diagnóstico de capturas parciales
+
+Consultar `manifest.json` para el total de la ventana y `segment.json` para
+el detalle por segmento. Los campos nuevos son opcionales en archivos previos.
+
+| Campo | Interpretación |
+|---|---|
+| `drops` | Totales de descartes por tópico, compatibles con el formato anterior. |
+| `drop_reasons` | Desglose de esos totales por tópico y causa. `unspecified` identifica un segmento anterior sin desglose. |
+| `map_issues` | Parches registrados que no permiten reconstruir con confianza el mapa. El incidente queda parcial aunque `drops` esté vacío. |
+| `gaps_ns`, `missing_topics` | Huecos temporales y tópicos requeridos ausentes, independientes de los contadores. |
+
+Las consultas al planificador distinguen `service_unavailable`, `inflight_limit`,
+`request_error`, `response_error`, `timeout` y `shutdown`. El sufijo identifica
+la fase, por ejemplo `timeout:adopted`. Las solicitudes sin respuesta se
+revisan al pedir otro mapa y periódicamente durante el descubrimiento. El
+resto de los descartes distingue límites por mensajes (`queue_items`), bytes
+(`queue_bytes`), cola de disparadores (`trigger_queue_full`) y espacio
+disponible (`disk_floor`). Los contadores se recogen al cerrar un segmento.
+Una interrupción antes del cierre puede impedir su persistencia.
+
+El grabador conserva el mensaje original cuando detecta una base ausente,
+geometría inválida, error de decodificación, marco incompatible o sello
+anterior. Descarta la base para futuras reconstrucciones hasta recibir un
+mapa completo. Si falta un parche en la cola, invalida solo el mapa afectado.
+Un reinicio del reloj borra ambas bases. Estas comprobaciones no detectan
+todas las pérdidas anteriores a la recepción DDS. Las grabaciones antiguas
+no se modifican ni se reparan retroactivamente.

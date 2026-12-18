@@ -127,6 +127,14 @@ class Archive:
             key=lambda span: span["start_ns"],
         )
         coverage, dropped, gaps = {}, {}, []
+        reasons, map_issues = {}, {}
+
+        def accumulate(target, details):
+            for topic, counts in details.items():
+                bucket = target.setdefault(topic, {})
+                for reason, count in counts.items():
+                    bucket[reason] = bucket.get(reason, 0) + count
+
         cursor = info["start_ns"]
         for span in spans:
             if span["start_ns"] > cursor + NS // 4:
@@ -136,13 +144,17 @@ class Archive:
                 old = coverage.setdefault(topic, dict(first_ns=data["first_ns"], last_ns=0, count=0))
                 old["last_ns"] = max(old["last_ns"], data["last_ns"])
                 old["count"] += data["count"]
+            accumulate(reasons, span.get("drop_reasons", {}))
+            accumulate(map_issues, span.get("map_issues", {}))
             for topic, count in span["drops"].items():
+                if topic not in span.get("drop_reasons", {}):
+                    accumulate(reasons, {topic: {"unspecified": count}})
                 dropped[topic] = dropped.get(topic, 0) + count
         if cursor < info["end_ns"] - NS // 4:
             gaps.append([cursor, info["end_ns"]])
         missing = sorted(self.required_topics - coverage.keys())
-        info.update(status="partial" if issue or gaps or dropped or missing else "available",
-                    missing_topics=missing,
+        info.update(status="partial" if issue or gaps or dropped or missing or map_issues else "available",
+                    missing_topics=missing, drop_reasons=reasons, map_issues=map_issues,
                     coverage=coverage, drops=dropped, gaps_ns=gaps,
                     actual_start_ns=spans[0]["start_ns"] if spans else None,
                     actual_end_ns=spans[-1]["end_ns"] if spans else None)
