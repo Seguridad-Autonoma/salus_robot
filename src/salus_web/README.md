@@ -19,7 +19,10 @@ fix GPS o el cuaternión es inválido, no se fabrica una pose u orientación.
 - `telemetry_profile:=compact` es el default operativo: agrega estado
   reemplazable a 2 Hz, pero mantiene eventos, acks y transiciones inmediatos.
   `full` conserva los deltas de diagnóstico. `/scan_preview` es un
-  `LaserScan` reducido y reemplazable; no transporta nube 3D.
+  `LaserScan` reducido y reemplazable. El bridge solo prepara la vista con
+  clientes de telemetría conectados. Nav Live recibe sus capturas por solicitud.
+  Los clientes comparten la codificación de cada vista LiDAR. El estado del
+  mando sigue siendo específico de cada conexión.
 - Migración: la intención, superficie compatible y separación obligatoria están
   definidas en
   [web-cockpit-bridge.md](../../docs/migration-evidence/intent/web-cockpit-bridge.md).
@@ -110,3 +113,21 @@ Con `enable_remote_link_resume` se publica `state.remote_link_status`
 (`idle`, `paused`, `resume_available` o `resuming`). La operación
 `resume_remote_link` solo admite al dueño de la sesión de mando y
 requiere el monitor, el servidor Nav2 y los ejecutores de ruta y patrulla.
+
+## Medición local de telemetría y LiDAR
+
+Con ROS Humble y el workspace compilado, ejecutar desde la raíz del
+repositorio dentro del contenedor de desarrollo.
+
+```bash
+source install/setup.bash
+python3 tools/benchmark_web_bridge.py
+```
+
+El ensayo usa un reloj simulado y no abre conexiones. Reproduce 3000 cambios
+de estado con transiciones de E-stop sintéticas y mide por separado la
+proyección de un barrido de 720 rayos. Informa la mediana de cinco corridas en
+microsegundos de CPU por entrada, el número de salidas y un hash de los
+mensajes JSON. Para comparar revisiones, usar el mismo script con ambos
+entornos y verificar primero que los hashes coinciden. El resultado excluye
+el transporte ROS, el envío por WebSocket y el resto del nodo.

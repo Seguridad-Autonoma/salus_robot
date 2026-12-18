@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 import math
-from typing import Any, Callable, Mapping
+from typing import Any, Callable
 
 
 VALID_TELEMETRY_PROFILES = frozenset({"compact", "full"})
@@ -21,6 +22,9 @@ IMMEDIATE_TRANSITION_PATHS = (
     "battery_return_home_recommended", "drive_telemetry.estop",
     "drive_telemetry.drive_enabled",
 )
+
+
+_TRANSITION_KEYS = tuple(tuple(path.split(".")) for path in IMMEDIATE_TRANSITION_PATHS)
 
 
 def normalize_telemetry_profile(value: object) -> str:
@@ -42,19 +46,21 @@ def positive_rate(value: object, parameter_name: str) -> float:
 
 def transition_signature(cache: Mapping[str, Any]) -> tuple[Any, ...]:
     """Return an immutable signature of only immediate operational changes."""
-    return tuple(_freeze(_lookup(cache, path)) for path in IMMEDIATE_TRANSITION_PATHS)
+    return tuple(_freeze(_lookup(cache, path)) for path in _TRANSITION_KEYS)
 
 
-def _lookup(value: Mapping[str, Any], path: str) -> Any:
+def _lookup(value: Mapping[str, Any], path: tuple[str, ...]) -> Any:
     current: Any = value
-    for part in path.split("."):
-        if not isinstance(current, Mapping):
+    for part in path:
+        if not isinstance(current, dict) and not isinstance(current, Mapping):
             return None
         current = current.get(part)
     return current
 
 
 def _freeze(value: Any) -> Any:
+    if value is None or isinstance(value, (str, int, float)):
+        return value
     if isinstance(value, Mapping):
         return tuple(sorted((str(key), _freeze(item)) for key, item in value.items()))
     if isinstance(value, (list, tuple)):
