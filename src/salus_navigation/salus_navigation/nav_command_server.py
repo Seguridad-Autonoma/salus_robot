@@ -383,8 +383,9 @@ class NavCommandServer(Node):
         )
         self.create_timer(1.0 / max(1.0, float(p("manual_watchdog_hz"))), self._manual_watchdog)
         if self._experimental_collision_hold:
-            self.create_timer(.01, self._check_early_restart,
-                              clock=Clock(clock_type=ClockType.STEADY_TIME))
+            self._early_restart_timer = self.create_timer(
+                .01, self._check_early_restart, clock=Clock(clock_type=ClockType.STEADY_TIME))
+            self._early_restart_timer.cancel()
             self.create_timer(
                 1.0 / max(1.0, float(p("brake_hold_publish_hz"))),
                 self._publish_collision_hold, clock=Clock(clock_type=ClockType.STEADY_TIME),
@@ -486,12 +487,20 @@ class NavCommandServer(Node):
                 self._publish(self._arbiter.collision_hold_output() or self._arbiter.stop(
                     CmdVelFinal.SOURCE_SAFETY, 100 if message.reason.startswith("maneuver:") else 0))
 
+    def _early_restart_active_locked(self):
+        return (self._waypoint_hold_id.startswith("early-")
+                and self._hold_goal_epoch == self._goal_epoch
+                and not self._goal_cancel_requested and self._goal_active_locked()
+                and not self._arbiter.manual_enabled)
+
     def _check_early_restart(self):
         # A validated preview belongs to one curvature. The next controller
         # sample may already describe a different arc. Consume only the latest
         # matching safe sample from this request, for at most one control cycle.
         with self._lock:
-            if not self._waypoint_hold_id.startswith("early-"):
+            # A queued tick can outlive a cancellation or a release via _on_safe.
+            if not self._early_restart_active_locked():
+                self._early_restart_timer.cancel()
                 return
             self._collect_restart_validation_locked()
             now = self._now_s()
@@ -663,6 +672,10 @@ class NavCommandServer(Node):
         # Consume the completed future from the existing steady timer. That
         # keeps callback and command publication ordering under the same lock.
         self._restart_request = (message, collision, self._goal_epoch)
+        # Hold the 10 ms cadence across consecutive previews. Repeated resets
+        # would postpone a tick while a matching command is still fresh.
+        if self._early_restart_active_locked() and self._early_restart_timer.is_canceled():
+            self._early_restart_timer.reset()
 
     def _collect_restart_validation_locked(self):
         if self._restart_pending is None:
