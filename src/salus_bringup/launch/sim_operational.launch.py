@@ -1,5 +1,6 @@
 """Canonical full-system simulation profile for remote Cockpit operation."""
 
+import os
 from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
@@ -21,8 +22,11 @@ def generate_launch_description() -> LaunchDescription:
         / "launch"
         / "integration_sim.launch.py"
     )
+    server_args = "-r -s"
+    if os.environ.get("SALUS_POLO_RENDERER") == "nvidia":
+        server_args += " --headless-rendering"
     gz_args = PythonExpression([
-        "'-r -s' if '", headless, "'.lower() == 'true' else '-r'",
+        f"'{server_args}' if '", headless, "'.lower() == 'true' else '-r'",
     ])
 
     return LaunchDescription([

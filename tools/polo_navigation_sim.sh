@@ -39,6 +39,11 @@ while IFS= read -r arg || [[ -n "$arg" ]]; do
     *) args+=("$arg") ;;
   esac
 done < "$args_file"
+# RViz has already started with its own display. Gazebo uses EGL offscreen.
+if [[ ${SALUS_POLO_RENDERER:-} == nvidia ]]; then
+    unset DISPLAY LIBGL_ALWAYS_SOFTWARE
+    export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
+fi
 export SALUS_DIRECT_PATH_PROBE=true
 exec ros2 launch salus_bringup sim_operational.launch.py "${args[@]}" \
   headless:=true rviz:=false runtime_dir:="$runtime" nav2_params_file:="$profile" \

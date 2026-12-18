@@ -361,6 +361,37 @@ de Gazebo y permanecen fijas. Los tramos más próximos a sus centros siguen
 siendo 39→40, 17→18 y 18→19. La separación lateral cambia, por lo que
 hay que repetir la prueba de obstáculos para evaluar su comportamiento.
 
+### Renderizado de Gazebo en Polo
+
+Los lanzadores start.sh, run_polo.sh y run_directed.sh usan
+`SALUS_POLO_RENDERER=auto`. En Linux x86_64 se comprueba NVIDIA EGL con
+la imagen de la prueba y las bibliotecas del controlador local montadas
+para lectura. La detección actual usa nvidia0 y el primer nodo de renderizado
+NVIDIA. Con un contexto NVIDIA válido se activa el renderizado sin pantalla
+en Gazebo. Si la comprobación falla, se usa llvmpipe con dos hilos.
+El selector no cambia la configuración del sistema ni reinicia una misión
+si Gazebo falla después de la comprobación. Usar un build actualizado de
+salus_bringup. RViz conserva la sesión gráfica habitual.
+
+Para exigir GPU y detener el lanzamiento si falla la comprobación, usar
+`SALUS_POLO_RENDERER=nvidia`. Para forzar el respaldo usar
+`SALUS_POLO_RENDERER=cpu`. Verificar GL_RENDERER en
+`$HOME/.ignition/rendering/ogre2.log` dentro del contenedor.
+
+El 18/12/2026 los tres perfiles con ocho CPU disponibles llegaron a WP37.
+Entre 25 y 125 segundos de simulación se emparejaron 1.000 nubes por perfil.
+Se excluyeron 4, 11 y 5 muestras respectivamente por orden temporal ambiguo.
+Los tiempos de pared abarcan desde el paso físico hasta el árbitro.
+
+| Renderizado | Mediana (ms) | P95 (ms) | Factor de tiempo real |
+|---|---:|---:|---:|
+| llvmpipe automático | 26,84 | 75,72 | 0,44 |
+| llvmpipe con dos hilos | 24,93 | 38,29 | 0,58 |
+| NVIDIA RTX 4060 Laptop | 20,87 | 30,15 | 0,70 |
+
+Una corrida por condición con obstáculo persistente. No se midió una vuelta
+completa ni el rendimiento con GPU y todos los procesadores disponibles.
+
 ### Transporte en el contenedor aislado de Polo
 
 Polo y sus pruebas dirigidas arrancan con **Cyclone DDS y velocidad ×2**.
