@@ -34,6 +34,10 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("incident_costmap_max_hz", default_value="0.5"),
         DeclareLaunchArgument("recordings_config", default_value=""),
         DeclareLaunchArgument(
+            "sim_wheel_hz", default_value="10", choices=["10", "20"],
+            description="Wheel sampling for legacy Ackermann simulation only.",
+        ),
+        DeclareLaunchArgument(
             "vehicle_io_profile", default_value="legacy",
             description="Vehicle measurement/odometry profile: legacy or canonical.",
         ),
@@ -136,6 +140,7 @@ def generate_launch_description() -> LaunchDescription:
                 "use_sim_time": LaunchConfiguration("use_sim_time"),
                 "patrol_turn_profile": LaunchConfiguration("patrol_turn_profile"),
                 "vehicle_io_profile": LaunchConfiguration("vehicle_io_profile"),
+                "sim_wheel_hz": LaunchConfiguration("sim_wheel_hz"),
                 "compare_legacy_odometry": LaunchConfiguration("compare_legacy_odometry"),
                 "command_input_mode": LaunchConfiguration("command_input_mode"),
                 "capability_profile": LaunchConfiguration("capability_profile"),

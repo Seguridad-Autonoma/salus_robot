@@ -405,7 +405,8 @@ class ControllerServerNode(Node):
             DriveTelemetry, "/controller/drive_telemetry", 10
         )
         self._wheel_pub = None
-        if self._transport_backend == "uart" and self.get_parameter("enable_wheel_samples").value:
+        if (self._transport_backend in ("uart", "sim_gazebo")
+                and self.get_parameter("enable_wheel_samples").value):
             self._wheel_pub = self.create_publisher(
                 DriveTelemetry, "/controller/wheel_samples", 1
             )
@@ -1045,7 +1046,7 @@ class ControllerServerNode(Node):
 
     def _wheel_tick(self) -> None:
         telemetry = self._client.get_latest_telemetry()
-        if telemetry is None:
+        if telemetry is None or (self._transport_backend == "sim_gazebo" and not telemetry.ready):
             return
         rx = telemetry.rx_monotonic_s
         age = time.monotonic() - rx
@@ -1056,8 +1057,10 @@ class ControllerServerNode(Node):
             return
         msg = self._drive_message(telemetry, self._client.get_command_state())
         if msg.fresh:
-            # Approximate UART receive time in the physical ROS clock domain.
-            msg.stamp = (self.get_clock().now() - Duration(seconds=age)).to_msg()
+            # Gazebo uses the ROS sampling tick like drive_telemetry. Wall
+            # elapsed time is not a duration on the accelerated sim clock.
+            if self._transport_backend == "uart":
+                msg.stamp = (self.get_clock().now() - Duration(seconds=age)).to_msg()
             self._last_wheel_rx = rx
         # Preserve the existing zero-velocity handling for stale telemetry.
         self._wheel_pub.publish(msg)

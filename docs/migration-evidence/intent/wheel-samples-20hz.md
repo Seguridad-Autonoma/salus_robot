@@ -10,7 +10,7 @@ No se altera el firmware, la IMU, el arbitraje ni el envío de órdenes.
 ## Contrato y degradación
 
 El perfil real integrado habilita un único flujo de muestras de ruedas
-hacia Ackermann. Los perfiles independientes y la simulación conservan
+hacia Ackermann. Los perfiles independientes y la simulación por defecto conservan
 la ruta anterior. El EKF local sigue siendo la única autoridad de
 `odom → base_footprint`. El contrato y QoS se detallan en los README
 de salus_control y salus_localization.
@@ -62,3 +62,29 @@ segundos por perfil. El anterior produjo 10 Hz de TF local y el nuevo
 22,91 Hz. El p95 entre sellos de TF pasó de 100,66 a 55,52 ms. La frecuencia
 del filtro depende también de la fase de la IMU. Es un ensayo corto de
 cadencia, no una validación de precisión, latencia de Nav2 ni frenado.
+
+## Comparación de frecuencias en Gazebo · 18/12/2026
+
+El perfil integrado de simulación admite `sim_wheel_hz:=10` (predeterminado)
+y `sim_wheel_hz:=20` para `vehicle_io_profile:=legacy`. La variante rápida usa
+el temporizador de 50 ms y conecta Ackermann a /controller/wheel_samples.
+El perfil canónico mantiene su fuente independiente. No cambia la frecuencia
+de telemetría general ni la configuración de los filtros.
+
+El controlador simulado toma la última recepción de odometría y evita
+repetir muestras frescas. Usa la hora ROS del muestreo, igual que la
+telemetría simulada. Restar un intervalo de tiempo de pared al reloj
+acelerado de Gazebo distorsionaría el sello. El transporte UART conserva
+el cálculo anterior. La simulación no reproduce la latencia física de UART.
+
+Sobre una misma captura de velocidad física de 4e483e4 entre 25 y 82 s,
+se muestreó el último valor disponible a intervalos de 100 y 50 ms, con
+desfases iniciales en pasos de 5 ms. El error absoluto medio del valor
+retenido pasó de 0,00216 a 0,00132 m/s. El retraso medio de muestreo tras
+la primera lectura sostenida por debajo de 0,05 m/s pasó de 47,5 a 22,5 ms.
+Estas cifras describen muestreo ideal, sin DDS, filtros ni control en lazo
+cerrado. No miden la distancia de frenado. Falta la comparación en Gazebo.
+
+Pruebas en test_wheel_samples.py y test_sim_wheel_rate.py. Para comparar
+en Gazebo se mantienen el escenario, el código y los parámetros de navegación
+y se registra la cadencia efectiva de ruedas, telemetría y odometría filtrada.

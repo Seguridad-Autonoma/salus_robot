@@ -373,3 +373,8 @@ Los umbrales y la varianza de 0,01 rad² son experimentales. El giro local
 está correlacionado con la velocidad angular que ya recibe el EKF. Verificar
 la consistencia de la covarianza y el comportamiento de salida de reversa
 antes de habilitar active por defecto.
+
+En el perfil integrado de Gazebo con `vehicle_io_profile:=legacy`,
+`sim_wheel_hz:=20` conecta Ackermann exclusivamente a
+`/controller/wheel_samples`. El valor predeterminado de 10 Hz usa
+`/controller/drive_telemetry`. El perfil canónico y los EKF no cambian.
