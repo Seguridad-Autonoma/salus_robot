@@ -110,3 +110,14 @@ Con `enable_remote_link_resume` se publica `state.remote_link_status`
 (`idle`, `paused`, `resume_available` o `resuming`). La operación
 `resume_remote_link` solo admite al dueño de la sesión de mando y
 requiere el monitor, el servidor Nav2 y los ejecutores de ruta y patrulla.
+
+### Diagnóstico de localización de solo lectura
+
+El puente escucha /localization/gnss_guard/status (DiagnosticArray, reliable,
+profundidad 1). En state y nav_telemetry, gnss_guard contiene state,
+route_ready, pause_latched y reverse_pending cuando el guard está activo
+y el informe tiene como máximo 0,5 s de antigüedad. Sin informe aplicable
+el campo se omite o se envía null. El temporizador de telemetría borra el
+último valor tras 0,5 s sin datos, también si se detiene el reloj simulado.
+Los cambios se publican de inmediato. El ejecutor de rutas conserva la
+decisión de admitir o rechazar una misión.

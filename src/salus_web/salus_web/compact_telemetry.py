@@ -12,7 +12,7 @@ VALID_TELEMETRY_PROFILES = frozenset({"compact", "full"})
 
 # These paths are operational state changes, not high-rate measurements.
 IMMEDIATE_TRANSITION_PATHS = (
-    "manual_enabled", "goal_active", "mode", "collision_stop_active",
+    "gnss_guard", "manual_enabled", "goal_active", "mode", "collision_stop_active",
     "nav_result_event_id", "nav_result_status", "nav_result_text",
     "failure_code", "failure_component", "route_mission.state",
     "route_mission.mission_id", "route_mission.result", "patrol_mission.phase",
