@@ -577,7 +577,7 @@ def rolling_itinerary(route: PreparedRoute, bounded: RouteChunk, *,
     close_on_action = (
         route.loop and 5 < total <= 32 and predecessor.key
         and bool(predecessor.action_json) and not predecessor.yaw_explicit
-        and predecessor.role == "normal"
+        and predecessor.role in ("normal", "hard")
     )
     count = (total if close_on_action else total - 1) if route.loop else total - start
     if count <= len(bounded.waypoints):
@@ -594,7 +594,7 @@ def rolling_itinerary(route: PreparedRoute, bounded: RouteChunk, *,
         terminal = patrol_connector and not route.loop and index == total - 1
         final_action = close_on_action and offset == total - 1
         if (p.action_json and not final_action) or (
-                (p.yaw_explicit or p.role != "normal") and not terminal):
+                (p.yaw_explicit or p.role != "normal") and not (terminal or final_action)):
             break
         if any(v is None or not isfinite(v) for v in (p.map_x, p.map_y)):
             return bounded

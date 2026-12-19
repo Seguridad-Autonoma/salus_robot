@@ -162,11 +162,16 @@ def test_long_ring_ends_at_a_straight_checkpoint_before_a_remote_sharp_bend():
 
 
 def test_return_to_required_action_only_after_ordered_lap():
+    from salus_navigation.patrol_domain import PatrolPhase, PatrolRoute, route_roles_for_phase
     from math import cos, pi, sin
     from salus_navigation.route_chunker import rolling_itinerary
     pts = [RouteWaypoint(0, 0, nan, i, map_x=15*cos(i*pi/8), map_y=15*sin(i*pi/8))
            for i in range(16)]
     pts[1] = replace(pts[1], action_json='[{"type":"brake_hold","duration_s":0.6,"brake_pct":30}]')
+    patrol = PatrolRoute(tuple(pts), tuple(p.action_json for p in pts))
+    roles = route_roles_for_phase(PatrolPhase.PATROL, patrol)
+    assert roles[1] == "hard"
+    pts = [replace(p, role=role) for p, role in zip(pts, roles)]
     route = prepare(pts, loop=True, input_count=16, spacing_m=35, chunk_span_m=120,
                     chunk_max_waypoints=5, curve_tangent=True)
     first = build_chunk(route, 2, 1, mode="adaptive_dense")

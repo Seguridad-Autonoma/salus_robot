@@ -180,3 +180,19 @@ mejora de la separación ni de la seguridad del vehículo.
 
 Sin cambios de lanzamiento real ni despliegue. El horizonte continúa
 desactivado por defecto. No está validado para hardware.
+
+### Investigación posterior en Patrulla Sencilla Polo
+
+La base 097870e aceptó la misión de 51 puntos. Registró 34 visitas y una
+omisión por ocupación (índice 20) antes de solicitar intervención por
+PLANNER_U_TURN en la aproximación al índice 36. No completó la vuelta.
+De 53 grupos de órdenes consecutivas de freno máximo, 51 coincidieron con
+edad de odometría negativa en el registro del árbitro. En el primer caso
+el desfase fue de 3 ms. No se cambió el umbral ni se aceptaron datos futuros.
+
+El primer ensayo de cierre con 926f0b3 aún detuvo el modelo en el circuito
+sintético. La prueba inicial asignaba rol normal a la acción y el coordinador
+la marca como hard. Se corrigió la prueba usando la clasificación del
+coordinador y se admite esa acción estricta exclusivamente como destino
+terminal de la vuelta. Pendientes la repetición en Gazebo y la comparación
+con el horizonte activo en Polo.
