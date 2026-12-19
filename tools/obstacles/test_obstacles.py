@@ -49,7 +49,7 @@ class Tests(unittest.TestCase):
             for mode, seconds, expected in [('true', 60, 'quick_timeout'),
                                              ('false', 600, 'wall_timeout')]:
                 with patch('sys.argv', ['watch.py', tmp, 'unused', mode]), \
-                        patch('time.monotonic', side_effect=[0, seconds - 1, seconds]), \
+                        patch('time.monotonic', side_effect=[0, seconds - 1, seconds - .5, seconds]), \
                         patch('time.sleep'), patch('subprocess.check_output', return_value=b'true') as inspect, \
                         patch('sys.stdout', new_callable=io.StringIO) as output:
                     runpy.run_path('tools/obstacles/watch.py')

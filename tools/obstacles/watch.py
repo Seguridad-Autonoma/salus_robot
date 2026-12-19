@@ -15,23 +15,29 @@ finish = None
 
 def wait():
     global pos, finish
-    while time.monotonic() < deadline:
-        time.sleep(1)
-        if subprocess.check_output(['docker','inspect','-f','{{.State.Running}}',
-                                    sys.argv[2]]).strip() != b'true':
-            return 'container_exit'
-        if (trial/'signals.err').exists() and 'Traceback' in (trial/'signals.err').read_text():
-            return 'observer_error'
-        if (trial/'r3.log').exists():
-            r = (trial/'r3.log').read_text()
-            if 'accepted=False' in r or 'Traceback' in r:
-                return 'start_error'
-        if not (out/'params').exists() and (trial/'r3.log').exists() and 'accepted=True' in r:
-            subprocess.Popen(['docker','exec',sys.argv[2],'bash','-c',
-                              'source /opt/ros/humble/setup.bash; source /trial/install/setup.bash; '
-                              'for n in route_executor planner_server controller_server path_health nav_command_server; '
-                              'do for i in 1 2 3; do data=$(timeout 6 ros2 param dump /$n); echo "$data"; [[ "$data" == *ros__parameters* ]] && break; sleep 1; done; done'],
-                             stdout=(out/'params').open('w'), stderr=subprocess.STDOUT)
+    next_inspect = 0
+    while (now := time.monotonic()) < deadline:
+        # At 2x a one-second poll can include two seconds of post-finish
+        # motion. Follow flushed events without increasing Docker traffic.
+        time.sleep(.05 if quick else 1)
+        if now >= next_inspect:
+            next_inspect = now + 1
+            if subprocess.check_output(['docker','inspect','-f','{{.State.Running}}',
+                                        sys.argv[2]]).strip() != b'true':
+                return 'container_exit'
+            if (trial/'signals.err').exists() and 'Traceback' in (trial/'signals.err').read_text():
+                return 'observer_error'
+            r = ''
+            if (trial/'r3.log').exists():
+                r = (trial/'r3.log').read_text()
+                if 'accepted=False' in r or 'Traceback' in r:
+                    return 'start_error'
+            if not (out/'params').exists() and 'accepted=True' in r:
+                subprocess.Popen(['docker','exec',sys.argv[2],'bash','-c',
+                                  'source /opt/ros/humble/setup.bash; source /trial/install/setup.bash; '
+                                  'for n in route_executor planner_server controller_server path_health nav_command_server; '
+                                  'do for i in 1 2 3; do data=$(timeout 6 ros2 param dump /$n); echo "$data"; [[ "$data" == *ros__parameters* ]] && break; sleep 1; done; done'],
+                                 stdout=(out/'params').open('w'), stderr=subprocess.STDOUT)
         if not (trial/'signals.jsonl').exists():
             continue
         with (trial/'signals.jsonl').open() as stream:
