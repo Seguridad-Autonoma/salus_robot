@@ -7,6 +7,7 @@ socket and delegates transport correlation and operator ownership elsewhere.
 from __future__ import annotations
 
 from .recordings import Recordings
+from .incident_watch import WriteWatch, notice
 from .detection_fixes import DetectionFixHistory
 from .recording_policy import mission_signal
 
@@ -417,6 +418,14 @@ class CockpitRosGateway(Node):
         self._history = OperationalHistory(
             history_path, str(self.get_parameter("history_robot").value), self.get_logger().error,
         ) if history_path else None
+        if self.declare_parameter("incident_recording", False).value:
+            self._write_watch = WriteWatch(time.monotonic())
+            self.create_subscription(
+                Bool, "/salus/incident/write_progress", self._check_incident_write, 1,
+            )
+            self.create_timer(
+                1., self._check_incident_write, clock=Clock(clock_type=ClockType.STEADY_TIME),
+            )
         if self._history:
             self.create_timer(5.0, self._history.checkpoint)
             self.create_subscription(
@@ -1219,6 +1228,18 @@ class CockpitRosGateway(Node):
                 mode = "navigating"
             self._cache["mode"] = mode
         self._on_cached_telemetry_change()
+
+    def _check_incident_write(self, message=None):
+        code = self._write_watch.update(time.monotonic(), None if message is None else message.data)
+        if code is None:
+            return
+        payload = notice(code, int(time.time() * 1000))
+        with self._lock:
+            # Include the active alert in initial state for newly connected clients.
+            self._cache["alerts"] = [payload["event"]] if self._write_watch.alarmed else []
+        if self._history:
+            self._history.record("incident_recorder", code, "navigation", payload["severity"])
+        self._emit(payload)
 
     def _on_nav_event(self, message: NavEvent) -> None:
         if self._history:

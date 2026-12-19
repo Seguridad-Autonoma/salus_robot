@@ -22,8 +22,13 @@ class Archive:
                  archive_bytes=10 << 30, free_bytes=10 << 30, context=None, required_topics=()):
         self.root = Path(root)
         self.ring = self.root / "ring"
-        self.incidents = self.root / "incidents"
         self.ring.mkdir(parents=True, exist_ok=True)
+        self.active = self.root / "active"
+        self.active.mkdir(exist_ok=True)
+        # A crash between writing the marker and rename leaves a sealed bag.
+        for marker in self.active.glob("*/segment.json"):
+            marker.parent.rename(self.ring / marker.parent.name)
+        self.incidents = self.root / "incidents"
         self.incidents.mkdir(exist_ok=True)
         self.pre, self.post = pre * NS, post * NS
         self.ring_bytes, self.archive_bytes, self.free_bytes = ring_bytes, archive_bytes, free_bytes
@@ -80,6 +85,10 @@ class Archive:
     def add(self, folder, info):
         path = folder / "segment.json"
         write_json(path, info)
+        if folder.parent == self.active:
+            sealed = self.ring / folder.name
+            folder.rename(sealed)
+            path = sealed / path.name
         self.segments.append(path)
         self.preserve()
         self.trim_ring(info["end_ns"])

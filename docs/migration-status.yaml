@@ -38,6 +38,9 @@ components:
       - tools/incident_sim_fixture.py
       - src/salus_incident/test/test_map_continuity.py
       - src/salus_incident/test/test_losses.py
+      - src/salus_incident/test/test_contention.py
+      - src/salus_incident/test/test_archive.py
+      - src/salus_web/test/test_incident_watch.py
     note: Optional. Real deployment and Jetson resource acceptance remain pending.
   early_occupied_waypoint_bypass:
     source: PatrullaSencillaPolo incident 2026-12-13, occupied checkpoint 22

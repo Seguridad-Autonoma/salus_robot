@@ -490,6 +490,7 @@ def generate_launch_description() -> LaunchDescription:
                     "enable_remote_link_resume": LaunchConfiguration("enable_remote_link_monitor"),
                     "history_path": LaunchConfiguration("web_history_path"),
                     "incident_root": LaunchConfiguration("incident_root"),
+                    "incident_recording": LaunchConfiguration("incident_recording"),
                     "recordings_config": LaunchConfiguration("recordings_config"),
                     "waypoints_file": web_waypoints_file,
                     "telemetry_profile": web_telemetry_profile,

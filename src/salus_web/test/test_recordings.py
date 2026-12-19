@@ -168,6 +168,11 @@ def test_incident_download_validates_signature_and_expiry(tmp_path, monkeypatch)
     folder = tmp_path / "incidents" / capture
     folder.mkdir(parents=True)
     (folder / "manifest.json").write_text('{"status":"partial"}')
+    for name in ("closed", "open", "copy.pending"):
+        (folder / name).mkdir()
+        (folder / name / "test.db3").write_bytes(b"test")
+        if name != "open":
+            (folder / name / "segment.json").write_text("{}")
     m = manager(tmp_path)
     m.config.update(bind="127.0.0.1", port=0)
     monkeypatch.setattr(m, "tick", lambda: None)
@@ -178,7 +183,10 @@ def test_incident_download_validates_signature_and_expiry(tmp_path, monkeypatch)
         assert response["status"] == "partial"
         with urlopen(response["url"], timeout=2) as downloaded:
             with tarfile.open(fileobj=io.BytesIO(downloaded.read())) as archive:
-                assert archive.getnames() == [f"{capture}/manifest.json"]
+                assert set(archive.getnames()) == {
+                    f"{capture}/manifest.json", f"{capture}/closed/segment.json",
+                    f"{capture}/closed/test.db3",
+                }
         clock = time.time()
         monkeypatch.setattr(recordings.time, "time", lambda: clock + 301)
         with pytest.raises(HTTPError) as error:

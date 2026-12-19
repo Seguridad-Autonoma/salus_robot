@@ -242,6 +242,7 @@ def generate_launch_description() -> LaunchDescription:
                 "enable_remote_link_resume": LaunchConfiguration("enable_remote_link_monitor"),
                 "history_path": LaunchConfiguration("web_history_path"),
                 "incident_root": LaunchConfiguration("incident_root"),
+                "incident_recording": LaunchConfiguration("incident_recording"),
                 "routes_file": LaunchConfiguration("web_routes_file"),
                 "gps_fix_topic": web_gps_fix_topic,
                 "heading_odometry_topic": web_heading_odometry_topic,

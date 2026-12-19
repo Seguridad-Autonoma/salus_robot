@@ -22,10 +22,12 @@ from rosidl_runtime_py.utilities import get_message
 import rosbag2_py
 
 from diagnostic_msgs.msg import KeyValue
+from std_msgs.msg import Bool
 from nav2_msgs.srv import GetCostmap
 from salus_interfaces.msg import CmdVelFinal, NavEvent, PlannerSnapshot, PlannerTrace
 
 from .archive import Archive
+from .contention import attempt, sqlite_busy
 from .costmaps import FULL_COSTMAPS, PATCHES, MapBase
 from .losses import Losses
 from .policy import NS, SteeringJump, navigation_reason
@@ -103,6 +105,10 @@ def metadata(topic, type_name):
     )
 
 
+class WriteBusy(Exception):
+    """The current segment can no longer accept this record."""
+
+
 class Recorder(Node):
     def __init__(self):
         super().__init__("incident_recorder")
@@ -166,6 +172,8 @@ class Recorder(Node):
         self.create_timer(1., self.discover)
         if self.active_queries:
             self.read_config()
+        self.progress = self.create_publisher(Bool, "/salus/incident/write_progress", 1)
+        self.last_progress = None
         self.worker = Thread(target=self.run_guarded, name="incident-sqlite-writer")
         self.worker.start()
 
@@ -349,6 +357,19 @@ class Recorder(Node):
                            ("id", "status", "mission_id", "trigger_ns")]
         self.publisher.publish(message)
 
+    def report_write(self, ok):
+        now = time.monotonic()
+        if ok and self.last_progress is not None and now - self.last_progress < 1.:
+            return
+        self.last_progress = now if ok else None
+        if not rclpy.ok():
+            return
+        try:
+            self.progress.publish(Bool(data=ok))
+        except RuntimeError as error:
+            # A reporting failure must not terminate SQLite recording.
+            self.get_logger().warning(f"Write progress unavailable: {error}", throttle_duration_sec=10.)
+
     def run_guarded(self):
         try:
             self.root.mkdir(parents=True, exist_ok=True)
@@ -387,11 +408,22 @@ class Recorder(Node):
 
         def write(stamp, topic, kind, raw):
             nonlocal segment_bytes
-            segment_bytes += len(raw)
             if topic not in registered:
-                writer.create_topic(metadata(topic, kind))
+                try:
+                    writer.create_topic(metadata(topic, kind))
+                except RuntimeError as error:
+                    if not sqlite_busy(error):
+                        raise
+                    # Humble remembers the topic before SQLite inserts it.
+                    # Repeating create_topic on this writer silently does nothing.
+                    self.report_write(False)
+                    raise WriteBusy() from error
                 registered.add(topic)
-            writer.write(topic, raw, stamp)
+
+            if not attempt(lambda: writer.write(topic, raw, stamp),
+                           self.stopping.wait, lambda: self.report_write(False)):
+                raise WriteBusy()
+            segment_bytes += len(raw)
             stats = topics.get(topic)
             if stats is None:
                 stats = topics[topic] = dict(first_ns=stamp, count=0)
@@ -439,49 +471,69 @@ class Recorder(Node):
                     archive.advance(stamp)
                 if reason:
                     archive.trigger(stamp, reason, mission, context)
-                if writer is None:
-                    archive.prune()
-                    if not archive.has_space():
-                        archive.trim_ring(stamp)
-                    if not archive.has_space():
-                        with self.byte_lock:
-                            self.losses.add(topic, "disk_floor")
-                        maps.pop(PATCHES.get(topic, topic), None)
-                        continue
-                    start = stamp
-                    folder = archive.ring / f"{stamp:020d}-{time.time_ns()}"
-                    writer = rosbag2_py.SequentialWriter()
-                    writer.open(rosbag2_py.StorageOptions(uri=str(folder), storage_id="sqlite3"),
-                                rosbag2_py.ConverterOptions("", ""))
-                    registered, topics = set(), {}
-                    segment_bytes = 0
-                    map_bases, map_issues = {}, {}
-                    for name, base in maps.items():
-                        if name != topic:  # A new full grid supersedes the seed.
+                try:
+                    if writer is None:
+                        archive.prune()
+                        if not archive.has_space():
+                            archive.trim_ring(stamp)
+                        if not archive.has_space():
+                            with self.byte_lock:
+                                self.losses.add(topic, "disk_floor")
+                            maps.pop(PATCHES.get(topic, topic), None)
+                            continue
+                        start = end = stamp
+                        folder = archive.active / f"{stamp:020d}-{time.time_ns()}"
+                        writer = rosbag2_py.SequentialWriter()
+                        writer.open(rosbag2_py.StorageOptions(uri=str(folder), storage_id="sqlite3"),
+                                    rosbag2_py.ConverterOptions("", ""))
+                        registered, topics = set(), {}
+                        segment_bytes = 0
+                        map_bases, map_issues = {}, {}
+                        for name, base in maps.items():
+                            if name != topic:  # A new full grid supersedes the seed.
+                                write_base(stamp, name, base)
+                        for name, type_name, payload in baselines.values():
+                            write(stamp, name, type_name, payload)
+                    if topic in BASELINES:
+                        baselines[key] = (topic, kind, raw)
+                    if topic in FULL_COSTMAPS:
+                        limited = (topic in topics and
+                                   stamp - topics[topic]["last_ns"] < self.costmap_period)
+                        maps[topic] = MapBase(raw, stamp, pending=limited)
+                        if limited:
+                            continue
+                    elif topic in PATCHES:
+                        name = PATCHES[topic]
+                        base = maps.get(name)
+                        if base and base.pending:
+                            # A patch may refer to a different rolling origin. Emit
+                            # the exact deferred grid before applying that patch.
                             write_base(stamp, name, base)
-                    for name, type_name, payload in baselines.values():
-                        write(stamp, name, type_name, payload)
-                end = stamp
-                if topic in BASELINES:
-                    baselines[key] = (topic, kind, raw)
-                if topic in FULL_COSTMAPS:
-                    limited = (topic in topics and
-                               stamp - topics[topic]["last_ns"] < self.costmap_period)
-                    maps[topic] = MapBase(raw, stamp, pending=limited)
-                    if limited:
-                        continue
-                elif topic in PATCHES:
-                    name = PATCHES[topic]
-                    base = maps.get(name)
-                    if base and base.pending:
-                        # A patch may refer to a different rolling origin. Emit
-                        # the exact deferred grid before applying that patch.
-                        write_base(stamp, name, base)
-                    problem = base.apply(raw) if base else "missing_base"
-                    if problem:
-                        maps.pop(name, None)
-                        map_issues.setdefault(topic, Counter())[problem] += 1
-                write(stamp, topic, kind, raw)
+                        problem = base.apply(raw) if base else "missing_base"
+                        if problem:
+                            maps.pop(name, None)
+                            map_issues.setdefault(topic, Counter())[problem] += 1
+                    write(stamp, topic, kind, raw)
+                    end = stamp
+                    self.report_write(True)
+                except WriteBusy:
+                    pass
+                except RuntimeError as error:
+                    # Opening a storage plugin may also encounter contention.
+                    if not sqlite_busy(error):
+                        raise
+                    self.report_write(False)
+                    writer = None
+                else:
+                    continue
+                # Leave the exception scope before destroying the C++ writer.
+                # Preserve the pending incident and only the confirmed prefix.
+                with self.byte_lock:
+                    self.losses.add(topic, "sqlite_busy")
+                maps.clear()
+                self.get_logger().warning("SQLite busy, rotating incident segment")
+                close()
+                self.stopping.wait(.25)
         except (RuntimeError, OSError) as error:
             self.get_logger().error(f"Incident recording interrupted: {error}")
             self.stopping.set()
