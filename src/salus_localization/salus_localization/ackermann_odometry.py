@@ -11,6 +11,8 @@ from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from salus_interfaces.msg import DriveTelemetry
 
+from .wheel_direction import WheelDirection
+
 
 def normalize_angle(angle_rad: float) -> float:
     """Normalize an angle into the interval (-pi, pi]."""
@@ -108,17 +110,26 @@ class AckermannOdometryNode(Node):
         self._twist_pub = self.create_publisher(TwistWithCovarianceStamped, str(self.get_parameter("twist_topic").value), 10)
         self.create_subscription(DriveTelemetry, telemetry_topic, self._on_telemetry, 10)
         self._x_m = self._y_m = self._yaw_rad = 0.0
+        self._direction = WheelDirection()
         self._last_stamp_s: Optional[float] = None
 
     def _on_telemetry(self, msg: DriveTelemetry) -> None:
         if not bool(msg.speed_valid) or (self._require_steer_valid and not bool(msg.steer_valid)):
+            self._direction.invalidate()
+            self._last_stamp_s = None
             return
         stamp_s = stamp_to_seconds(msg.stamp)
         if stamp_s <= 0.0:
             stamp_s = self.get_clock().now().nanoseconds / 1.0e9
-        speed_mps = abs(float(msg.speed_mps_measured))
-        if bool(msg.reverse_requested):
-            speed_mps = -speed_mps
+        if msg.fresh:
+            speed_mps = self._direction.update(
+                stamp_s, msg.speed_mps_measured, msg.reverse_requested, self._max_dt_s)
+            if speed_mps is None:
+                return
+        else:
+            self._direction.invalidate()
+            self._last_stamp_s = None
+            speed_mps = 0.0
         steer_deg = float(msg.steer_deg_measured) if bool(msg.steer_valid) else 0.0
         steer_rad = math.radians(apply_measured_steer_sign(steer_deg, self._invert_measured_steer_sign))
         steer_rad = max(-self._steering_limit_rad, min(self._steering_limit_rad, steer_rad))

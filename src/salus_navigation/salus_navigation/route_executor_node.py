@@ -13,6 +13,7 @@ from dataclasses import replace
 from math import atan2, cos, degrees, hypot, isfinite, radians, sin
 
 import rclpy
+from .localization_recovery import guard_values, recovered
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from geometry_msgs.msg import PoseStamped
 from action_msgs.msg import GoalStatus
@@ -206,6 +207,7 @@ class RouteExecutorNode(Node):
         self._remote_link_paused = False
         self._localization_paused = False
         self._localization_fault_active = False
+        self._localization_cleared_ns = -1
         self._mission = RouteMission()
         self._preparation = None
         self._preparation_epoch = 0
@@ -364,9 +366,8 @@ class RouteExecutorNode(Node):
         self.create_subscription(
             Bool, "/localization/gnss_guard/pause_due", self._on_localization_pause, route_path_qos,
         )
-        if self._route_start_guard is not None:
-            self.create_subscription(DiagnosticArray, "/localization/gnss_guard/status",
-                                     self._on_guard_status, 1)
+        self.create_subscription(DiagnosticArray, "/localization/gnss_guard/status",
+                                 self._on_guard_status, 1)
         self._mission_path = self.create_publisher(
             Path, "/route_executor/mission_path", route_path_qos
         )
@@ -482,14 +483,21 @@ class RouteExecutorNode(Node):
 
     def _on_guard_status(self, message):
         stamp = message.header.stamp
-        values = {}
-        for status in message.status:
-            if status.name == "salus/gnss_guard":
-                values = {item.key: item.value for item in status.values}
-                break
+        values = guard_values(message)
         with self._lock:
-            self._route_start_guard.update(
-                stamp.sec + stamp.nanosec * 1e-9, self._steady_now(), values)
+            if self._route_start_guard is not None:
+                self._route_start_guard.update(
+                    stamp.sec + stamp.nanosec * 1e-9, self._steady_now(), values)
+            if (self._localization_paused and not self._localization_fault_active
+                    and self._mission.phase not in (RoutePhase.ACTIVE, RoutePhase.PREPARING)
+                    and recovered(values, stamp.sec * 10**9 + stamp.nanosec,
+                                  self._localization_cleared_ns, self.get_clock().now().nanoseconds)):
+                self._clear_localization_hold_locked()
+
+    def _clear_localization_hold_locked(self):
+        self._localization_paused = False
+        if self._preparation_rejection == "ROUTE_LOCALIZATION_PAUSED":
+            self._preparation_rejection = ""
 
     def _route_start_ready(self):
         return self._route_start_guard.ready(
@@ -531,6 +539,8 @@ class RouteExecutorNode(Node):
     def _on_localization_pause(self, message: Bool) -> None:
         with self._lock:
             previous = self._localization_paused
+            if self._localization_fault_active and not message.data:
+                self._localization_cleared_ns = self.get_clock().now().nanoseconds
             self._localization_fault_active = bool(message.data)
             if message.data:
                 self._localization_paused = True
@@ -545,9 +555,7 @@ class RouteExecutorNode(Node):
             if self._localization_fault_active or self._mission.phase in (RoutePhase.ACTIVE, RoutePhase.PREPARING):
                 response.message = "Localization fault or active mission"
                 return response
-            self._localization_paused = False
-            if self._preparation_rejection == "ROUTE_LOCALIZATION_PAUSED":
-                self._preparation_rejection = ""
+            self._clear_localization_hold_locked()
             response.success = True
             response.message = "Localization hold released; no mission was resumed"
             return response

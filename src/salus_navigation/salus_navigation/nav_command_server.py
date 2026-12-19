@@ -8,8 +8,9 @@ import time
 import uuid
 
 import rclpy
+from .localization_recovery import guard_values, recovered
 from action_msgs.msg import GoalStatus
-from diagnostic_msgs.msg import DiagnosticStatus, KeyValue
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from geometry_msgs.msg import PoseStamped, Twist
 from nav2_msgs.action import NavigateThroughPoses, NavigateToPose
 from nav2_msgs.msg import CollisionMonitorState
@@ -238,6 +239,7 @@ class NavCommandServer(Node):
         self._remote_link_paused = False
         self._localization_paused = False
         self._localization_fault_active = False
+        self._localization_cleared_ns = -1
         self._arbiter = CommandArbiter(
             manual_timeout_s=float(p("manual_cmd_timeout_s")),
             monitor_timeout_s=float(p("collision_monitor_timeout_s")),
@@ -367,6 +369,8 @@ class NavCommandServer(Node):
         self.create_subscription(
             Bool, "/localization/gnss_guard/pause_due", self._on_localization_pause, keepout_qos,
         )
+        self.create_subscription(DiagnosticArray, "/localization/gnss_guard/status",
+                                 self._on_guard_status, 1)
         self.create_service(
             Trigger, "/nav_command_server/release_remote_link_pause",
             self._release_remote_link_pause, callback_group=self._service_group,
@@ -440,6 +444,8 @@ class NavCommandServer(Node):
     def _on_localization_pause(self, message: Bool) -> None:
         with self._lock:
             previous = self._localization_paused
+            if self._localization_fault_active and not message.data:
+                self._localization_cleared_ns = self.get_clock().now().nanoseconds
             self._localization_fault_active = bool(message.data)
             if message.data:
                 self._localization_paused = True
@@ -447,8 +453,18 @@ class NavCommandServer(Node):
             if message.data and not previous:
                 self._publish(self._arbiter.stop(CmdVelFinal.SOURCE_SAFETY, 100))
         if message.data and not previous:
-            self._cancel_goal("GNSS localization discrepancy", apply_brake=False)
+            self._cancel_goal("GNSS localization discrepancy", apply_brake=False, block_idle=True)
             self._event(DiagnosticStatus.ERROR, "LOCALIZATION_PAUSED", "GNSS localization discrepancy")
+
+    def _on_guard_status(self, message):
+        with self._lock:
+            if not self._localization_paused or self._localization_fault_active:
+                return
+            stamp = message.header.stamp
+            if (recovered(guard_values(message), stamp.sec * 10**9 + stamp.nanosec,
+                          self._localization_cleared_ns, self.get_clock().now().nanoseconds)
+                    and not self._goal_active_locked() and not self._arbiter.manual_enabled):
+                self._localization_paused = False
 
     def _release_localization_pause(self, _request, response):
         with self._lock:

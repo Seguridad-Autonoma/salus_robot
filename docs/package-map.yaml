@@ -6,7 +6,7 @@ packages:
     build_type: ament_python
     language: python
     may_depend_on: [salus_interfaces]
-    status: optional_sqlite_incident_capture_map_continuity_loss_diagnostics_and_replay
+    status: optional_sqlite_incident_capture_sealed_export_write_watch_and_replay
   interfaces:
     owner: legacy_wire_compatibility
     build_type: ament_cmake
@@ -32,6 +32,7 @@ packages:
     may_depend_on: [interfaces, salus_interfaces, salus_description]
     status: selectable_pylontech_battery_backend_ported_and_mavros_sensor_only_and_pinned_rs16_raw_owner_profiles_hardware_validated_mavros_rs16_and_ntrip_physical_delivery_validation_pending
   salus_localization:
+    recovery: direction_after_measured_stop_and_manual_course_after_stable_rtk
     owner: localization
     build_type: ament_python
     language: python
@@ -54,6 +55,7 @@ packages:
     may_depend_on: [interfaces, salus_interfaces]
     status: external_bms_source_and_48v_battery_policy_and_explicit_uart_mvp_profile_ported_hardware_cutover_pending
   salus_navigation:
+    localization_pause: auto_clear_on_fresh_tracking_ready_and_stopped_without_resume
     cancellation: block_auto_until_new_goal_acceptance_and_brake_expiry
     route_guides: check_remaining_generated_prefix_and_preserve_checkpoint_credit
     straight_route_pairs: complete_synthetic_led_windows_with_ordered_odometry_credit

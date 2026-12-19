@@ -88,3 +88,32 @@ def test_disk_pressure_releases_ring_without_closed_incidents(tmp_path, monkeypa
     monkeypatch.setattr(shutil, "disk_usage", lambda _: shutil._ntuple_diskusage(100, 100, 0))
     archive.trim_ring(60 * NS)
     assert not oldest.exists()
+
+
+def test_export_copies_closed_overlapping_segments_only(tmp_path):
+    from salus_incident.export import export_closed
+
+    archive = Archive(tmp_path / "source", lambda _: None, free_bytes=0)
+    segment(archive, 10, 20)
+    closed = segment(archive, 30, 40)
+    (closed / "metadata.yaml").write_text("metadata")
+    for parent in (archive.active, archive.ring):
+        (parent / "open").mkdir()
+        (parent / "open/data.db3").write_bytes(b"ignore")
+    output = tmp_path / "export"
+    assert export_closed(archive.root, output, 32 * NS, 45 * NS) == 1
+    assert list(output.iterdir()) == [output / closed.name]
+    copy = output / closed.name / "data.db3"
+    assert copy.read_bytes() == b"example"
+    assert not copy.samefile(closed / "data.db3")
+
+
+def test_restart_publishes_only_already_sealed_segment(tmp_path):
+    archive = Archive(tmp_path, lambda _: None)
+    folder = archive.active / "sealed"
+    folder.mkdir()
+    (folder / "segment.json").write_text('{"end_ns":42}')
+    (archive.active / "incomplete").mkdir()
+    recovered = Archive(tmp_path, lambda _: None)
+    assert recovered.latest_stamp() == 42
+    assert not (archive.ring / "incomplete").exists()

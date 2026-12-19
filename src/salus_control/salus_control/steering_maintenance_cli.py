@@ -12,6 +12,7 @@ from rclpy.qos import qos_profile_sensor_data
 from salus_control.steering_curvature import PlanFilter, TrialPlan, WINDOWS_MS
 from salus_control import steering_observer
 from salus_control.continuous_patrol import loop_identity
+from salus_control.rpy_esp32_comms.steering_wire import absolute_pi, centi_gain, pair_trial
 from salus_control.steering_recovery import PatrolRecovery, SensorPause
 from salus_interfaces.msg import CmdVelFinal, DriveTelemetry, NavTelemetry
 from salus_interfaces.srv import SteeringMaintenance
@@ -235,16 +236,42 @@ def arm_capture(observer, trigger):
     checked(observer.request(1, bytes([trigger_mask[trigger]])))
 
 
-def download(observer, output):
+def capture_anchor(observer):
     sent = time.time()
     position = status(observer.request(0))
     received = time.time()
+    return sent, received, position, list(observer.commands), list(observer.final)
+
+
+def add_detail(observer, samples):
+    elapsed = 0
+    previous = None
+    for i, sample in enumerate(samples):
+        raw = observer.request(3, bytes([128 + i]) + b"DT")
+        cycle, tick, requested = struct.unpack("<HIh", raw)
+        if cycle != sample["cycle"] or abs(requested) > 10000:
+            raise RuntimeError("missing or inconsistent PWM detail, buffer retained")
+        delta = None if previous is None else (tick - previous) & 0xffffffff
+        if delta == 0 or (delta and delta >= 0x80000000):
+            raise RuntimeError("invalid PID clock sequence")
+        previous = tick
+        elapsed += delta or 0
+        sample.update(esp_start_us=tick, elapsed_us=elapsed, interval_us=delta,
+                      requested_pwm_percent=requested / 100)
+
+
+def download(observer, output, *, pair=None, anchor=None, detail=False):
+    sent, received, position, commands, final = anchor or capture_anchor(observer)
     if position["capture"] != "frozen":
         raise RuntimeError("no completed capture")
-    commands = list(observer.commands)
-    final = list(observer.final)
     gains = profile(observer.request(10))
     revision = observer.request(11).decode("ascii")
+    if pair:
+        # Opcode 10 returns gains only. The temporary bit comes from opcode 0
+        # while the trial is still active and the buffer already frozen.
+        gains["temporary"] = position["temporary"]
+        if revision != pair["revision"] or gains != pair["applied"]:
+            raise RuntimeError("trigger profile or revision mismatch, buffer retained")
     samples = []
     for index in range(position["samples"]):
         raw = observer.request(3, bytes([index]))
@@ -260,8 +287,15 @@ def download(observer, output):
             "pwm_percent": pwm,
             "flags": flags,
         })
+    if pair and (len(samples) != 128 or position["trigger_index"] != 64 or any(
+            (s["cycle"] - samples[0]["cycle"]) % 65536 != i or abs(s["pwm_percent"]) > 100
+            for i, s in enumerate(samples))):
+        raise RuntimeError("incomplete or inconsistent PWM window, buffer retained")
+    if detail:
+        add_detail(observer, samples)
     with Path(output).open("x") as out:
         json.dump({
+            **({"pair_trial": pair} if pair else {}),
             "wire_version": 1,
             "firmware_revision": revision,
             "capture": position,
@@ -282,7 +316,7 @@ def capture(observer, args):
     until = time.monotonic() + args.wait
     while time.monotonic() < until:
         if status(observer.request(0))["capture"] == "frozen":
-            download(observer, args.output)
+            download(observer, args.output, detail=args.detalle)
             return
         observer.wait(0.25)
     checked(observer.request(4))
@@ -290,18 +324,56 @@ def capture(observer, args):
 
 
 def run_trial(observer, args):
+    absolute = args.operation == "probar-pi"
+    paired = absolute or args.operation == "probar-par"
+    detail = getattr(args, "detalle", False)
+    pair = anchor = triggered = None
+    if paired and args.capture is not None:
+        if args.seconds < 7 or not str(args.capture):
+            raise ValueError("paired PWM capture requires an output and at least 7 seconds")
+        path = Path(args.capture)
+        if path.exists() or path.is_symlink():
+            raise FileExistsError(path)
+        if not path.parent.is_dir():
+            raise ValueError("capture directory missing")
+        if (status(observer.request(0))["capture"] != "off"
+                or steering_observer.state(observer.request)["mode"]):
+            raise RuntimeError("capture or friction observer occupied")
+        pair = dict(revision=observer.request(11).decode("ascii"))
+    if paired:
+        payload = (absolute_pi(3, args.kp, args.ki, args.seconds) if absolute
+                   else pair_trial(args.kp, args.ki, args.seconds))
+        previous = profile(observer.request(5))
+        if absolute and previous["kd"] != 0:
+            raise RuntimeError("absolute PI requires Kd zero")
+        if previous["temporary"] or previous["kp"] <= 0 or (not absolute and previous["ki"] <= 0):
+            raise RuntimeError("a stable positive baseline is required")
+    else:
+        payload = struct.pack("<BbB", int(args.coefficient == "ki"), args.percent, args.seconds)
     observer.wait(1.2)
     observer.check_autonomous(start=True)
     changed = False
     try:
         changed = True
-        checked(observer.request(6, struct.pack("<BbB", int(args.coefficient == "ki"),
-                                                args.percent, args.seconds)))
+        checked(observer.request(6, payload))
         result = status(observer.request(0))
         if not result["temporary"] or result["profile_result"]:
             raise RuntimeError("profile was not applied at the PID boundary")
-        print(json.dumps(profile(observer.request(5))), flush=True)
-        if args.capture:
+        applied = profile(observer.request(5))
+        if paired:
+            if not applied["temporary"] or applied["kd"] != previous["kd"]:
+                raise RuntimeError("unexpected temporary PI state")
+            for key in ("kp", "ki"):
+                value = getattr(args, key)
+                target = value / 100 if absolute else previous[key] * (1 + value / 100)
+                if abs(applied[key] - target) > (0 if absolute else .011):
+                    raise RuntimeError("unexpected temporary PI pair")
+        print(json.dumps(applied), flush=True)
+        if pair:
+            pair.update(applied=applied, baseline=previous, confirmed_unix_s=time.time())
+            arm_capture(observer, "manual")
+            armed = time.monotonic()
+        elif args.capture:
             arm_capture(observer, "both")
         until = time.monotonic() + args.seconds
         while time.monotonic() < until:
@@ -311,11 +383,65 @@ def run_trial(observer, args):
             if renewal[0] == 3:
                 break
             checked(renewal)
+            # One short request per renewal. No bulk reads under temporary gains.
+            if pair and triggered is None and time.monotonic() - armed >= 2.1:
+                checked(observer.request(2))
+                triggered = time.monotonic()
+            elif (pair and triggered is not None and anchor is None
+                  and time.monotonic() - triggered >= 2.1):
+                anchor = capture_anchor(observer)
+                if not anchor[2]["temporary"] or anchor[2]["capture"] != "frozen":
+                    raise RuntimeError("PWM window not confirmed under temporary PI")
     finally:
         if changed:
             checked(observer.request(7))
-    if args.capture:
-        download(observer, args.capture)
+            if paired:
+                restored = profile(observer.request(5))
+                if restored != previous:
+                    raise RuntimeError("PI baseline restoration not confirmed")
+                print(json.dumps({"restored": restored}), flush=True)
+    if pair:
+        if anchor is None:
+            raise RuntimeError("trial ended before PWM confirmation")
+        pair.update(restored=restored, restoration_confirmed_unix_s=time.time())
+        download(observer, args.capture, pair=pair, anchor=anchor, detail=detail)
+    elif args.capture:
+        download(observer, args.capture, detail=detail)
+
+
+def stored_profile(observer):
+    raw = observer.request(5, b"NV")
+    if len(raw) != 8 or raw[7] != ord("N"):
+        raise RuntimeError("firmware does not support persistent PI readback")
+    return profile(raw[:7] + bytes(1))
+
+
+def persist_pi(observer, args):
+    restore = args.operation == "restaurar-fabrica"
+    kp, ki = (600, 600) if restore else (args.kp, args.ki)
+    payload = absolute_pi(5 if restore else 4, kp, ki)
+    stored_profile(observer)
+    observer.wait(1.2)
+    now = time.monotonic()
+    if not observer.drive or not observer.navigation:
+        raise RuntimeError("missing telemetry")
+    td, drive = observer.drive
+    tn, nav = observer.navigation
+    if (now - td > .4 or now - tn > .5 or not drive.fresh or not drive.speed_valid
+            or drive.drive_enabled or not drive.estop or drive.brake_applied_pct != 100
+            or not abs(drive.speed_mps_measured) < .025 or nav.goal_active or nav.manual_enabled):
+        raise RuntimeError("park with stop and brake applied, manual and navigation off")
+    checked(observer.request(6, payload))
+    for _ in range(5):
+        result = status(observer.request(0))
+        if result["profile_result"] != 2:
+            break
+        observer.wait(.1)
+    expected = dict(kp=kp / 100, ki=ki / 100, kd=0., temporary=False)
+    if (result["profile_result"] or result["temporary"] or stored_profile(observer) != expected
+            or profile(observer.request(5)) != expected):
+        raise RuntimeError("verify stored and active profiles before rearming")
+    print(json.dumps({"active_and_stored": expected}))
 
 
 def main():
@@ -362,7 +488,26 @@ def main():
     trial.add_argument("percent", type=int, choices=range(-10, 11))
     trial.add_argument("--capture")
     trial.add_argument("--seconds", type=int, choices=range(1, 61), default=20)
+    pair = sub.add_parser("probar-par")
+    for key in ("kp", "ki"):
+        pair.add_argument("--" + key, type=int, required=True,
+                          choices=[i for i in range(-10, 11) if i], help="signed percent")
+    pair.add_argument("--seconds", type=int, choices=range(1, 61), default=20)
+    pair.add_argument("--capture", help="save a 128-cycle PWM window after rollback")
+    absolute = sub.add_parser("probar-pi")
+    absolute.add_argument("--seconds", type=int, choices=range(1, 61), default=20)
+    absolute.add_argument("--capture")
+    commit = sub.add_parser("guardar-pi")
+    sub.add_parser("leer-guardado")
+    sub.add_parser("restaurar-fabrica")
+    for command in (absolute, commit):
+        command.add_argument("--kp", type=centi_gain, required=True)
+        command.add_argument("--ki", type=centi_gain, required=True)
+    for command in (absolute, pair, trial, read, arm):
+        command.add_argument("--detalle", action="store_true")
     args = parser.parse_args()
+    if getattr(args, "detalle", False) and hasattr(args, "capture") and not args.capture:
+        parser.error("--detalle requires --capture for PI trials")
     if getattr(args, "percent", None) == 0:
         parser.error("profile delta must be nonzero")
 
@@ -429,10 +574,14 @@ def main():
         elif args.operation == "disparar":
             checked(observer.request(2))
         elif args.operation == "descargar":
-            download(observer, args.output)
+            download(observer, args.output, detail=args.detalle)
         elif args.operation == "capturar":
             capture(observer, args)
-        elif args.operation == "probar-perfil":
+        elif args.operation == "leer-guardado":
+            print(json.dumps(stored_profile(observer)))
+        elif args.operation in ("guardar-pi", "restaurar-fabrica"):
+            persist_pi(observer, args)
+        elif args.operation in ("probar-perfil", "probar-par", "probar-pi"):
             run_trial(observer, args)
         elif args.operation == "guardar":
             checked(observer.request(8))

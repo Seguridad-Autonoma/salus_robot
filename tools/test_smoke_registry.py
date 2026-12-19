@@ -25,7 +25,7 @@ class SmokeRegistryTest(unittest.TestCase):
     def test_selector_only_references_registered_ids(self):
         registered = set(BY_ID)
         self.assertEqual(set(ALL_SMOKES), set(ids(participation="pr")))
-        self.assertEqual(set(ids(participation="pr")), FAST_GATE)
+        self.assertEqual(set(ids(participation="pr")), {"safety", "integration"})
         self.assertEqual(set(ids(participation="main")), FAST_GATE)
         for prefix, selected in PACKAGE_SMOKES.items():
             with self.subTest(prefix=prefix):

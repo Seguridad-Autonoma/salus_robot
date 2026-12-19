@@ -494,3 +494,101 @@ en el controlador UART local y requiere supervisión.
 Pruebas locales en `test_adaptive_lookahead.cpp`, `test_steering_recovery.py`
 y `test_local_patrol.py`. Validan transiciones y decisiones con entradas
 sintéticas. Quedan por medir la respuesta física y la continuidad en patrulla.
+
+### Ensayo temporal de dos ganancias
+
+Requiere emparejar una imagen de ESP32 que reconozca el selector 2 del
+opcode 6. El firmware anterior rechaza la operación. Con el perfil estable
+leído y anotado, sin otro cliente ni compensación de fricción y con los
+controles de banco y supervisión de esta guía, el comando de ejemplo es
+
+```bash
+ros2 run salus_control steering_maintenance probar-par --kp 10 --ki 10 --seconds 20
+```
+
+Los argumentos kp y ki son porcentajes enteros relativos a los valores
+activos, no ganancias absolutas. Se requieren ambos, distintos de cero,
+entre −10 y +10. Con 6/6/0 el ejemplo da 6,6/6,6/0. Duración de 1 a 60 s,
+20 s por defecto. El cambio se aplica junto en un ciclo, sin asignar Kd
+ni activar el supervisor de curvatura. Los ocho bytes son selector 2,
+delta Kp firmado, duración, delta Ki firmado, 0x50, 0x49, 0, 0.
+La CLI lee el perfil antes, después del cambio y tras pedir reversión.
+Al cancelar o perder elegibilidad se restaura la base. Sin latido vence
+a los dos segundos y el plazo total no se renueva. Estos tiempos son del
+ensayo de ganancias. Los 400 ms de la compensación siguen independientes.
+No se permite guardar este ensayo. Se invalida el candidato temporal
+anterior para impedir un guardado equivocado. Tras una pérdida de enlace
+comprobar leer-perfil y estado antes de otro intento. No encadenar pruebas
+para exceder los límites. Un perfil fijo guardado y un ensayo son distintos.
+
+#### PWM durante el ensayo de dos ganancias
+
+Con la misma autorización y supervisión, agregar `--capture par.json` a
+`probar-par` para una sola ventana. Usar una ruta nueva, directorio escribible,
+sin otro cliente y búfer libre. Si está congelado, descargar y verificar la
+copia antes de desarmar. Esta opción necesita al menos 7 s para precarga,
+disparo y confirmación. El ensayo sin captura conserva el rango de 1 a 60 s.
+
+Se dispara por tiempo tras al menos 2,1 s de precarga, manteniendo los
+latidos. La consulta de estado guarda el ciclo de referencia y las órdenes
+de Jetson con el búfer congelado y el par temporal aún activo. Se descargan
+los 128 ciclos solo después de comprobar la restauración. Un fallo no borra
+el búfer. Revisar estado y perfil antes de recuperar datos o repetir. El
+opcode 10 devuelve ganancias, el indicador temporal se obtiene del estado
+confirmado durante el ensayo. El campo capture.temporary corresponde a ese
+instante, no al estado actual. Consultar pair_trial.restored para la reversión.
+
+Validar con tools/capture_steering_pwm.py y conservar el bag. Seleccionar
+muestras con flags 3, sin límites, ángulo válido y ciclos consecutivos.
+La ventana nominal de 3,84 s cubre 64 muestras previas y 64 a partir del
+disparo. El período de 30 ms es nominal. Para ajustar la respuesta del motor
+usar diferencias de ciclos entre PWM y ángulo del mismo búfer. Para alinear
+con ROS conservar los dos tiempos de la consulta y cuantificar su incertidumbre.
+No inferir latencia exacta Jetson-motor del punto medio de la respuesta.
+
+### Valores absolutos y memoria de arranque
+
+Requiere firmware ESP32_SALUS 89e9c613 o sucesor compatible y revisión de
+imagen emparejada. El cliente previo y el firmware deb5dc58 se limitan a
+porcentajes. Las órdenes siguientes son operaciones independientes de
+steering_maintenance. No ejecutar automáticamente una tras otra.
+
+| Operación | Uso |
+|---|---|
+| leer-perfil | Kp, Ki, Kd activos y estado temporal |
+| leer-guardado | Perfil de arranque leído al inicio o última escritura verificada |
+| probar-pi --kp 6.60 --ki 6 --seconds 20 --capture prueba.json --detalle | Ensayo absoluto supervisado, sin escritura flash |
+| guardar-pi --kp 6.60 --ki 6 | Guardar exactamente el par del ensayo completo tras evaluar la evidencia y detener el Rover |
+| restaurar-fabrica | Guardar de nuevo 6/6/0 en reposo |
+| descargar copia.json --detalle | Recuperar el búfer congelado sin cambiar ganancias |
+
+Kp acepta 5,40 a 10 y Ki 0 a 10, con hasta dos decimales y punto o coma.
+Kd permanece en cero. Son límites de software. Un valor admitido no acredita
+estabilidad. No saltar de una predicción de Gazebo a un valor permanente.
+Ki cero detiene la acumulación y no borra el estado integral por sí solo.
+Para ensayar se aplican los requisitos de banco, supervisión y recta del
+ensayo temporal. La prueba dura de 1 a 60 s, o de 7 a 60 s con captura.
+El cambio a ambos coeficientes se aplica en el mismo ciclo. La cancelación,
+el vencimiento del latido o la pérdida de elegibilidad restauran la base.
+Solo una prueba absoluta que completa su plazo deja candidato de guardado.
+Otro ensayo o un reinicio descartan ese candidato. Verificar el perfil activo
+tras cancelar o si hay un fallo de comunicación.
+
+Para guardar o restaurar, detener el vehículo, finalizar navegación y manual,
+activar la parada remota, verificar inmovilidad efectiva y freno, y mantener
+la tracción inhibida. Se comprueban telemetría y estado del controlador.
+Sincronizar NVS, perfil activo y lectura tras reinicio en banco antes de uso
+en patrulla. Un fallo de confirmación requiere comprobar ambas lecturas antes
+de rearmar. El comando revertir termina el ensayo temporal. pid-original
+detiene compensación y ensayo temporal, pero respeta la base guardada.
+restaurar-fabrica sí reemplaza la base de dirección.
+
+La opción --detalle agrega esp_start_us, interval_us, elapsed_us y
+requested_pwm_percent por ciclo. El primer intervalo es desconocido.
+La temporización relativa proviene del reloj de la ESP32. El instante Unix
+sigue siendo una estimación por ancla y período nominal. Capturar también
+odometría, ruta, velocidad, mandos y freno con el registro pasivo.
+La lectura ampliada de 128 muestras agrega 128 consultas después de revertir,
+sin alterar la frecuencia UART. Si falla, conservar la RAM y recuperar con
+descargar, sin --detalle si el firmware es anterior. No rearmar el búfer
+hasta verificar la copia. Probar primero carga y plazos en banco.

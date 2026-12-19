@@ -7,15 +7,16 @@ from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
-from salus_interfaces.msg import DriveTelemetry, GnssRtkStatus
+from salus_interfaces.msg import DriveTelemetry, GnssRtkStatus, NavTelemetry
 from sensor_msgs.msg import Imu, NavSatFix, NavSatStatus
 from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger
 
-from .gnss_initialization_policy import GnssInitializationPolicy, State
+from .gnss_initialization_policy import GnssInitializationPolicy, State, POSITION_REJECTION_M
 from .gnss_recapture_guard import stamp_s, yaw
 from .gnss_recapture_policy import good_fix
 from .reverse_heading import ReverseHeading
+from .manual_alignment import StoppedFixes, straight_manual
 
 
 class GnssInitializationGuard(Node):
@@ -40,6 +41,12 @@ class GnssInitializationGuard(Node):
         self.last_correction = None
         self.pause_latched = False
         self.relocalization_in_progress = False
+        self.auto_alignment = False
+        self.stopped_fixes = StoppedFixes()
+        self.alignment_anchor = None
+        self.retry_alignment = False
+        self.nav = self.nav_at = None
+        self.yaw_rate = math.nan
         self.transitions = 0
         self.recoveries = 0
         self.previous_state = self.policy.state
@@ -55,6 +62,7 @@ class GnssInitializationGuard(Node):
         self.create_subscription(NavSatFix, '/salus/gps/fix', self.on_fix, qos_profile_sensor_data)
         rtk_type = GnssRtkStatus if self.rtk_wire == 'gnss_rtk_status' else String
         self.create_subscription(rtk_type, '/salus/hardware/gnss_primary/rtk_status', self.on_rtk, 10)
+        self.create_subscription(NavTelemetry, '/nav_command_server/telemetry', self.on_nav, 1)
         self.create_subscription(DriveTelemetry, '/controller/drive_telemetry', self.on_drive, 10)
         self.create_subscription(Odometry, '/odometry/gps', self.on_position, 10)
         self.create_subscription(Imu, '/localization/orientation', self.on_heading, 10)
@@ -66,6 +74,9 @@ class GnssInitializationGuard(Node):
         if self.last_clock is not None and now < self.last_clock - 0.05:
             established = self.policy.position_established and self.policy.heading_established
             self.policy.reset()
+            self.stopped_fixes.samples.clear()
+            self.nav = self.nav_at = None
+            self.auto_alignment = self.retry_alignment = False
             self.reverse_coasting = False
             self.imu_stamp = None
             self.reverse = None
@@ -109,6 +120,24 @@ class GnssInitializationGuard(Node):
         self.rtk = msg
         self.rtk_received_at = self.now()
 
+    def on_nav(self, msg):
+        self.nav_at = self.now()
+        self.nav = msg
+
+    def idle_navigation(self, now):
+        return (self.nav is not None and not self.nav.goal_active
+                and self.fresh(self.nav_at, now, .5))
+
+    def manual_straight(self, now):
+        d = self.drive
+        return (self.idle_navigation(now) and d is not None and d.fresh and d.speed_valid
+                and d.steer_valid and not d.reverse_requested and not self.reverse_coasting
+                and self.fresh(d.stamp.sec + d.stamp.nanosec / 1e9, now, .5)
+                and self.imu_stamp is not None and self.fresh(self.imu_stamp, now, .5)
+                and straight_manual(manual=self.nav.manual_enabled, source=d.control_source,
+                                    speed=d.speed_mps_measured, steer=d.steer_deg_measured,
+                                    yaw_rate=self.yaw_rate))
+
     def on_drive(self, msg):
         now = self.now()
         self.drive = msg
@@ -122,7 +151,10 @@ class GnssInitializationGuard(Node):
             self.reverse = None
             if self.stationary(now):
                 self.reverse_coasting = False
-        self.policy.check_standstill(self.stationary(now))
+        stopped = self.stationary(now)
+        if not stopped or msg.reverse_requested:
+            self.stopped_fixes.samples.clear()
+        self.policy.check_standstill(stopped)
 
     def on_imu(self, msg):
         now, stamp = self.now(), stamp_s(msg)
@@ -135,6 +167,7 @@ class GnssInitializationGuard(Node):
             self.imu_stamp = None
             return
         self.imu_stamp = stamp
+        self.yaw_rate = msg.angular_velocity.z
 
     def on_local(self, msg):
         """Propagate heading without treating wheel/IMU turns as GNSS evidence."""
@@ -203,10 +236,41 @@ class GnssInitializationGuard(Node):
             return None
         return m.pose.pose
 
+    def try_auto_alignment(self, now, stamp, position, valid):
+        p = self.policy
+        eligible = (self.mode == 'active' and self.pause_latched and p.state == State.FAULT
+                    and (self.retry_alignment or p.fault_reason in (
+                        'persistent_discrepancy', 'persistent_heading_discrepancy'))
+                    and self.rtk_wire == 'gnss_rtk_status' and valid and p.last_fix is not None
+                    and p.last_fix[0] == stamp and self.stationary(now) and not self.reverse_coasting
+                    and not self.drive.reverse_requested and self.idle_navigation(now)
+                    and self.imu_stamp is not None and self.fresh(self.imu_stamp, now, .5))
+        if (self.stopped_fixes.observe(stamp, position.x, position.y, eligible)
+                and p.authorize_relocalization(now=now, stationary=True, quality=self.quality(now, now))):
+            p.last_reason = 'auto_alignment_stopped'
+            self.auto_alignment = self.relocalization_in_progress = True
+            self.alignment_anchor = position.x, position.y
+            self.stopped_fixes.samples.clear()
+
+    def check_auto_position(self, now, x, y, predicted, valid):
+        p = self.policy
+        if (not valid or predicted is None or not self.idle_navigation(now)
+                or self.reverse_coasting or not all(map(math.isfinite, (x, y)))
+                or self.imu_stamp is None or not self.fresh(self.imu_stamp, now, .5)):
+            p.fault('relocalization_quality_lost')
+        elif not p.position_established:
+            if math.dist((x, y), self.alignment_anchor) > .2:
+                p.fault('relocalization_discontinuity')
+        elif math.dist((x, y), predicted) >= POSITION_REJECTION_M:
+            p.fault('persistent_discrepancy')
+        elif not self.manual_straight(now):
+            p.lose_heading_confirmation()
+
     def on_position(self, message):
         now = self.now()
         stamp = stamp_s(message)
         if not self.fresh(stamp, now, .6):
+            self.stopped_fixes.samples.clear()
             self.policy.reject_input('positions', 'stale_or_future_measurement')
             self.publish_state(now)
             return
@@ -214,8 +278,11 @@ class GnssInitializationGuard(Node):
         predicted = None if pose is None else (pose.position.x, pose.position.y)
         p, c = message.pose.pose.position, message.pose.covariance
         quality = message.header.frame_id == 'map' and self.quality(stamp, now)
+        if self.auto_alignment:
+            self.check_auto_position(now, p.x, p.y, predicted, quality and good_fix(c[0], c[7]))
         result = self.policy.position(stamp, p.x, p.y, predicted, c[0], c[7],
                                       quality=quality, stationary=self.stationary(now))
+        self.try_auto_alignment(now, stamp, p, quality and predicted is not None)
         if result.accepted:
             out = deepcopy(message)
             out.pose.pose.position.x, out.pose.pose.position.y = result.value
@@ -244,6 +311,11 @@ class GnssInitializationGuard(Node):
                  and message.orientation_covariance[4] >= 0
                  and message.orientation_covariance[8] > 0
                  and self.quality(stamp, now))
+        if self.auto_alignment and (not self.policy.position_established or not self.manual_straight(now)):
+            self.policy.lose_heading_confirmation()
+            self.policy.reject_input('headings', 'waiting_for_manual_straight')
+            self.publish_state(now)
+            return
         result = self.policy.heading(stamp, yaw(q), yaw(pose.orientation) if pose else None, quality=valid)
         if result.accepted:
             out = deepcopy(message)
@@ -259,6 +331,7 @@ class GnssInitializationGuard(Node):
                             and self.policy.authorize_relocalization(
                                 now=now, stationary=self.stationary(now), quality=self.quality(now, now)))
         if response.success:
+            self.retry_alignment = False
             self.relocalization_in_progress = True
         response.message = ('Relocalization started; mission remains paused' if response.success
                             else 'Requires active fault, fresh RTK and ten coherent stopped fixes')
@@ -273,6 +346,10 @@ class GnssInitializationGuard(Node):
                                    estimate_fresh=estimate_fresh)
         if not estimate_fresh:
             self.estimate = None
+        if self.auto_alignment and (not estimate_fresh or not self.idle_navigation(now)
+                                    or not self.quality(now, now)
+                                    or self.imu_stamp is None or not self.fresh(self.imu_stamp, now, .5)):
+            self.policy.fault('relocalization_quality_lost')
         self.publish_state(now)
 
     def publish_state(self, now):
@@ -285,16 +362,25 @@ class GnssInitializationGuard(Node):
             self.get_logger().info(f'GNSS guard {self.previous_state.value} -> {p.state.value}: {p.last_reason}')
             self.previous_state = p.state
         if self.mode == 'active' and p.state == State.FAULT:
+            if self.auto_alignment:
+                # A failed automatic attempt may retry only after a new stopped window.
+                self.retry_alignment = p.fault_reason in (
+                    'relocalization_quality_lost', 'relocalization_standstill_lost',
+                    'relocalization_discontinuity')
+            self.auto_alignment = False
             self.pause_latched = True
             self.relocalization_in_progress = False
         if (self.mode == 'active' and self.pause_latched and self.relocalization_in_progress
                 and p.state == State.TRACKING):
+            self.auto_alignment = self.retry_alignment = False
             self.pause_latched = False
             self.relocalization_in_progress = False
         if self.mode == 'active' and (self.pause_latched or p.state == State.TRACKING):
             self.pause_pub.publish(Bool(data=self.pause_latched))
         values = {
             'mode': self.mode, 'state': p.state.value,
+            'stationary': self.stationary(now),
+            'auto_alignment': self.auto_alignment,
             'route_ready': (p.route_ready(now) and self.quality(now, now)
                             and self.estimate is not None and not self.pause_latched
                             and self.fresh(stamp_s(self.estimate), now, .5)
