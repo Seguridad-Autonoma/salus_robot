@@ -29,10 +29,21 @@ cerrado o el límite de 32, se busca un final anterior sobre un punto original
 casi recto (coseno ≥ 0,98). Si falta un prefijo apto se conserva la segmentación
 ordinaria.
 
-Una vuelta mantiene el índice y la iteración por visita, sin incluir nunca
-un circuito entero en un solo objetivo. Las acciones, roles especiales y
-orientaciones explícitas quedan fuera de la extensión, salvo el destino
-estricto sin acción al final de un conector de patrulla. El ejecutor sigue
+Una vuelta mantiene el índice y la iteración por visita. Ningún pedido al
+planificador incluye un circuito completo. En un anillo de 6 a 32 poses
+con acción terminal se permite llevar hasta una vuelta en el itinerario.
+El destino queda fuera de la primera ventana. La acción solo se ejecuta
+al confirmar la llegada después de todas las visitas intermedias. Las acciones, roles especiales y
+orientaciones explícitas quedan fuera de la extensión, salvo esa acción
+terminal y el destino estricto sin acción al final de un conector de patrulla.
+
+Cuando el último tramo ordinario termina justo antes del índice cero y
+la conexión es prácticamente recta (coseno ≥ 0,98), se pueden unir el tramo
+y el siguiente tramo denso completo. Se mantienen sus curvas interiores.
+Se excluyen guías, roles especiales, acciones, rumbos explícitos y conjuntos
+que abarquen toda la vuelta. Se comprueban distancias y datos finitos. El
+índice cero y los siguientes conservan la iteración nueva. El evento
+ROUTE_CHUNK_DISPATCHED añade rolling=True solo al usar ese servicio. El ejecutor sigue
 comprobando la llegada y conserva el control de EXIT_LOOP y HOME.
 
 En safety_arbitration_sim, sim_motion_guard (bool, true en el lanzador,

@@ -519,13 +519,44 @@ def passed_guide_count(points, robot_xy, tolerance):
     return count
 
 
+def _join_lap_windows(route, bounded, robot_xy, horizon_m, leg_max, dense_horizon):
+    """Retain both dense windows intact when their only new turn is straight."""
+    points = route.waypoints
+    if (not route.loop or bounded.end != len(points) - 1
+            or bounded.waypoints != points[bounded.start:]):
+        return None
+    successor = _build_adaptive_dense_chunk(
+        route, 0, bounded.iteration + 1, dense_leg_max_m=leg_max,
+        dense_horizon_m=dense_horizon)
+    if successor is None or len(successor.waypoints) < 2:
+        return None
+    poses = bounded.waypoints + successor.waypoints
+    if (len(poses) >= len(points) or len(poses) > 32
+            or any(not _legacy_pair_eligible(p)
+                   or p.map_x is None or p.map_y is None
+                   or not isfinite(p.map_x) or not isfinite(p.map_y) for p in poses)):
+        return None
+    if (any(not 2.5 < a.distance_to(b) < horizon_m for a, b in zip(poses, poses[1:]))
+            or any(_distance_to_waypoint(p, *robot_xy) <= 2.5 for p in poses)):
+        return None
+    a, b = bounded.waypoints[-2:]
+    c = successor.waypoints[0]
+    dot = (b.map_x-a.map_x)*(c.map_x-b.map_x) + (b.map_y-a.map_y)*(c.map_y-b.map_y)
+    if dot < .98 * a.distance_to(b) * b.distance_to(c):
+        return None
+    return RouteChunk(poses, bounded.start, successor.end, bounded.iteration,
+                      bounded.checkpoint_iterations + successor.checkpoint_iterations,
+                      rolling=True)
+
+
 def rolling_itinerary(route: PreparedRoute, bounded: RouteChunk, *,
                       robot_xy: tuple[float, float], horizon_m: float,
-                      patrol_connector: bool = False) -> RouteChunk:
+                      patrol_connector: bool = False, dense_leg_max_m: float = 8.0,
+                      dense_horizon_m: float = 35.0) -> RouteChunk:
     """Carry the ordered itinerary to a natural boundary, not a straight/arc seam.
 
     The simulation tree limits each planner call to five poses and 120 m.
-    Never wrap a full lap or carry an action into the interior of an action.
+    A lap may close on a required action, never carry it into the interior.
     """
     points = route.waypoints
     total = len(points)
@@ -535,7 +566,20 @@ def rolling_itinerary(route: PreparedRoute, bounded: RouteChunk, *,
             or len(bounded.waypoints) < 2 or not bounded.waypoints[0].key
             or not bounded.waypoints[-1].key or not all(map(isfinite, robot_xy))):
         return bounded
-    count = total - 1 if route.loop else total - start
+    joined = _join_lap_windows(route, bounded, robot_xy, horizon_m,
+                               dense_leg_max_m, dense_horizon_m)
+    if joined is not None:
+        return joined
+    # The next occurrence of the action just completed can close the lap.
+    # Keep it outside the initial five-pose window. Only the terminal can
+    # execute actions, after all intermediate occurrences have been credited.
+    predecessor = points[start - 1]
+    close_on_action = (
+        route.loop and 5 < total <= 32 and predecessor.key
+        and bool(predecessor.action_json) and not predecessor.yaw_explicit
+        and predecessor.role == "normal"
+    )
+    count = (total if close_on_action else total - 1) if route.loop else total - start
     if count <= len(bounded.waypoints):
         return bounded
     selected, iterations = [], []
@@ -548,7 +592,9 @@ def rolling_itinerary(route: PreparedRoute, bounded: RouteChunk, *,
         index = (start + offset) % total
         p = points[index]
         terminal = patrol_connector and not route.loop and index == total - 1
-        if p.action_json or ((p.yaw_explicit or p.role != "normal") and not terminal):
+        final_action = close_on_action and offset == total - 1
+        if (p.action_json and not final_action) or (
+                (p.yaw_explicit or p.role != "normal") and not terminal):
             break
         if any(v is None or not isfinite(v) for v in (p.map_x, p.map_y)):
             return bounded
@@ -585,7 +631,9 @@ def rolling_itinerary(route: PreparedRoute, bounded: RouteChunk, *,
         iterations = iterations[:sum(p.key for p in selected)]
     size = len(bounded.waypoints)
     if (len(selected) <= size or tuple(selected[:size]) != bounded.waypoints
-            or not selected[-1].key or _distance_to_waypoint(selected[-1], *robot_xy) <= 2.5):
+            or not selected[-1].key
+            or (not (close_on_action and len(selected) == total)
+                and _distance_to_waypoint(selected[-1], *robot_xy) <= 2.5)):
         return bounded
     return RouteChunk(tuple(selected), start, (start + len(selected) - 1) % total,
                       bounded.iteration, tuple(iterations), rolling=True)

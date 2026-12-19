@@ -57,7 +57,7 @@ packages:
     cancellation: block_auto_until_new_goal_acceptance_and_brake_expiry
     route_guides: check_remaining_generated_prefix_and_preserve_checkpoint_credit
     straight_route_pairs: complete_synthetic_led_windows_with_ordered_odometry_credit
-    rolling_horizon_sim: bounded_curve_and_lap_windows_with_independent_odometry_guard
+    rolling_horizon_sim: bounded_curve_and_lap_closure_windows_with_independent_odometry_guard
     owner: autonomy
     maneuver_admission: pure_geometry_bounded_wait_and_latched_operator_block_pc_only
     route_recovery: candidate_rejection_retry_with_independent_tf_and_costmap_freshness

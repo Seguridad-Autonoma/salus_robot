@@ -159,3 +159,45 @@ def test_long_ring_ends_at_a_straight_checkpoint_before_a_remote_sharp_bend():
         assert len(chunk.checkpoint_iterations) == expected
         assert chunk.waypoints[-1].key
         assert next_start(route, chunk) == expected
+
+
+def test_return_to_required_action_only_after_ordered_lap():
+    from math import cos, pi, sin
+    from salus_navigation.route_chunker import rolling_itinerary
+    pts = [RouteWaypoint(0, 0, nan, i, map_x=15*cos(i*pi/8), map_y=15*sin(i*pi/8))
+           for i in range(16)]
+    pts[1] = replace(pts[1], action_json='[{"type":"brake_hold","duration_s":0.6,"brake_pct":30}]')
+    route = prepare(pts, loop=True, input_count=16, spacing_m=35, chunk_span_m=120,
+                    chunk_max_waypoints=5, curve_tangent=True)
+    first = build_chunk(route, 2, 1, mode="adaptive_dense")
+    xy = (pts[1].map_x, pts[1].map_y)
+    chunk = rolling_itinerary(route, first, robot_xy=xy, horizon_m=120)
+    assert chunk.rolling
+    assert [p.input_index for p in chunk.waypoints] == [*range(2, 16), 0, 1]
+    assert chunk.checkpoint_iterations == (1,)*14 + (2, 2)
+    assert not any(p.action_json for p in chunk.waypoints[:-1])
+    assert chunk.waypoints[-1].action_json == pts[1].action_json
+    assert next_start(route, chunk) == 2
+
+
+def test_join_complete_windows_only_across_a_straight_lap_boundary():
+    from salus_navigation.route_chunker import rolling_itinerary
+    coords = [(45, 0), (56, 5), (68, 10), (78, 6), (82, -5),
+              (92, -43), (0, -42), (0, 0), (28, 0)]
+    pts = [RouteWaypoint(0, 0, nan, i, map_x=x, map_y=y)
+           for i, (x, y) in enumerate(coords)]
+    route = prepare(pts, loop=True, input_count=9, spacing_m=35, chunk_span_m=120,
+                    chunk_max_waypoints=5, curve_tangent=True)
+    start = len(route.waypoints)-2
+    first = build_chunk(route, start, 3, mode="adaptive_dense")
+    assert first.end == len(route.waypoints)-1
+    xy = (0, -11)
+    extended = rolling_itinerary(route, first, robot_xy=xy, horizon_m=120)
+    assert extended.rolling
+    assert extended.checkpoint_iterations == (3, 3, 4, 4)
+    assert extended.end == 1
+    for change in (dict(role="hard"), dict(action_json="[]"), dict(yaw_explicit=True),
+                   dict(map_x=28, map_y=20), dict(map_y=nan)):
+        modified = replace(route, waypoints=(replace(route.waypoints[0], **change),
+                                            *route.waypoints[1:]))
+        assert rolling_itinerary(modified, first, robot_xy=xy, horizon_m=120) is first

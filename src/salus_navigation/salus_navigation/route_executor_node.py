@@ -2165,6 +2165,8 @@ class RouteExecutorNode(Node):
             bounded = rolling_itinerary(
                 route, bounded, robot_xy=(self._pose.x, self._pose.y),
                 horizon_m=self._nav_goal_horizon_m,
+                dense_leg_max_m=self._adaptive_dense_leg_max_m,
+                dense_horizon_m=self._adaptive_dense_horizon_m,
                 patrol_connector=bool(self._mission.parent_patrol_id))
         self._chunk = self._credit_occupied_chunk_entry(bounded)
         self._trim_blocked_guides()
@@ -2721,6 +2723,7 @@ class RouteExecutorNode(Node):
             DiagnosticStatus.OK,
             "ROUTE_CHUNK_DISPATCHED",
             "finite route chunk dispatched",
+            **({"rolling": "True"} if getattr(self._chunk, "rolling", False) else {}),
             mission_id=self._mission.mission_id,
             chunk_id=self._mission.chunk_id,
             loop_iteration=self._mission.loop_iteration,
