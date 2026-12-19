@@ -189,6 +189,73 @@ retenido. El historial identifica una omisión completada con
 `ROUTE_CHECKPOINT_SKIPPED` y motivo `WAYPOINT_OCCUPIED`. Para revertir,
 configurar `false` y reiniciar el servicio con las mismas condiciones.
 
+### Continuidad D en el robot
+
+El mismo ejecutor de rutas implementa la continuidad en simulación y
+en el perfil real. No hay un parámetro D. Si el salto anticipado ya está
+habilitado, instalar esta revisión cambia el tramo enviado tras una
+ocupación anticipada confirmada. Con el valor predeterminado
+`SALUS_EARLY_OCCUPIED_BYPASS=false` la extensión queda inactiva. Seleccionar
+R3 por sí solo tampoco la activa. En la plantilla se documenta el valor
+predeterminado. Conservar la configuración de campo al actualizar.
+
+**Antes de habilitar movimiento.** Registrar el SHA, la imagen, el
+workspace y los valores efectivos previos. Preparar un staging separado
+con el procedimiento de este runbook. Con autorización para la prueba,
+usar `SALUS_EARLY_OCCUPIED_BYPASS=true`,
+`SALUS_WAYPOINT_OCCUPANCY_BYPASS=true` y `SALUS_ROUTE_PREFERENCE=true`
+en el entorno persistente. Después del reinicio autorizado, con el rover
+inmovilizado y sin misión, consultar desde el contenedor del servicio.
+
+```bash
+ros2 param get /route_executor early_occupied_bypass
+ros2 param get /route_executor experimental_waypoint_occupancy_evidence
+ros2 param get /route_executor require_route_preference_ack
+ros2 param get /route_executor route_execution_mode
+ros2 param get /route_executor nav_goal_horizon_m
+ros2 param get /route_executor use_sim_time
+ros2 param get /nav_command_server experimental_collision_hold
+ros2 service type /nav_command_server/hold_for_early_bypass
+ros2 topic info /route_executor/bypass_permit --verbose
+```
+
+Para reproducir el perfil se esperan tres booleanos verdaderos,
+`adaptive_dense`, 120 m, reloj simulado desactivado y retención activada.
+Comprobar servicio `std_srvs/srv/Trigger`, publicador `route_executor` y
+suscriptor `nav_command_server`. No invocar el servicio para comprobarlo.
+El permiso se publica durante la maniobra. Verificar la preferencia del
+costmap según la sección correspondiente, localización, cadena TF,
+LiDAR, vigencia de odometría y disponibilidad de los registros de
+plan, eventos, barridos y costmaps. Si hay discrepancias, detener la
+preparación y revisar el perfil efectivo. Las opciones de recuperación
+adicionales de Polo tienen guardas independientes en `navigation_real`.
+No habilitarlas automáticamente para este cambio.
+
+**Aceptación pendiente en campo.** Requiere autorización específica para
+movimiento, operador con E-stop accesible, zona aislada y obstáculos de
+prueba controlados. Verificar primero el frenado bajo supervisión. En una
+patrulla en bucle con sucesores intermedios dentro de la misma ventana,
+registrar `ROUTE_CHECKPOINT_OCCUPIED`, `WAYPOINT_BYPASS_PREVIEW_STARTED`,
+`ROUTE_CHUNK_DISPATCHED` desde el sucesor y la liberación del hold. Exigir
+una única omisión `WAYPOINT_OCCUPIED`, progreso por odometría y créditos
+ordenados, sin retorno hacia el punto omitido. Correlacionar las órdenes
+con telemetría y movimiento físico. Una ventana inicial distinta puede
+producir un objetivo único. En ese caso la prueba no acredita D.
+
+Con salida cerrada, exigir detención sin cruce, sin crédito del destino
+inaccesible y con pedido de intervención. El cierre dinámico de Gazebo
+es sintético. No colocar obstáculos frente al vehículo en marcha.
+Abortar ante pérdida de localización, retención o frenado dudosos,
+omisión no justificada o trayectoria insegura. Preservar registros y
+no reanudar automáticamente.
+
+**Reversión.** Con la misión cancelada, el vehículo asegurado y autorización
+para reiniciar, restaurar el workspace y el entorno previos para recuperar
+exactamente el comportamiento anterior. Desactivar
+`SALUS_EARLY_OCCUPIED_BYPASS` deshabilita todo el salto anticipado,
+incluida la continuidad. Verificar nuevamente SHA y parámetros.
+Ver [resultados, límites y reproducción](../migration-evidence/wp2-continuity/README.md).
+
 ## Perfil de giro R3 para una prueba supervisada
 
 `SALUS_PATROL_TURN_PROFILE` acepta `standard` y `r3` (predeterminado).

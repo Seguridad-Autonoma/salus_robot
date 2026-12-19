@@ -158,9 +158,9 @@ def test_early_bypass_arms_timer_only_after_fresh_map(monkeypatch, transit):
         _event=Mock(),
     )
     cancel.return_value = object()
+    select = Mock(return_value=replacement)
     monkeypatch.setattr(
-        "salus_navigation.route_executor_node.bypass_checkpoint",
-        Mock(return_value=replacement),
+        "salus_navigation.route_executor_node.bypass_checkpoint", select,
     )
 
     node._early_occupied_bypass = False
@@ -177,6 +177,7 @@ def test_early_bypass_arms_timer_only_after_fresh_map(monkeypatch, transit):
         node._waypoint_occupancy.ready_for_preview.return_value = True
     node._permit_timer.reset.assert_not_called()
     assert RouteExecutorNode._begin_waypoint_bypass(node, "", transit=transit)
+    assert select.call_args.kwargs["retain_suffix"] is (transit is None)
     node._permit_timer.reset.assert_called_once_with()
     assert node._waypoint_bypass["stage"] == "cancel"
     assert node._waypoint_bypass["replacement"] is replacement

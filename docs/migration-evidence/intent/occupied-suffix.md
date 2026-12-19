@@ -17,3 +17,6 @@ Comparar con el mismo perfil y los mismos mundos, distinguiendo ocupación,
 tramo efectivamente enviado, progreso hasta la salida, vetos, margen e
 intervención. Que un punto futuro bloquee la aproximación sigue siendo
 un riesgo. Sin validación en hardware.
+
+[Ensayos de salida libre y cierre](../wp2-continuity/README.md) ·
+[Activación supervisada y reversión](../../runbooks/real-mvp.md#continuidad-d-en-el-robot).

@@ -57,7 +57,7 @@ python3 tools/obstacles/gallery.py "$out/mundos.png"
 
 Guardá la ruta impresa. Para retomar, asignala de nuevo a `out`, restaurá
 SALUS_ROOT y activá el entorno con `source "$out/venv/bin/activate"`.
-La prueba offline genera y analiza los 22 mundos. La galería muestra doce
+La prueba offline genera los 23 mundos y verifica la correspondencia entre geometrías visuales y físicas. La galería muestra doce
 ejemplos esquemáticos. Estos pasos no consumen la cola.
 
 En un equipo nuevo y dedicado, **sólo durante la primera instalación**,
@@ -106,6 +106,7 @@ bash tools/nav_eval.sh obstacles "$out/build" "$out/runs" all 2>&1 | tee -a "$ou
 | reingreso_wp2_libre, reingreso_wp2_camion | Control y reinicio de tramo después de una obstrucción |
 | reingreso_wp2_cara, reingreso_wp2_extremo, reingreso_wp2_retraido | Sensibilidad a la superficie visible y la posición lateral |
 | reingreso_wp2_cierre | Barrera transversal sin salida |
+| reingreso_wp2_cara_cierre | Camión en WP1 y barrera creada al acreditar WP2 |
 
 ## Diagnóstico y conservación
 
@@ -173,7 +174,9 @@ El campo map_deg del informe deshace esa rotación.
 | 6 | WP5 | Punto 6, continuidad de salida |
 
 Con tramos densos de 20 m y horizonte de 60 m se espera 1–5, posible
-reemplazo a 3 y reinicio 4–6. El registro de la ventana de reemplazo
+reemplazo a 3 y reinicio 4–6 en la referencia. Con continuidad
+anticipada, la misma ventana permite despachar 3–5 en un único tramo.
+Ver [resultados y condiciones de comparación](../../docs/migration-evidence/wp2-continuity/README.md). El registro de la ventana de reemplazo
 utiliza active_chunk_path, independiente del aviso de despacho. Se
 necesita acreditar los objetivos según los eventos del ejecutor y contrastar la odometría, sin deducir visitas a
 partir de una trayectoria propuesta. El veredicto exige todos los puntos
@@ -219,8 +222,13 @@ objetivo de éxito.
 
 ### Cierre sobre el regreso tras el camión
 
-Ejecutar únicamente el caso `reingreso_wp2_cara_cierre` con el comando de
-cola anterior. Usa la entrada y el camión de `reingreso_wp2_cara`. Al recibir
+Después de compilar, este comando solicita un solo turno en la cola compartida.
+
+```bash
+bash tools/nav_eval.sh obstacles "$out/build" "$out/runs" reingreso_wp2_cara_cierre 2>&1 | tee -a "$out/queue.log"
+```
+
+Usa la entrada y el camión de `reingreso_wp2_cara`. Al recibir
 el crédito de WP2 (índice local 3), el observador solicita una sola vez
 una barrera física de 1 × 35 × 2 m centrada en (65,5, −4,5) en Gazebo.
 Cierra de borde a borde la vuelta entre WP3 y WP4. Es un control sintético.
