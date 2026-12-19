@@ -274,7 +274,14 @@ class Recordings:
                         self.send_header("Referrer-Policy", "no-referrer")
                         self.end_headers()
                         with tarfile.open(fileobj=self.wfile, mode="w|") as archive:
-                            for file in sorted(folder.rglob("*")):
+                            files = [folder / "manifest.json"]
+                            for marker in sorted(folder.glob("*/segment.json")):
+                                segment = marker.parent
+                                if (segment.is_symlink() or marker.is_symlink()
+                                        or segment.name.endswith(".pending")):
+                                    continue
+                                files.extend(segment.iterdir())
+                            for file in files:
                                 if file.is_file() and not file.is_symlink():
                                     archive.add(file, arcname=str(file.relative_to(folder.parent)), recursive=False)
                         return

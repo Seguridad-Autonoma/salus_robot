@@ -81,3 +81,38 @@ evidencia de que el parche sea posterior a la grilla.
 La copia corrió con prioridad nice 10. Se conserva la llamada del ejecutable
 y se retira el incremento extra de los lanzamientos. Esta prueba no mide
 el consumo del grabador completo ni la cadencia de comandos en movimiento.
+
+## Interrupción de SQLite y aviso al operador
+
+En una patrulla el escritor terminó con SQLITE_BUSY y el proceso ROS
+siguió vivo. El último manifiesto quedó parcial. Un lector de una bolsa
+activa coincidió en el tiempo, sin prueba de qué proceso tenía el bloqueo.
+En Humble, con dos filas ya insertadas y un cursor SQLite de solo lectura
+a medio consumir, la siguiente escritura de rosbag2 produce el mismo error
+5. Tras cerrar el cursor se puede escribir otra vez en la misma bolsa.
+
+Objetivo de regresión. Mantener el escritor y la ventana del incidente,
+aislar los archivos abiertos, contabilizar pérdidas y avisar a Cockpit al
+faltar escrituras. Probar bloqueo breve y sostenido con SQLite real,
+silencio del proceso, vuelta del flujo y reconexión. La confirmación de
+escritura no acredita integridad de sensores ni persistencia ante corte
+de energía. Sin validación física.
+
+### Verificación en PC con Humble
+
+- En la prueba con lector SQLite real, al liberar pronto el cursor quedan
+  las cuatro filas originales una sola vez. Con el cursor retenido se
+  conserva el prefijo, se marca un descarte y se escribe en el nuevo
+  segmento aun antes de liberar el lector antiguo.
+- Registrar un tópico durante la contención tiene una semántica distinta.
+  El escritor de Humble puede recordar el nombre aunque el plugin no haya
+  creado la fila. Hay una prueba que exige la siguiente muestra en una
+  bolsa nueva. También se inyectó una falla al emitir el aviso para
+  comprobar que la grabación sigue.
+- Con grabador y puente conectados por DDS en un contenedor sin red
+  externa se observó la secuencia de fallo y recuperación tanto por
+  contención como al interrumpir y reanudar la entrada de mensajes.
+  El servicio de telemetría de Cockpit procesó los eventos y la alerta de
+  estado al reconectar. Se verificó el contrato de datos, sin prueba visual.
+- El ensayo sintético de 17 minutos completó captura y replay. El smoke
+  web validó la composición con la grabación opcional desactivada.

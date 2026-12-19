@@ -6,7 +6,7 @@ packages:
     build_type: ament_python
     language: python
     may_depend_on: [salus_interfaces]
-    status: optional_sqlite_incident_capture_map_continuity_loss_diagnostics_and_replay
+    status: optional_sqlite_incident_capture_sealed_export_write_watch_and_replay
   interfaces:
     owner: legacy_wire_compatibility
     build_type: ament_cmake

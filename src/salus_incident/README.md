@@ -163,3 +163,61 @@ mapa completo. Si falta un parche en la cola, invalida solo el mapa afectado.
 Un reinicio del reloj borra ambas bases. Estas comprobaciones no detectan
 todas las pérdidas anteriores a la recepción DDS. Las grabaciones antiguas
 no se modifican ni se reparan retroactivamente.
+
+## Escritura, alertas y extracción
+
+El escritor conserva la exclusión de proceso y trabaja en `active/`. Después
+de cerrar rosbag2 y completar `segment.json`, renombra la carpeta dentro de
+`ring/` en el mismo sistema de archivos. El arranque termina esa publicación
+si ya existe el marcador. Los segmentos interrumpidos sin marcador quedan
+fuera del anillo y de las descargas. Antes de recuperar manualmente un
+archivo huérfano, comprobar que el escritor haya finalizado y trabajar
+sobre una copia independiente.
+
+Un cursor de lectura sobre una base SQLite abierta puede impedir la siguiente
+escritura. Para consultar el anillo, esperar el cierre del último segmento
+de interés y copiar las bolsas completas que se superponen al intervalo.
+Usar tiempos ROS en nanosegundos, inclusivos, y un destino nuevo fuera de
+la raíz del grabador. Desde un workspace compilado con Humble se puede usar
+
+```bash
+ros2 run salus_incident incident_export "$raiz" "$destino" "$inicio_ns" "$fin_ns"
+```
+
+Analizar sólo el destino. El comando no abre SQLite. Omite segmentos sin
+marcador, falla si la retención retira archivos durante la copia y publica
+cada segmento completo por separado. Verificar cobertura y huecos en
+`segment.json`. Un resultado vacío produce error. La descarga de Cockpit
+acepta sólo incidentes finalizados y omite carpetas pendientes.
+
+Ante SQLITE_BUSY o SQLITE_LOCKED al insertar un mensaje, se espera
+50, 150 y 400 ms en el hilo de almacenamiento. La cola sigue limitada. Si se
+agotan los intentos se cuenta la pérdida como `sqlite_busy`, se conserva
+el prefijo escrito, se invalidan las bases de mapas y se abre otra bolsa
+con la siguiente muestra tras una pausa de 250 ms. Se conserva la ventana
+del incidente. Un bloqueo al abrir una bolsa o registrar un tópico fuerza una apertura
+nueva sin reintentar en el mismo escritor. En Humble, el registro de un
+tópico puede quedar en memoria aunque haya fallado su inserción en SQLite.
+Los errores de disco ajenos a la contención no se reintentan a ciegas.
+
+El grabador publica `/salus/incident/write_progress` de tipo
+`std_msgs/msg/Bool`, fiable y volátil, profundidad 1. Un verdadero se
+emite tras una escritura de un mensaje entrante, a lo sumo una vez por
+segundo salvo recuperación. Un falso indica contención. Las copias de
+base al rotar no confirman progreso. El puente web comprueba la ausencia
+de confirmaciones con reloj monotónico. La señal no garantiza cobertura
+de todos los tópicos ni persistencia frente a corte de energía.
+
+### Prueba del bloqueo
+
+En un entorno Humble aislado, con `install/setup.bash` cargado
+
+```bash
+python3 -m pytest -q src/salus_incident/test/test_map_continuity.py -k real_sqlite
+python3 -m pytest -q src/salus_web/test/test_incident_watch.py
+python3 tools/incident_sim_fixture.py "$(mktemp -d)"
+```
+
+El test abre un cursor sobre una bolsa temporal de prueba y verifica filas,
+sello final, pérdidas y continuidad del trabajador bajo bloqueo breve y
+prolongado. Nunca usar esta técnica para diagnosticar un grabador operativo.

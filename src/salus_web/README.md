@@ -148,3 +148,21 @@ microsegundos de CPU por entrada, el número de salidas y un hash de los
 mensajes JSON. Para comparar revisiones, usar el mismo script con ambos
 entornos y verificar primero que los hashes coinciden. El resultado excluye
 el transporte ROS, el envío por WebSocket y el resto del nodo.
+
+### Avisos de grabación de incidentes
+
+`incident_recording` es booleano, sin unidad, desactivado por defecto.
+Los perfiles real y simulado pasan al puente el mismo valor que habilita
+el grabador. Sólo al activarse escucha `/salus/incident/write_progress`
+(`std_msgs/msg/Bool`, fiable, volátil, profundidad 1). El reloj monotónico
+se revisa cada segundo, incluso si el reloj simulado se detiene. Tras 10 s
+iniciales sin escritura, 5 s sin progreso posterior o un fallo explícito,
+se emite `INCIDENT_WRITE_STALLED`. Sólo una escritura confirmada permite
+`INCIDENT_WRITE_RESUMED`. El silencio también puede ser falta de entradas
+o desconexión DDS. El puente vigila toda la sesión, incluidas las patrullas.
+
+Cockpit recibe un `nav_event` por transición con `event.level`, `text`,
+`timestamp` en milisegundos Unix y `code`. Telemetría muestra la alerta
+de error y el evento de recuperación. `state.alerts` incluye el fallo
+vigente al reconectar. Si hay historial se registran ambas transiciones.
+No depende de abrir una sesión de control ni modifica la misión.

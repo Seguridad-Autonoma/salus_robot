@@ -334,3 +334,89 @@ def test_late_global_grid_reader_gets_retained_base_only(recorder, monkeypatch):
         assert deserialize_message(received[0][2], OccupancyGrid) == full(100)
     finally:
         publisher.destroy_node()
+
+
+def wait_until(condition):
+    import time
+    deadline = time.monotonic() + 5
+    while not condition():
+        if time.monotonic() >= deadline:
+            pytest.fail("recorder did not reach expected state")
+        time.sleep(.01)
+
+
+@pytest.mark.parametrize("recorder", [["-p", "costmap_max_hz:=0.0"]], indirect=True)
+@pytest.mark.parametrize("hold", [False, True])
+def test_real_sqlite_reader_does_not_kill_writer(recorder, monkeypatch, hold):
+    import sqlite3
+    from contextlib import closing
+
+    # Use the actual Humble SQLite plugin. Never do this to a live recording.
+    reports = []
+    monkeypatch.setattr(recorder, "report_write", reports.append)
+    topic = "/local_costmap/costmap"
+    send(recorder, topic, 100, full(100))
+    send(recorder, topic, 101, full(101))
+    wait_until(lambda: reports == [True, True])
+    db, = (recorder.root / "active").glob("*/*.db3")
+    assert not list((recorder.root / "ring").glob("*/*.db3"))
+    recorder.trigger_queue.put((101 * NS, "TEST", "", {}))
+    with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as reader:
+        cursor = reader.execute("SELECT timestamp FROM messages ORDER BY rowid")
+        assert cursor.fetchone() == (100 * NS,)
+        send(recorder, topic, 102, full(102))
+        wait_until(lambda: False in reports)
+        if hold:
+            send(recorder, topic, 103, full(103))
+            wait_until(lambda: reports[-1] is True)
+        cursor.close()
+    if not hold:
+        wait_until(lambda: reports[-1] is True)
+    assert recorder.worker.is_alive() and not recorder.stopping.is_set()
+    send(recorder, topic, 104, full(104))
+    segments = finish(recorder)
+    assert len(segments) == 1 + int(hold)
+    rows = [t // NS for path in segments for t, *_ in records(path.parent)]
+    assert rows == ([100, 101, 103, 104] if hold else [100, 101, 102, 104])
+    first = json.loads(segments[0].read_text())
+    assert first["topics"][topic]["count"] == (2 if hold else 4)
+    assert first["drop_reasons"] == ({topic: {"sqlite_busy": 1}} if hold else {})
+    manifest, = (recorder.root / "incidents").glob("*/manifest.json")
+    assert json.loads(manifest.read_text())["actual_end_ns"] == 104 * NS
+
+
+def test_locked_topic_registration_rotates_before_next_message(recorder, monkeypatch):
+    from contextlib import closing
+    import sqlite3
+
+    reports = []
+    monkeypatch.setattr(recorder, "report_write", reports.append)
+    local, other = "/local_costmap/costmap", "/global_costmap/costmap"
+    send(recorder, local, 100, full(100))
+    send(recorder, local, 103, full(103))
+    wait_until(lambda: reports == [True, True])
+    db, = (recorder.root / "active").glob("*/*.db3")
+    with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as reader:
+        cursor = reader.execute("SELECT timestamp FROM messages ORDER BY rowid")
+        assert cursor.fetchone() == (100 * NS,)
+        send(recorder, other, 104, full(104))
+        wait_until(lambda: False in reports)
+        send(recorder, other, 105, full(105))
+        wait_until(lambda: reports[-1] is True)
+        cursor.close()
+    first, second = finish(recorder)
+    assert json.loads(first.read_text())["drops"] == {other: 1}
+    assert [r[:2] for r in records(second.parent)] == [(105 * NS, other)]
+
+
+def test_reporting_failure_does_not_break_recording(recorder, monkeypatch):
+    from unittest.mock import Mock
+
+    progress = Mock()
+    progress.publish.side_effect = RuntimeError("publisher unavailable")
+    monkeypatch.setattr(recorder, "progress", progress)
+    send(recorder, "/local_costmap/costmap", 100, full(100))
+    send(recorder, "/local_costmap/costmap", 103, full(103))
+    segment, = finish(recorder)
+    assert progress.publish.called
+    assert [r[0] for r in records(segment.parent)] == [100 * NS, 103 * NS]
