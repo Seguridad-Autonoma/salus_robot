@@ -369,7 +369,20 @@ Los lanzadores start.sh, run_polo.sh y run_directed.sh usan
 la imagen de la prueba y las bibliotecas del controlador local montadas
 para lectura. La detección actual usa nvidia0 y el primer nodo de renderizado
 NVIDIA. Con un contexto NVIDIA válido se activa el renderizado sin pantalla
-en Gazebo. Si la comprobación falla, se usa llvmpipe con dos hilos.
+en Gazebo. Cuando se encuentran los dispositivos y las bibliotecas NVIDIA,
+el selector exige `power/runtime_status` igual a `active` antes y después
+de la prueba EGL. Si la placa está suspendida, en transición o no se puede
+verificar su estado, cancela con código 75. También cancela si la prueba
+agota su tiempo o termina con código 137 o 143. En otros fallos ordinarios
+de detección, `auto` usa llvmpipe con dos hilos.
+
+Tras un fallo de reactivación, no encadenar reintentos. Revisar los mensajes
+del kernel con `journalctl -k -b -1 -g 'after resume|NVRM: Xid'` si hubo un
+reinicio. La comprobación limita intentos de apertura sobre una placa dormida.
+No bloquea las transiciones posteriores ni protege otros programas.
+Los lanzadores de Polo, la batería de obstáculos, sim.sh, sim_operational.sh
+y smoke_sim_operational.sh usan el selector compartido. Mantener el checkout
+actualizado antes de iniciar nuevos trabajos. El factor de Polo sigue en 2×.
 El selector no cambia la configuración del sistema ni reinicia una misión
 si Gazebo falla después de la comprobación. Usar un build actualizado de
 salus_bringup. RViz conserva la sesión gráfica habitual.
