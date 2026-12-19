@@ -33,15 +33,19 @@ class Tests(unittest.TestCase):
             (root/'install').mkdir()
             for name in ('polo.commit', 'polo.image'):
                 (root/name).write_text('fixture')
+            # Queue admission must not depend on Shapely.
+            # Shadow it so an early geometry import fails deterministically.
+            (root/'shapely.py').write_text("raise ImportError('unexpected geometry import')\n")
             with lock.open('w') as held:
                 fcntl.flock(held, fcntl.LOCK_EX)
                 for cases, expected in [(['libre'], 75), (['libre', 'doble'], 2)]:
                     result = subprocess.run(
                         ['bash', 'tools/obstacles/queue.sh', tmp, str(root/'out'), *cases],
-                        env=dict(os.environ, SALUS_ROOT=tmp, SALUS_OBSTACLE_QUICK='true'),
+                        env=dict(os.environ, SALUS_ROOT=tmp, SALUS_OBSTACLE_QUICK='true',
+                                 PYTHONPATH=tmp),
                         capture_output=True, timeout=5)
                     self.assertEqual(result.returncode, expected, result.stderr)
-                self.assertFalse(list((root/'out').glob('*/case.json')))
+                self.assertFalse((root/'out').exists())
 
     def test_quick_watch_ends_at_sixty_wall_seconds(self):
         with tempfile.TemporaryDirectory() as tmp:
