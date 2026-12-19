@@ -119,6 +119,23 @@ bash tools/nav_eval.sh obstacles "$out/build" "$out/runs" all 2>&1 | tee -a "$ou
 
 El último argumento admite una lista ordenada con repeticiones. Cada intento toma y libera por separado `artifacts/pr-opt-20261217/trace391-cyclone/serial.lock`. Tras detectar inactividad dos veces, arranca su contenedor, guarda los logs y elimina únicamente su contenedor antes de liberar el turno. No ejecutar el lanzador interno directamente. No sustituir el lock ni lanzar trabajos paralelos por fuera de esa coordinación. El estado de salida del script describe la ejecución técnica. El veredicto está en cada result.json.
 
+## Prueba corta sin esperar turno
+
+```bash
+SALUS_OBSTACLE_QUICK=true SALUS_POLO_RENDERER=nvidia \
+  bash tools/nav_eval.sh obstacles "$out/build" "$out/runs" libre
+```
+
+El modo corto admite un solo caso y devuelve 75 si la cola está ocupada.
+Para esperar un turno sin perder el límite corto, usar
+`SALUS_OBSTACLE_QUICK=queued`. Ambos modos mantienen el bloqueo compartido
+hasta retirar su contenedor. El observador
+espera como máximo 60 s reales desde su inicio, aparte de la preparación
+y limpieza. El estado `quick_timeout` identifica un corte anticipado.
+Si la NVIDIA está suspendida, el selector cancela antes de solicitar EGL.
+El modo normal conserva el orden de la cola y el plazo de 600 s.
+La selección explícita de renderizado se respeta en ambos modos.
+
 ## Perfil y geometría
 
 Se conserva la referencia consolidada con RTF solicitado 2, paso DART 3 ms, Cyclone en loopback, selección original de render, semilla 6400, sensores clean, ruedas 20 Hz y recuperación compartida. El build se acepta sólo si el árbol Git de src coincide. Registrar SHA del build, fixture y lanzamiento. El radio escrito en el YAML de base es 4 m. Las sobreescrituras de r3 dan 3 m en GridBased y DirectCandidate. Se comprueba el perfil en params. La velocidad deseada observada es 1,333 m/s. No juntar versiones, geometrías, perfiles incompletos o builds distintos.

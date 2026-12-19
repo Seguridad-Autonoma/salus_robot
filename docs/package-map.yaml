@@ -97,6 +97,7 @@ packages:
     may_depend_on: [salus_interfaces]
     status: ported_cockpit_runtime_camera_sweep_lights_capability_state_compact_telemetry_camera_ptz_typed_rtk_projection_and_read_only_source_catalog
   salus_simulation:
+    host_renderer: tools/polo/renderer.sh
     physical_reference: world_pose_observer_only_adr_0017
     owner: simulation
     build_type: ament_cmake

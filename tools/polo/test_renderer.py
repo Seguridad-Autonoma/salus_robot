@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import subprocess
 import unittest
+import tempfile
 
 
 class Renderer(unittest.TestCase):
@@ -19,6 +20,63 @@ class Renderer(unittest.TestCase):
             cwd=Path(__file__).resolve().parents[2],
             env=dict(os.environ, SALUS_POLO_RENDERER=mode),
             text=True, capture_output=True)
+
+    def test_power_gate_precedes_docker_and_checks_again_after_egl(self):
+        # Stub only hardware discovery and Docker. Exercise the actual selector
+        # and EGL command, including timeout, with a temporary runtime_status.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            status = root / "runtime_status"
+            calls = root / "calls"
+            docker = root / "docker"
+            docker.write_text(
+                '#!/bin/bash\n'
+                'echo "$*" >> "$CALLS"\n'
+                'echo "$AFTER" > "$STATUS"\n')
+            docker.chmod(0o700)
+            for mode in ("auto", "nvidia", "cpu"):
+                for state in ("missing", "empty", "unsupported", "suspended",
+                              "suspending", "resuming", "error", "active", "race"):
+                    with self.subTest(mode=mode, state=state):
+                        status.unlink(missing_ok=True)
+                        calls.unlink(missing_ok=True)
+                        if state != "missing":
+                            status.write_text("" if state == "empty" else
+                                              ("active" if state == "race" else state) + "\n")
+                        result = subprocess.run(
+                            ["bash", "-euc", """
+                            source tools/polo/renderer.sh
+                            polo_nvidia_mounts() {
+                                vendor=/fake
+                                device_power=$STATUS
+                                candidate=(--device=/dev/nvidia0)
+                            }
+                            polo_select_renderer image
+                            echo "${polo_render_args[*]}"
+                            """],
+                            cwd=Path(__file__).resolve().parents[2],
+                            env=dict(os.environ, PATH=str(root)+":"+os.environ["PATH"],
+                                     SALUS_POLO_RENDERER=mode, STATUS=str(status),
+                                     AFTER="suspended" if state == "race" else "active",
+                                     CALLS=str(calls)), capture_output=True, text=True)
+                        self.assertEqual(calls.exists(),
+                                         mode != "cpu" and state in ("active", "race"))
+                        if mode == "cpu" or state == "active":
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            selected = "cpu" if mode == "cpu" else "nvidia"
+                            self.assertIn("SALUS_POLO_RENDERER=" + selected, result.stdout)
+                        else:
+                            self.assertEqual(result.returncode, 75, result.stderr)
+                            self.assertEqual(result.stdout, "")
+
+    def test_no_automatic_retry_after_gpu_timeout_or_suspend(self):
+        for code in (75, 124, 137, 143):
+            result = subprocess.run(
+                ["bash", "-euc", 'source tools/polo/renderer.sh; '
+                 'polo_probe_nvidia() { return "$1"; }; polo_select_renderer "$1"',
+                 "test", str(code)], cwd=Path(__file__).resolve().parents[2],
+                env=dict(os.environ, SALUS_POLO_RENDERER="auto"), capture_output=True)
+            self.assertEqual(result.returncode, code)
 
     def test_prefers_working_nvidia(self):
         result = self.select("", True)

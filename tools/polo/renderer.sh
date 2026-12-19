@@ -1,8 +1,20 @@
 #!/usr/bin/env bash
 # Host-side helper for the x86_64 simulation containers.
-polo_probe_nvidia() {
-    local image=$1 probe lib version file device vendor render=""
-    probe=$(realpath "$(dirname "${BASH_SOURCE[0]}")/egl_probe.cpp") || return 1
+# Reading runtime_status does not require opening a graphics context.
+polo_check_runtime_power() {
+    local file=$1 state
+    if [[ ! -r $file ]] || ! read -r state < "$file"; then
+        echo "No se pudo verificar el estado de energía de NVIDIA." >&2
+        return 75
+    fi
+    case "$state" in
+        active) return 0 ;;
+        *) echo "NVIDIA en estado $state. Se omite la prueba EGL." >&2; return 75 ;;
+    esac
+}
+
+polo_nvidia_mounts() {
+    local lib version file device render=""
     lib=/usr/lib/x86_64-linux-gnu
     vendor=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
     [[ -r $vendor && -r $lib/libEGL_nvidia.so.0 ]] || return 1
@@ -11,6 +23,7 @@ polo_probe_nvidia() {
     [[ $version =~ ^[0-9]+(\.[0-9]+)+$ ]] || return 1
     for device in /sys/class/drm/renderD*; do
         if [[ -r $device/device/vendor && $(<"$device/device/vendor") == 0x10de ]]; then
+            device_power=$device/device/power/runtime_status
             render=/dev/dri/${device##*/}
             break
         fi
@@ -24,20 +37,36 @@ polo_probe_nvidia() {
         [[ -r $lib/$file ]] || return 1
         candidate+=(-v "$(realpath "$lib/$file"):$lib/$file:ro")
     done
-    timeout 20 docker run --rm --network none "${candidate[@]}" \
+}
+
+polo_probe_nvidia() {
+    local image=$1 probe vendor device_power
+    probe=$(realpath "$(dirname "${BASH_SOURCE[0]}")/egl_probe.cpp") || return 1
+    polo_nvidia_mounts || return 1
+    polo_check_runtime_power "$device_power" || return 75
+    timeout --kill-after=3 20 docker run --rm --network none "${candidate[@]}" \
         -e "__EGL_VENDOR_LIBRARY_FILENAMES=$vendor" -v "$probe:/probe.cpp:ro" "$image" \
-        bash -ec 'g++ /probe.cpp -o /tmp/check-egl -lEGL -lGL && /tmp/check-egl'
+        bash -ec 'g++ /probe.cpp -o /tmp/check-egl -lEGL -lGL && /tmp/check-egl' || return $?
+    polo_check_runtime_power "$device_power"
 }
 
 polo_select_renderer() {
-    local mode=${SALUS_POLO_RENDERER:-auto}
+    local rc mode=${SALUS_POLO_RENDERER:-auto}
     local -a candidate=()
+    polo_render_args=()
     case "$mode" in
         auto|nvidia)
             if polo_probe_nvidia "$1"; then
                 polo_render_args=("${candidate[@]}" -e SALUS_POLO_RENDERER=nvidia)
                 return 0
+            else
+                rc=$?
             fi
+            case "$rc" in
+                75|124|137|143)
+                    echo "Simulación cancelada antes de Gazebo. Revisá la GPU o elegí cpu explícitamente." >&2
+                    return "$rc" ;;
+            esac
             if [[ $mode == nvidia ]]; then
                 echo "No se pudo iniciar NVIDIA EGL en la imagen de Polo." >&2
                 return 1
@@ -54,7 +83,7 @@ polo_select_renderer() {
 sim_select_renderer() {
     local headless=$1 image arg
     image=$(docker compose config --images ros2)
-    polo_select_renderer "$image"
+    polo_select_renderer "$image" || return $?
     sim_gz_extra=""
     sim_env=()
     sim_devices=()
