@@ -66,7 +66,11 @@ run(){
     fi
     echo "$(date -Is) Inicio $dir"
     trap cleanup EXIT
-    bash tools/experiments/smac_hybrid_api_probe/run_polo.sh "$dir" "$build" --obstacles 2 > "$dir/start.log"
+    bash tools/experiments/smac_hybrid_api_probe/run_polo.sh "$dir" "$build" --obstacles 2 > "$dir/start.log" || {
+        local rc=$?
+        echo start_error > "$dir/status"
+        return "$rc"
+    }
     trial=$(head -1 "$dir/start.log")
     cid=$(tail -1 "$dir/start.log")
     [[ "$cid" =~ ^[0-9a-f]{64}$ && "$trial" == /tmp/salus-full-* ]]
