@@ -2,6 +2,7 @@
 # Standalone checks on a clean Ubuntu runner with pytest and PyYAML, without ROS.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+python3 -m unittest discover -s tools/obstacles
 export PYTHONPATH="$PWD"
 for package in src/salus_*; do
   PYTHONPATH="$PYTHONPATH:$PWD/$package"

@@ -2,6 +2,11 @@
 
 Extensión de `tools/nav_eval.sh` para misiones coordinadas. El modo normal de evaluación observa metas individuales. Esta variante usa el lanzador consolidado de Polo, sus servicios de patrulla, el monitor de eventos y el contenedor sin red. Sólo ejecutarla en el host de simulación. No hay comandos al vehículo ni dependencias de Cockpit remoto.
 
+Las pruebas unitarias se ejecutan con `python3 -m unittest discover -s tools/obstacles`
+sin instalar las bibliotecas de análisis. En modo corto inmediato, una cola
+ocupada devuelve 75 antes de cargar Shapely. Un ensayo admitido requiere
+Shapely antes de crear la salida o iniciar Gazebo.
+
 ## Preparar un equipo desde cero
 
 Usá Linux x86_64 con Bash, Git, Python 3.10 o posterior con venv, util-linux

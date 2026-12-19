@@ -17,7 +17,8 @@ solo no habilita un despliegue.
 
 `classify-changes` valida el árbol sin dependencias importadas y ejecuta las
 pruebas del selector. En PR también ejecuta `tools/ci_essential.sh` con
-Python 3.10, pytest y PyYAML. La lista explícita incluye lógica de control,
+Python 3.10, pytest y PyYAML. Las pruebas de obstáculos también se ejecutan
+en los PR sin instalar Shapely ni iniciar Gazebo. La lista explícita incluye lógica de control,
 pérdida de enlace, parada remota, navegación, GNSS, web, incidentes, hardware
 y evaluación. Al faltar un archivo o aparecer una dependencia ROS en esa
 lista, falla la colección. Para reproducirla desde un entorno virtual limpio:

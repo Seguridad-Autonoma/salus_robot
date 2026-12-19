@@ -10,7 +10,6 @@ out=$(realpath -m "${2:?external output}")
 [[ -s $build/polo.commit && -s $build/polo.image && -d $build/install ]] || {
     echo "Build Release incompleto: $build" >&2; exit 2;
 }
-python3 -c 'import shapely.geometry' || { echo "Instalá tools/obstacles/requirements.txt" >&2; exit 2; }
 names=$(python3 tools/obstacles/fixture.py)
 if [[ ${3:-all} == all ]]; then
     (( $# <= 3 )) || { echo "Usá all sin otros escenarios" >&2; exit 2; }
@@ -40,6 +39,8 @@ if [[ $quick == true ]]; then
     exec 9>>"$lock"
     flock -n 9 || short_busy
 fi
+# Geometry is needed only for admitted trials, before creating any output.
+python3 -c 'import shapely.geometry' || { echo "Instalá tools/obstacles/requirements.txt" >&2; exit 2; }
 mkdir -p "$out"
 python3 -m unittest discover -s tools/obstacles > "$out/tests.log" 2>&1
 export SALUS_POLO_DDS=cyclone SALUS_TRIAL_RVIZ=false
