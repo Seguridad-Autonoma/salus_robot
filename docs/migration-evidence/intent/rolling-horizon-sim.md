@@ -9,9 +9,11 @@ una sola acción finita y desplazar su ventana de planificación.
 
 ## Activación y alcance
 
-En el perfil real, la opción independiente `SALUS_REAL_ROLLING_HORIZON=true`
-propaga `real_rolling_horizon` al ejecutor y al árbitro con reloj de sistema.
-Por defecto está apagada. Usa `/nav_command_server/rolling_goal_ll` con
+El perfil real activa el horizonte por defecto. El servicio admite
+`SALUS_REAL_ROLLING_HORIZON=false` y el lanzamiento directo admite
+`real_rolling_horizon:=false`. Ambos propagan la elección al ejecutor y al
+árbitro con reloj de sistema. Los nodos aislados conservan su valor inactivo.
+El perfil real usa `/nav_command_server/rolling_goal_ll` con
 SetNavGoalLL y el árbol instalado `navigation_rolling.xml`. Exige pose inicial
 vigente, detección de obstáculos y retención de colisiones. Activa la misma
 protección de odometría y de proximidad descrita abajo. Las pruebas aisladas
@@ -187,7 +189,7 @@ mejora de la separación ni de la seguridad del vehículo.
   registró un error al cancelar Wait al cierre, sin la cascada de cancelaciones
   del primer diseño. Falta evaluar reanudación al retirar el muro.
 
-En esa etapa no se cambió el lanzamiento real ni se desplegó. El horizonte continúa
+En esa etapa no se cambió el lanzamiento real ni se desplegó. En esa prueba el horizonte estaba
 desactivado por defecto. No está validado para hardware.
 
 ### Investigación posterior en Patrulla Sencilla Polo

@@ -51,7 +51,7 @@ def generate_launch_description() -> LaunchDescription:
         conditions.extend([" and '", LaunchConfiguration(guard), "' == 'true'"])
     recovery = PythonExpression(["'true' if ", *conditions, " else 'false'"])
     return LaunchDescription([
-        DeclareLaunchArgument("real_rolling_horizon", default_value="false",
+        DeclareLaunchArgument("real_rolling_horizon", default_value="true",
                               choices=["false", "true"]),
         DeclareLaunchArgument("patrol_recovery", default_value="false",
                               choices=["false", "true"]),

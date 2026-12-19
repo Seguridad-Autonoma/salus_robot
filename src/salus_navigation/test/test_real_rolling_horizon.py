@@ -90,9 +90,10 @@ def test_real_launch_propagates_switch_without_starting_nodes(filename, enabled)
         if isinstance(action, DeclareLaunchArgument):
             action.execute(ctx)
     key = "real_rolling_horizon"
-    assert ctx.launch_configurations[key] == "false"
+    assert ctx.launch_configurations[key] == "true"
     node = next(a for a in desc.entities if isinstance(a, Node))
-    ctx.launch_configurations[key] = str(enabled).lower()
+    if not enabled:
+        ctx.launch_configurations[key] = "false"
     settings = evaluate_parameters(ctx, node._Node__parameters)[0]
     assert settings[key] is enabled
     if filename == "navigation_real":

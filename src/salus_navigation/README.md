@@ -115,8 +115,9 @@ autoridad de velocidad.
   atraviese curvas y el cierre de vuelta. Cada solicitud deslizante incluye
   hasta cinco poses dentro de 120 m. El modo está desactivado por defecto.
   La protección de odometría de simulación queda activa con ambos modos.
-  En el perfil real, `SALUS_REAL_ROLLING_HORIZON=true` selecciona el mismo árbol
-  con reloj de sistema y servicio independiente. Por defecto está desactivado.
+  El perfil real selecciona por defecto el mismo árbol con reloj de sistema
+  y servicio independiente. Se desactiva con `SALUS_REAL_ROLLING_HORIZON=false`
+  en el servicio o `real_rolling_horizon:=false` en el lanzamiento directo.
   Su uso en hardware queda pendiente de validación.
   Ver [condiciones, seguridad y evidencia](../../docs/migration-evidence/intent/rolling-horizon-sim.md).
 - La capa de preferencia del costmap usa el chunk activo y su predecesor

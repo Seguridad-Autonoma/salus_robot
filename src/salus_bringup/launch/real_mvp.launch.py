@@ -39,7 +39,7 @@ def generate_launch_description() -> LaunchDescription:
     camera_presets_file = LaunchConfiguration("camera_presets_file")
 
     return LaunchDescription([
-        DeclareLaunchArgument("real_rolling_horizon", default_value="false",
+        DeclareLaunchArgument("real_rolling_horizon", default_value="true",
                               choices=["false", "true"]),
         DeclareLaunchArgument("patrol_recovery", default_value="false",
                               choices=["false", "true"]),
