@@ -127,7 +127,9 @@ SALUS_OBSTACLE_QUICK=true SALUS_POLO_RENDERER=nvidia \
 ```
 
 El modo corto admite un solo caso y devuelve 75 si la cola está ocupada.
-Mantiene el bloqueo compartido hasta retirar su contenedor. El observador
+Para esperar un turno sin perder el límite corto, usar
+`SALUS_OBSTACLE_QUICK=queued`. Ambos modos mantienen el bloqueo compartido
+hasta retirar su contenedor. El observador
 espera como máximo 60 s reales desde su inicio, aparte de la preparación
 y limpieza. El estado `quick_timeout` identifica un corte anticipado.
 Si la NVIDIA está suspendida, el selector cancela antes de solicitar EGL.

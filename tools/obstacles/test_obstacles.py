@@ -47,6 +47,7 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp)/'case.json').write_text('{}')
             for mode, seconds, expected in [('true', 60, 'quick_timeout'),
+                                             ('queued', 60, 'quick_timeout'),
                                              ('false', 600, 'wall_timeout')]:
                 with patch('sys.argv', ['watch.py', tmp, 'unused', mode]), \
                         patch('time.monotonic', side_effect=[0, seconds - 1, seconds - .5, seconds]), \

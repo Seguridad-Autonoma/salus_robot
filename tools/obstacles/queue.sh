@@ -28,9 +28,9 @@ else
 fi
 quick=${SALUS_OBSTACLE_QUICK:-false}
 case "$quick" in
-    true) (( ${#cases[@]} == 1 )) || { echo "El modo corto requiere un único caso" >&2; exit 2; } ;;
+    true|queued) (( ${#cases[@]} == 1 )) || { echo "El modo corto requiere un único caso" >&2; exit 2; } ;;
     false) ;;
-    *) echo "SALUS_OBSTACLE_QUICK debe ser true o false" >&2; exit 2 ;;
+    *) echo "SALUS_OBSTACLE_QUICK debe ser true, queued o false" >&2; exit 2 ;;
 esac
 short_busy(){
     echo "Cola ocupada. Se omite el ensayo corto." >&2
@@ -59,7 +59,7 @@ run(){
     git rev-parse HEAD > "$dir/sha"
     cp "$build"/polo.{commit,image} "$dir"
     echo "$(date -Is) En cola $dir"
-    if [[ $quick == false ]]; then
+    if [[ $quick != true ]]; then
         exec 9>>"$lock"
         flock 9
         while busy || { sleep 4; busy; }; do sleep 10; done

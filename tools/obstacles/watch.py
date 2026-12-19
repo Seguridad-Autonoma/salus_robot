@@ -7,7 +7,7 @@ import time
 out = Path(sys.argv[1])
 trial = out/'trial'
 case = json.loads((out/'case.json').read_text())
-quick = sys.argv[3:] == ['true']
+quick = sys.argv[3:] in (['true'], ['queued'])
 deadline = time.monotonic() + (60 if quick else 600)
 pos = 0
 finish = None
