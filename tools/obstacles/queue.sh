@@ -26,10 +26,24 @@ else
         fi
     done
 fi
+quick=${SALUS_OBSTACLE_QUICK:-false}
+case "$quick" in
+    true) (( ${#cases[@]} == 1 )) || { echo "El modo corto requiere un único caso" >&2; exit 2; } ;;
+    false) ;;
+    *) echo "SALUS_OBSTACLE_QUICK debe ser true o false" >&2; exit 2 ;;
+esac
+short_busy(){
+    echo "Cola ocupada. Se omite el ensayo corto." >&2
+    exit 75
+}
+if [[ $quick == true ]]; then
+    exec 9>>"$lock"
+    flock -n 9 || short_busy
+fi
 mkdir -p "$out"
 python3 -m unittest discover -s tools/obstacles > "$out/tests.log" 2>&1
 export SALUS_POLO_DDS=cyclone SALUS_TRIAL_RVIZ=false
-unset SALUS_POLO_SHORT_DIRECT SALUS_POLO_SPEED SALUS_POLO_RENDERER
+unset SALUS_POLO_SHORT_DIRECT SALUS_POLO_SPEED
 busy(){
     local jobs containers
     jobs=$(ps -eo comm=,args=) || exit 2
@@ -39,14 +53,17 @@ busy(){
 }
 run(){
     local name=$1
+    if [[ $quick == true ]] && { busy || { sleep 4; busy; }; }; then short_busy; fi
     dir=$(mktemp -d "$out/$name-XXXXXXXX")
     python3 tools/obstacles/fixture.py "$name" "$dir"
     git rev-parse HEAD > "$dir/sha"
     cp "$build"/polo.{commit,image} "$dir"
     echo "$(date -Is) En cola $dir"
-    exec 9>>"$lock"
-    flock 9
-    while busy || { sleep 4; busy; }; do sleep 10; done
+    if [[ $quick == false ]]; then
+        exec 9>>"$lock"
+        flock 9
+        while busy || { sleep 4; busy; }; do sleep 10; done
+    fi
     echo "$(date -Is) Inicio $dir"
     trap cleanup EXIT
     bash tools/experiments/smac_hybrid_api_probe/run_polo.sh "$dir" "$build" --obstacles 2 > "$dir/start.log"
@@ -55,7 +72,7 @@ run(){
     [[ "$cid" =~ ^[0-9a-f]{64}$ && "$trial" == /tmp/salus-full-* ]]
     ln -s "$trial" "$dir/trial"
     docker inspect --format '{{.Image}} {{.HostConfig.NetworkMode}} {{json .HostConfig.Devices}}' "$cid" > "$dir/environment"
-    python3 tools/obstacles/watch.py "$dir" "$cid" > "$dir/status"
+    python3 tools/obstacles/watch.py "$dir" "$cid" "$quick" > "$dir/status"
     cleanup
     trap - EXIT
     mkdir "$dir/archive"

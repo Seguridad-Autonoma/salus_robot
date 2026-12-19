@@ -67,6 +67,8 @@ def render(folder):
         m['result']='instrumentación'
     if m['result']=='éxito' and (folder/'status').read_text().strip() in ('observer_error','container_exit','start_error'):
         m['result']='instrumentación'
+    if m['status']=='quick_timeout' and m['result']=='éxito':
+        m['result']='inconcluso'
     save(result,json.dumps(m,ensure_ascii=False,indent=2))
     doc = Path(__file__).with_name('view.html').read_text()
     data = json.dumps([c,m,signals],ensure_ascii=False).replace('<',r'\u003c')

@@ -2,6 +2,10 @@ from pathlib import Path
 import tempfile
 import subprocess
 import os
+import fcntl
+import runpy
+import io
+from unittest.mock import patch
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -20,6 +24,37 @@ class Tests(unittest.TestCase):
             self.assertIn('lock compartido', run.stderr)
             self.assertFalse(target.exists())
             self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_quick_yields_occupied_queue_without_creating_a_trial(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lock = root/'artifacts/pr-opt-20261217/trace391-cyclone/serial.lock'
+            lock.parent.mkdir(parents=True)
+            (root/'install').mkdir()
+            for name in ('polo.commit', 'polo.image'):
+                (root/name).write_text('fixture')
+            with lock.open('w') as held:
+                fcntl.flock(held, fcntl.LOCK_EX)
+                for cases, expected in [(['libre'], 75), (['libre', 'doble'], 2)]:
+                    result = subprocess.run(
+                        ['bash', 'tools/obstacles/queue.sh', tmp, str(root/'out'), *cases],
+                        env=dict(os.environ, SALUS_ROOT=tmp, SALUS_OBSTACLE_QUICK='true'),
+                        capture_output=True, timeout=5)
+                    self.assertEqual(result.returncode, expected, result.stderr)
+                self.assertFalse(list((root/'out').glob('*/case.json')))
+
+    def test_quick_watch_ends_at_sixty_wall_seconds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp)/'case.json').write_text('{}')
+            for mode, seconds, expected in [('true', 60, 'quick_timeout'),
+                                             ('false', 600, 'wall_timeout')]:
+                with patch('sys.argv', ['watch.py', tmp, 'unused', mode]), \
+                        patch('time.monotonic', side_effect=[0, seconds - 1, seconds]), \
+                        patch('time.sleep'), patch('subprocess.check_output', return_value=b'true') as inspect, \
+                        patch('sys.stdout', new_callable=io.StringIO) as output:
+                    runpy.run_path('tools/obstacles/watch.py')
+                    inspect.assert_called_once()
+                    self.assertEqual(output.getvalue().strip(), expected)
 
     def test_world(self):
         with tempfile.TemporaryDirectory() as d:

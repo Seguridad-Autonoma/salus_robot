@@ -7,7 +7,8 @@ import time
 out = Path(sys.argv[1])
 trial = out/'trial'
 case = json.loads((out/'case.json').read_text())
-deadline = time.monotonic()+600
+quick = sys.argv[3:] == ['true']
+deadline = time.monotonic() + (60 if quick else 600)
 pos = 0
 finish = None
 
@@ -49,7 +50,7 @@ def wait():
                     return 'blocked'
                 if t > case['limit_s']:
                     return 'ros_timeout'
-    return 'wall_timeout'
+    return 'quick_timeout' if quick else 'wall_timeout'
 
 
 print(wait())
