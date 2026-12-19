@@ -566,6 +566,7 @@ components:
     evidence:
       - src/salus_simulation/launch/motion_sim.launch.py
       - tools/smoke_motion_sim.sh
+      - docs/migration-evidence/intent/gpu-simulation-guard.md
     note: Ackermann motion plus reduced GPS/LiDAR simulation are ported. Legacy A/B characterization remains pending.
   localization:
     source: navegacion_gps
