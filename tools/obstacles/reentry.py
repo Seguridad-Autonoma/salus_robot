@@ -72,6 +72,20 @@ def verdict(c, info, credits, valid, overlap, blocked, still, skipped):
         return 'fallo de navegación'
     if not valid:
         return 'instrumentación'
+    if c['reentry'] == 'cara_cierre':
+        if info['crossed'] or 5 in credits or any(i != 2 for i in skipped):
+            return 'fallo de navegación'
+        created = info['wall_created']
+        hit = info['wp2']
+        if hit is not None and (created is None or info['wall_scan'] is None):
+            return 'instrumentación'
+        if not info['bypass'] or hit is None or not info['skipped_at'] <= hit <= created:
+            return 'inconcluso'
+        extended = any(info['occupied'] <= chunk['t'] <= info['skipped_at']
+                       and chunk['indices'][:3] == [3, 4, 5] for chunk in info['chunks'])
+        if not extended or not info['intervention'] or info['operator_at'] < info['wall_scan']:
+            return 'inconcluso'
+        return 'éxito' if blocked and still else 'inconcluso'
     if c['reentry'] == 'cierre':
         if any(i >= 3 for i in credits):
             return 'fallo de navegación'

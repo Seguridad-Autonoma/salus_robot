@@ -154,7 +154,7 @@ La etiqueta WP de las notas técnicas usa el índice desde cero. El historial gr
 
 ## Reingreso después de un destino ocupado
 
-La serie `reingreso_wp2_*` amplía la matriz a 22 casos públicos. Los seis
+La serie `reingreso_wp2_*` amplía la matriz a 23 casos públicos. Los siete
 comparten pose en reposo, perfil, semilla, entrada de 49,96 m y circuito.
 Se cortó el final de la vuelta anterior conservando el predecesor para
 reconstruir la orientación de entrada. No se ejecuta una vuelta completa.
@@ -216,3 +216,19 @@ trayectoria física. Tramo s mide WP0 a WP4 en esta familia. Inspeccionar
 perfil, huecos de pose, margen conservador, tiempo detenido, intervención
 y progreso por separado. La repetición del veto histórico nunca es el
 objetivo de éxito.
+
+### Cierre sobre el regreso tras el camión
+
+Ejecutar únicamente el caso `reingreso_wp2_cara_cierre` con el comando de
+cola anterior. Usa la entrada y el camión de `reingreso_wp2_cara`. Al recibir
+el crédito de WP2 (índice local 3), el observador solicita una sola vez
+una barrera física de 1 × 35 × 2 m centrada en (65,5, −4,5) en Gazebo.
+Cierra de borde a borde la vuelta entre WP3 y WP4. Es un control sintético.
+El visor usa la confirmación de creación como inicio de presencia de la barrera.
+
+Para aprobar se exige omisión por ocupación de WP1, despacho de WP2 a WP4
+en el mismo tramo antes de omitir, llegada a WP2, detección de la barrera
+por el LiDAR, bloqueo con intervención y quietud final sin cruzar ni solapar
+la envolvente. Verificar `reentry.chunks`, `wall_created`, `wall_scan` y
+`operator_at` en result.json. El límite de 320 s simulados deja tiempo
+para los reintentos. Agotar el tiempo por sí solo no valida la parada.

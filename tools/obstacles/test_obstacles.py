@@ -99,6 +99,35 @@ class Tests(unittest.TestCase):
             self.assertEqual([i for i,(a,b) in enumerate(case('reingreso_wp2_libre')['route'])
                               if abs(a-x)<l/2 and abs(b-y)<w/2], [2])
 
+    def test_return_barrier(self):
+        c = case('reingreso_wp2_cara_cierre')
+        a = case('reingreso_wp2_cara')
+        self.assertEqual(c['limit_s'], 320)
+        for k in ('route', 'edges', 'boxes', 'seed'):
+            self.assertEqual(a[k], c[k])
+        self.assertEqual(active(c, 1, None), active(a, 1, None))
+        self.assertEqual(active(c, 1, 2), active(a, 1, None))
+        self.assertEqual(active(c, 2, 2), active(a, 1, None)+[c['barrier']])
+        x,y,l,w = c['barrier']
+        self.assertLess(c['route'][5][0], x-l/2)
+        self.assertGreater(min(a[0] for a in c['route'][3:5]), x+l/2+5)
+        self.assertEqual([y-w/2, y+w/2], [-22, 13])
+
+    def test_return_verdict(self):
+        from reentry import verdict
+        c = case('reingreso_wp2_cara_cierre')
+        info = dict(bypass=True, occupied=1, skipped_at=3, wp2=4, wall_created=5,
+                    wall_scan=6, operator_at=8, intervention=True, crossed=False,
+                    chunks=[dict(t=2, indices=[3,4,5])])
+        def score(**changes):
+            return verdict(c, dict(info, **changes), [1,3,4], True, False, [8], True, [2])
+        self.assertEqual(score(), 'éxito')
+        self.assertEqual(score(chunks=[dict(t=2, indices=[3])]), 'inconcluso')
+        self.assertEqual(score(wall_created=2), 'inconcluso')
+        self.assertEqual(score(wall_scan=None), 'instrumentación')
+        self.assertEqual(score(intervention=False), 'inconcluso')
+        self.assertEqual(score(crossed=True), 'fallo de navegación')
+
     def test_reentry_progress(self):
         from reentry import verdict
         c = case('reingreso_wp2_camion')

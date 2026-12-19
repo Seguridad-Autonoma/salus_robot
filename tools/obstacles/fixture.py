@@ -20,6 +20,8 @@ def case(name):
     if c.get('reentry'):
         from reentry import geometry
         c.update(geometry())
+        if 'limit_s' in MATRIX['cases'][name]:
+            c['limit_s'] = MATRIX['cases'][name]['limit_s']
     return c
 
 

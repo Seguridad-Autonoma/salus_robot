@@ -41,12 +41,15 @@ def log(key, *values):
 
 def change():
     global pending
-    create = pending == 'x12'
+    barrier = pending == 'wp2'
+    create = pending == 'x12' or barrier
     pending = None
     name = f"box{len(case['edges'])}"
+    if barrier:
+        name = 'return_barrier'
     if create:
         op, kind = 'create', 'EntityFactory'
-        req = 'sdf: "<sdf version=\'1.8\'>' + model(name, case['boxes'][0]) + '</sdf>"'
+        req = 'sdf: "<sdf version=\'1.8\'>' + model(name, case['barrier'] if barrier else case['boxes'][0]) + '</sdf>"'
     else:
         op, kind, req = 'remove', 'Entity', f'name: "{name}" type: MODEL'
     log("fixture_request", op)
@@ -116,6 +119,8 @@ def event(m):
     global adoption, preview
     details = {v.key: v.value for v in m.details}
     log('event', m.code, details, stamp(m.stamp))
+    if pending == 'wp2' and m.code == 'ROUTE_CHECKPOINT_REACHED' and details.get('input_index') == '3':
+        change()
     if details.get('input_index') == '2':
         if m.code == 'WAYPOINT_BYPASS_PREVIEW_STARTED':
             preview = now()

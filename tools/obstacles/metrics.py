@@ -37,6 +37,8 @@ def envelope(x, y, yaw):
 
 
 def active(c, t, changed):
+    if c.get('trigger') == 'wp2':
+        return c['edges'] + c['boxes'] + ([c['barrier']] if changed is not None and t >= changed else [])
     return c['edges'] + (c['boxes'] if (
         (c.get('trigger') == 'x12') == (changed is not None and t >= changed)) else [])
 
@@ -172,6 +174,15 @@ def analyze(c, rows):
         # The reference itself reverses direction. Evaluate progress by ordered visits.
         uturn = None
         extra = summarize(c, events, rows, credits, skipped, truth, pauses)
+        if c.get('trigger') == 'wp2':
+            # Independently require lidar evidence for the newly created wall.
+            wall_case = dict(c, boxes=[c['barrier']], trigger='x12')
+            extra['wall_scan'] = first_return(wall_case, truth, series('scan'), changed)
+            extra['wall_created'] = changed
+            extra['operator_at'] = next((t for t,k,d,s in events
+                                         if k == 'ROUTE_BLOCKED_NEEDS_OPERATOR'), None)
+            extra['crossed'] = any(x <= c['barrier'][0] for t,x,y,a,v in truth
+                                   if changed is not None and t >= changed)
         result = verdict(c, extra, credits, valid, outer == 0, blocked, still, skipped)
     else:
         result = classify(c,valid,changed,raw==0,blocked,still,credits,skipped,uturn,pauses)

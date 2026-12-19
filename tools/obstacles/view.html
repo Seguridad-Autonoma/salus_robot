@@ -40,7 +40,8 @@ function draw(){
  g.clearRect(0,0,1160,height);g.font='13px system-ui'
  for(let i=0;i<=c.route[c.finish][0]+5;i+=5){line(g,[[X(i),0],[X(i),height-30]],'#e1e6ea',1);g.fillStyle='#445566';g.fillText(i+' m',X(i),height-10)}
  let active=(c.trigger==='x12')===(m.trigger!=null && t>=m.trigger)
- for(let [x,y,l,w] of c.edges.concat(active?c.boxes:[])){g.fillStyle='#506177';g.fillRect(X(x-l/2),Y(y+w/2),Math.max(1,l*scale),Math.max(1,w*scale))}
+ let boxes=c.trigger==='wp2'?c.boxes.concat(active?[]:[c.barrier]):(active?c.boxes:[])
+ for(let [x,y,l,w] of c.edges.concat(boxes)){g.fillStyle='#506177';g.fillRect(X(x-l/2),Y(y+w/2),Math.max(1,l*scale),Math.max(1,w*scale))}
  const xy=([x,y])=>[X(x),Y(y)]
  let route=c.route.slice(0,c.finish+(c.reentry?2:1))
  g.setLineDash([6,5]);line(g,route.map(xy),'#687383');g.setLineDash([])
