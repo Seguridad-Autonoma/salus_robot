@@ -2,9 +2,11 @@
 
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+import runpy
 import subprocess
 
-from launch.actions import IncludeLaunchDescription
+from launch import LaunchContext
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 
 
 ROOT = Path(__file__).parents[1]
@@ -213,3 +215,19 @@ def test_wheel_stream_is_enabled_only_for_the_real_odometry_include():
         "enable_wheel_samples": "true",
         "wheel_input_topic": "/controller/wheel_samples",
     }
+
+
+def test_real_mvp_forwards_rolling_default_and_opt_out() -> None:
+    key = "real_rolling_horizon"
+    desc = runpy.run_path(str(MVP))["generate_launch_description"]()
+    arg = next(a for a in desc.entities if isinstance(a, DeclareLaunchArgument)
+               and a.name == key)
+    for expected in ("true", "false"):
+        ctx = LaunchContext()
+        if expected == "false":
+            ctx.launch_configurations[key] = "false"
+        arg.execute(ctx)
+        forwarded = [dict(a.launch_arguments)[key].perform(ctx) for a in desc.entities
+                     if isinstance(a, IncludeLaunchDescription)
+                     and key in dict(a.launch_arguments)]
+        assert forwarded == [expected]

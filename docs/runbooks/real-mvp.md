@@ -351,10 +351,11 @@ que el servicio admite coordenadas de mapa preparadas.
 
 ## Horizonte deslizante de patrulla
 
-El servicio conserva el comportamiento por tramos si falta
-`SALUS_REAL_ROLLING_HORIZON` o vale `false`. Para una futura prueba de campo
-autorizada, el valor `true` selecciona `real_rolling_horizon:=true` en
-`real_mvp.launch.py`. El ajuste de Gazebo es independiente. Requiere actualizar
+El servicio activa el horizonte en rutas compatibles si se omite
+`SALUS_REAL_ROLLING_HORIZON` o vale `true`. Una configuración de campo
+que ya indique `false` conserva el modo por tramos al actualizar. El
+lanzamiento directo también lo activa por defecto y permite desactivarlo
+con `real_rolling_horizon:=false`. El ajuste de Gazebo es independiente. Requiere actualizar
 juntos el ejecutor, el árbitro, el árbol y el plugin de Nav2.
 
 La opción está pendiente de validación en hardware. Antes de una prueba de

@@ -17,7 +17,7 @@ def generate_launch_description() -> LaunchDescription:
     route_progress_pose_max_age_s = LaunchConfiguration(
         "route_progress_pose_max_age_s")
     return LaunchDescription([
-        DeclareLaunchArgument("real_rolling_horizon", default_value="false",
+        DeclareLaunchArgument("real_rolling_horizon", default_value="true",
                               choices=["false", "true"]),
         DeclareLaunchArgument("patrol_recovery", default_value="false",
                               choices=["false", "true"]),
