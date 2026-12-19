@@ -3,12 +3,18 @@
 #define SALUS_NAVIGATION_BT__ROLLING_WINDOW_HPP_
 
 #include <cmath>
+#include <string>
 #include <vector>
 #include "geometry_msgs/msg/pose_stamped.hpp"
 
 namespace salus_navigation_bt
 {
 using WindowGoals = std::vector<geometry_msgs::msg::PoseStamped>;
+
+inline bool nearObstacleReplan(const std::string & reason)
+{
+  return reason == "clearance_degraded" || reason == "path_collision";
+}
 
 // A route is ordered. Never jump over an unreachable point to select a later one.
 inline WindowGoals planningWindow(
@@ -23,7 +29,7 @@ inline WindowGoals planningWindow(
     if (goal.header.frame_id != "map" || !std::isfinite(p.x) || !std::isfinite(p.y)) {
       return {};
     }
-    if (std::hypot(p.x - x, p.y - y) > 120.0) {
+    if (window.size() == 5U || std::hypot(p.x - x, p.y - y) > 120.0) {
       break;
     }
     window.push_back(goal);

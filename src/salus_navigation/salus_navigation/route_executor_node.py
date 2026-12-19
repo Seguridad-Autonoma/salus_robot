@@ -2164,7 +2164,8 @@ class RouteExecutorNode(Node):
         if getattr(self, "_rolling", False) and self._pose_sample_is_fresh():
             bounded = rolling_itinerary(
                 route, bounded, robot_xy=(self._pose.x, self._pose.y),
-                horizon_m=self._nav_goal_horizon_m)
+                horizon_m=self._nav_goal_horizon_m,
+                patrol_connector=bool(self._mission.parent_patrol_id))
         self._chunk = self._credit_occupied_chunk_entry(bounded)
         self._trim_blocked_guides()
         self._target_offset = 0

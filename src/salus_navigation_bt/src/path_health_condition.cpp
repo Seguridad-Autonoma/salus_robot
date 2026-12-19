@@ -113,6 +113,7 @@ public:
         BT::InputPort<nav_msgs::msg::Path>("path"),
         BT::InputPort<geometry_msgs::msg::PoseStamped>("goal"),
         BT::InputPort<std::vector<geometry_msgs::msg::PoseStamped>>("goals"),
+        BT::InputPort<bool>("wait_on_obstacle", false, "Halt before a near obstacle replan"),
         BT::InputPort<bool>("data_only", false, "Only unavailable data"),
         BT::InputPort<unsigned int>("context"),
         BT::InputPort<unsigned int>("expected_state")});
@@ -177,6 +178,18 @@ public:
     }
     bool data_only = false;
     getInput("data_only", data_only);
+    bool wait_on_obstacle = false;
+    getInput("wait_on_obstacle", wait_on_obstacle);
+    if (data_only && wait_on_obstacle &&
+      request_->context == salus_interfaces::srv::EvaluatePathHealth::Request::ACTIVE &&
+      response->health.state == salus_interfaces::msg::PathHealth::REPLAN &&
+      nearObstacleReplan(reason))
+    {
+      // The simulated rolling tree reuses its guarded Wait branch. Stop the
+      // previous follower while perception refreshes, then validate a new path.
+      config().blackboard->set("salus_stop_path", true);
+      return BT::NodeStatus::SUCCESS;
+    }
     if (data_only && response->health.reason.rfind("maneuver:", 0) == 0) {
       return BT::NodeStatus::FAILURE;
     }

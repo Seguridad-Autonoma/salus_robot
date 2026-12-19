@@ -520,51 +520,72 @@ def passed_guide_count(points, robot_xy, tolerance):
 
 
 def rolling_itinerary(route: PreparedRoute, bounded: RouteChunk, *,
-                      robot_xy: tuple[float, float], horizon_m: float) -> RouteChunk:
-    """Simulation only. Extend the itinerary, never a planner request.
+                      robot_xy: tuple[float, float], horizon_m: float,
+                      patrol_connector: bool = False) -> RouteChunk:
+    """Carry the ordered itinerary to a natural boundary, not a straight/arc seam.
 
-    Keep the full pending sequence for odometry accounting. The simulation
-    tree independently bounds every planner input at the current map pose.
+    The simulation tree limits each planner call to five poses and 120 m.
+    Never wrap a full lap or carry an action into the interior of an action.
     """
-    if (route.loop or route.auto_yaw_policy != "route_tangent"
-            or horizon_m != 120.0 or route.chunk_span_m != horizon_m
-            or not bounded.waypoints or not bounded.waypoints[0].key
-            or not bounded.waypoints[-1].key or len(bounded.waypoints) < 2
-            or bounded.end + 1 >= len(route.waypoints)):
-        return bounded
+    points = route.waypoints
+    total = len(points)
     start = bounded.start
-    points = route.waypoints[start:start + route.chunk_max_waypoints]
-    if len(points) <= len(bounded.waypoints):
+    if (route.auto_yaw_policy != "route_tangent" or horizon_m != 120.0
+            or route.chunk_span_m != horizon_m or route.chunk_max_waypoints < 5
+            or len(bounded.waypoints) < 2 or not bounded.waypoints[0].key
+            or not bounded.waypoints[-1].key or not all(map(isfinite, robot_xy))):
         return bounded
-    a, b = bounded.waypoints[0], bounded.waypoints[-1]
-    if any(v is None or not isfinite(v) for v in
-           (*robot_xy, a.map_x, a.map_y, b.map_x, b.map_y)):
+    count = total - 1 if route.loop else total - start
+    if count <= len(bounded.waypoints):
         return bounded
-    dx, dy = b.map_x - a.map_x, b.map_y - a.map_y
-    length = hypot(dx, dy)
-    if length < 1e-6:
-        return bounded
-    ux, uy = dx / length, dy / length
-    x, y = robot_xy[0] - a.map_x, robot_xy[1] - a.map_y
-    previous = x * ux + y * uy
-    if previous >= 0 or abs(x * uy - y * ux) > 1.2:
-        return bounded
-    last = None
-    for offset, point in enumerate(points):
-        if (point.role != "normal" or point.action_json or point.yaw_explicit
-                or point.map_x is None or point.map_y is None
-                or not isfinite(point.map_x) or not isfinite(point.map_y)):
+    selected, iterations = [], []
+    prev = robot_xy
+    incoming = None
+    # A long ring may contain a remote hairpin. Retain only a verified
+    # prefix ending on an original, nearly straight transit checkpoint.
+    straight_end = 0
+    for offset in range(count):
+        index = (start + offset) % total
+        p = points[index]
+        terminal = patrol_connector and not route.loop and index == total - 1
+        if p.action_json or ((p.yaw_explicit or p.role != "normal") and not terminal):
             break
-        x, y = point.map_x - a.map_x, point.map_y - a.map_y
-        along = x * ux + y * uy
-        if not 0 < along - previous < horizon_m or abs(x * uy - y * ux) > .5:
-            break
-        previous = along
-        if point.key and offset >= len(bounded.waypoints) and _distance_to_waypoint(
-                point, *robot_xy) > horizon_m:
-            last = offset
-    if last is None:
+        if any(v is None or not isfinite(v) for v in (p.map_x, p.map_y)):
+            return bounded
+        dx, dy = p.map_x - prev[0], p.map_y - prev[1]
+        length = hypot(dx, dy)
+        if not 2.5 < length < horizon_m:
+            if route.loop and straight_end:
+                break
+            return bounded
+        direction = dx / length, dy / length
+        if incoming is not None:
+            cosine = incoming[0]*direction[0] + incoming[1]*direction[1]
+            # Allow gradual bends, never fold back or bend on a generated guide.
+            if cosine < .7 or (not selected[-1].key and cosine < .9999):
+                if route.loop and straight_end:
+                    break
+                return bounded
+            if route.loop and selected[-1].key and cosine >= .98:
+                straight_end = offset
+            if offset >= 32:
+                if not straight_end:
+                    return bounded
+                break
+            if offset == 1:
+                lateral = length_prev * abs(incoming[0]*direction[1] - incoming[1]*direction[0])
+                if lateral > 1.2 and not route.loop:
+                    return bounded
+        if p.key:
+            iterations.append(bounded.iteration + (start + offset)//total)
+        selected.append(p)
+        prev, incoming, length_prev = (p.map_x, p.map_y), direction, length
+    if route.loop and len(selected) < count and straight_end:
+        selected = selected[:straight_end]
+        iterations = iterations[:sum(p.key for p in selected)]
+    size = len(bounded.waypoints)
+    if (len(selected) <= size or tuple(selected[:size]) != bounded.waypoints
+            or not selected[-1].key or _distance_to_waypoint(selected[-1], *robot_xy) <= 2.5):
         return bounded
-    selected = points[:last + 1]
-    return RouteChunk(selected, start, start + last, bounded.iteration,
-                      tuple(bounded.iteration for p in selected if p.key), rolling=True)
+    return RouteChunk(tuple(selected), start, (start + len(selected) - 1) % total,
+                      bounded.iteration, tuple(iterations), rolling=True)

@@ -14,11 +14,11 @@
                 <IsPathHealthValid goals="{window}" path="{path}" context="0" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
                 <MatchesTerminal goals="{window}" path="{path}"/>
               </ReactiveSequence>
-              <ReactiveSequence name="StopAndWaitForPathData">
-                <IsPathHealthValid goals="{window}" path="{path}" context="0" expected_state="2" data_only="true" service_name="/path_health/evaluate" server_timeout="500"/>
+              <Sequence name="StopAndWaitForPathData">
+                <IsPathHealthValid goals="{window}" path="{path}" context="0" expected_state="2" data_only="true" wait_on_obstacle="true" service_name="/path_health/evaluate" server_timeout="500"/>
                 <Wait wait_duration="1"/>
                 <AlwaysFailure/>
-              </ReactiveSequence>
+              </Sequence>
               <Sequence name="ComputeHealthyPathThroughPoses">
                 <TracePlanning goals="{window}" path="{candidate_path}">
                   <ComputePathThroughPoses goals="{window}" path="{candidate_path}" planner_id="GridBased"/>

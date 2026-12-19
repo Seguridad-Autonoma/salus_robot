@@ -112,8 +112,9 @@ autoridad de velocidad.
   el primero. Se excluyen acciones, roles especiales, yaw obligatorio y
   cruces del cierre de vuelta. Ver [pruebas y límites](../../docs/migration-evidence/intent/straight-route-pairs.md).
 - En simulación, `SALUS_SIM_ROLLING_HORIZON=true` permite que una acción
-  abarque una recta más larga mientras cada solicitud al planificador
-  mantiene el radio de 120 m. El modo está desactivado por defecto.
+  abarque curvas y parte de una vuelta. Cada solicitud deslizante incluye
+  hasta cinco poses dentro de 120 m. El modo está desactivado por defecto.
+  La protección de odometría de simulación queda activa con ambos modos.
   Ver [condiciones, seguridad y evidencia](../../docs/migration-evidence/intent/rolling-horizon-sim.md).
 - La capa de preferencia del costmap usa el chunk activo y su predecesor
   inmediato como referencia. Así distingue los tramos de ida y vuelta aun

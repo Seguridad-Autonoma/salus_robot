@@ -14,16 +14,43 @@ Solo en los lanzadores de simulación con reloj simulado, usar
 (bool, false) y el árbitro `sim_rolling_bt` (ruta XML, vacía por defecto).
 El ejecutor llama al servicio ROS 2 `/nav_command_server/sim_rolling_goal_ll`
 (SetNavGoalLL, QoS de servicios por defecto) solo para itinerarios extendidos.
-El servidor lo ofrece mientras corre con el árbol experimental y sin el
-árbol de prefijo opcional. Si falta, se pausa. Se mantienen el árbitro,
-la generación de objetivo, la cancelación y el control de admisión habituales.
+El servicio admite la coexistencia del prefijo opcional. Las solicitudes
+ordinarias conservan su árbol. Las extendidas usan el árbol deslizante con
+GridBased y comprobación de candidato. Si el servicio falta, se pausa.
 
-Se requiere adaptive_dense, ruta abierta, tangentes automáticas, horizonte y
-span de 120 m, pose fresca y extremos originales en el tramo inicial.
-Se conserva el máximo de poses. La aproximación admite 1,2 m de error
-lateral y los puntos hasta 0,5 m de desvío respecto del eje, con progreso
-estricto. Se termina en un original y se corta la extensión antes de roles
-especiales, acciones o yaw explícito. Las visitas siguen a cargo del ejecutor.
+Se requiere adaptive_dense, tangentes automáticas, horizonte y span de 120 m,
+al menos cinco poses permitidas por ventana, pose fresca y extremos originales
+en el tramo inicial. Se separan el itinerario finito (hasta 32 poses) y las
+solicitudes al planificador (hasta cinco poses cada una). El recorrido puede
+incluir curvas suaves, con coseno entre tramos de al menos 0,7 y distancia
+entre poses mayor que el radio de poda de 2,5 m e inferior a 120 m. Las guías
+sintéticas conservan la dirección. En circuitos largos, ante un giro
+cerrado o el límite de 32, se busca un final anterior sobre un punto original
+casi recto (coseno ≥ 0,98). Si falta un prefijo apto se conserva la segmentación
+ordinaria.
+
+Una vuelta mantiene el índice y la iteración por visita, sin incluir nunca
+un circuito entero en un solo objetivo. Las acciones, roles especiales y
+orientaciones explícitas quedan fuera de la extensión, salvo el destino
+estricto sin acción al final de un conector de patrulla. El ejecutor sigue
+comprobando la llegada y conserva el control de EXIT_LOOP y HOME.
+
+En safety_arbitration_sim, sim_motion_guard (bool, true en el lanzador,
+false por defecto en el nodo) habilita la protección independiente del
+árbol, solo con use_sim_time. El árbol deslizante también la exige.
+Ante velocidad automática se valida /odometry/local. Una edad negativa,
+superior a 250 ms, muestra ausente o velocidad no finita provoca orden
+cero y freno 100 %. Un temporizador de reloj monótono cada 20 ms comprueba
+la antigüedad ROS mientras hay avance automático armado, incluso sin nuevos
+Twist. No se reanuda por el mero retorno de datos. La autoridad manual
+conserva su propio watchdog. La retención experimental de colisiones habilita
+también las restricciones de rearranque y de velocidad existentes.
+
+Si el camino activo pide recalcular por proximidad (clearance_degraded o
+path_collision), ambos modos simulados mantienen freno al 100 % hasta recibir
+KEEP_PATH. Así se bloquean también órdenes rezagadas del seguidor durante su
+cancelación. El árbol deslizante espera un segundo antes de recalcular en este
+caso. La secuencia de espera prosigue sin reiniciarse en cada tick.
 
 El árbol revisa a 2 Hz las poses pendientes. Selecciona el prefijo consecutivo
 a 120 m o menos de base_footprint en map, con TF de hasta 0,5 s.
@@ -34,7 +61,7 @@ de salud antes de sustituirlo. El éxito del seguidor en un extremo intermedio
 no basta para completar el itinerario. El ejecutor conserva su verificación
 de llegada. No se reenvían comandos ni se amplían vencimientos.
 
-## Comparación de la recta de 152 m
+## Referencia histórica de la primera versión, ea57b61
 
 Gazebo, mundo libre, perfil clean, semilla 6400, tangentes automáticas,
 guías cada 35 m y máximo de cinco poses. Una corrida serial por versión,
@@ -67,6 +94,78 @@ absoluta inferior a 0,1 m/s al cierre de ambas misiones.
 
 El resultado se limita a esta geometría. No mide dispersión ni separación
 frente a obstáculos. No se inyectaron fallos en Gazebo en esta pareja.
-Quedan por probar allí la pérdida de sensores, la demora o rechazo de la
-extensión y el bloqueo de la trayectoria. El modo queda apagado. No se
-modificaron perfiles reales ni se accedió al vehículo.
+Las pruebas posteriores se describen a continuación.
+
+## Ampliación del 18 de diciembre de 2026
+
+La prueba integrada usa un recorrido sintético con una salida recta, una
+rotonda de 16 puntos, dos acciones obligatorias y una petición de retorno por
+batería baja en la segunda vuelta. El regreso incluye otra curva y termina en
+HOME. Se comparte el perfil de simulación con retención de colisión, prefijo
+opcional y odometría independiente. El árbol deslizante usa GridBased para
+sus solicitudes extendidas. La base conserva la selección ordinaria.
+
+La comprobación geométrica aparte de Patrulla Sencilla Polo usa la misión
+privada de 51 originales expandida a 76 poses. Suponiendo despacho desde el
+original previo, sin desvíos ni errores de localización, en 7 de los 51
+inicios se obtuvo una extensión con el nuevo límite sobre rectas. Antes de
+ese ajuste se obtenían cero. Los índices del siguiente original, desde cero,
+son 4, 9, 15, 24, 31, 38 y 45. Son oportunidades independientes, no una
+predicción de cortes evitados ni una ejecución de Polo en Gazebo.
+
+### Resultado de la patrulla sintética
+
+| Indicador | Base | Deslizante | Repetición deslizante |
+|---|---:|---:|---:|
+| Duración hasta AT_HOME y velocidad inferior a 0,1 m/s (s) | 381,333 | 380,352 | 380,799 |
+| Checkpoints en orden | 40 | 40 | 40 |
+| Acciones completadas | 2 | 2 | 2 |
+| Objetivos aceptados | 11 | 6 | 6 |
+| Solicitudes de planificación observadas | 41 | 47 | 48 |
+| Tránsitos con orden baja sobre 34 | 6 | 2 | 2 |
+| Detenciones físicas imprevistas en marcha | 6 | 3 | 4 |
+| Mínima a los 99 m (m/s) | 0 | 1,567 | 1,578 |
+| Distancia al eje p95 / máxima (m) | 0,328 / 0,600 | 0,323 / 0,806 | 0,353 / 0,541 |
+| Retorno láser mínimo (m) | 3,247 | 3,072 | 3,061 |
+
+Se consideró baja una muestra de velocidad absoluta inferior a 0,1 m/s
+entre 1 s antes y 2 s después de la visita. Se excluyeron las visitas
+4, 5, 6, 22, 29 y 40 por acción, fase o llegada. Se buscaron además
+detenciones en toda la traza de Gazebo desde dos segundos antes del primer
+paso, agrupando bajas separadas por menos de 250 ms. Se exceptuaron los
+inicios a menos de dos segundos de esas fases o acciones. La distancia al
+eje usa el segmento nominal más cercano y el láser mide desde el sensor.
+
+Se repitió el corte de cierre de vuelta en la visita 21. Las otras cinco
+fronteras problemáticas de la base se atravesaron en movimiento dentro de
+la ventana. Hubo dos y tres paradas adicionales con freno 100 % en lugares
+variables. En la primera ejecución deslizante también corría la suite local.
+En la segunda, sin esa carga, persistieron las paradas. Un registro de la
+primera muestra odometría 3 ms adelantada, sin demostrar que explique los
+otros pulsos. Se añadió después SIM_ODOM_STOP con época de objetivo, origen
+y edad firmada para la próxima medición. No se flexibilizó la vigencia.
+
+La primera pareja precede al último ajuste para circuitos largos y al bloqueo
+de órdenes rezagadas. La repetición los incluye. Ninguna patrulla informó
+clearance_degraded ni path_collision. La comparación no demuestra una
+mejora de la separación ni de la seguridad del vehículo.
+
+### Inyecciones dirigidas en Gazebo
+
+- Láser detenido unos 3 s. Orden baja en 0,996 s, modelo por debajo de
+  0,1 m/s en 1,368 s, con 1,91 m de avance. Volvió a avanzar con datos.
+- Estimador local detenido unos 3 s. También afectó TF. Freno 100 % en
+  0,246 s y modelo detenido en 0,609 s tras 0,68 m. En la observación
+  ampliada se reanudó a los 10,06 s desde la inyección.
+- Extensión demorada 2,502 s con plan sano. Mínima de 1,591 m/s. Ante
+  rechazos, parada en 0,45 s tras 0,43 m sin acreditar visitas falsas.
+- Muro fijo durante 10 s. Base y deslizante se detuvieron a los 1,890 y
+  1,536 s desde la solicitud de inserción. Separación longitudinal estimada
+  de 3,63 y 3,83 m. No se observó avance tras frenar y se registraron 10 y
+  5 nuevos intentos de plan. Los huecos máximos de órdenes fueron 2,058 y
+  3,249 s. No se infiere publicación continua de freno. El árbol deslizante
+  registró un error al cancelar Wait al cierre, sin la cascada de cancelaciones
+  del primer diseño. Falta evaluar reanudación al retirar el muro.
+
+Sin cambios de lanzamiento real ni despliegue. El horizonte continúa
+desactivado por defecto. No está validado para hardware.

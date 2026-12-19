@@ -69,6 +69,8 @@ def test_sim_tree_only_plans_window_and_checks_before_copy_and_success():
     root = Path(__file__).parents[1]
     tree = ElementTree.parse(root / "config/navigation_rolling_sim.xml")
     assert tree.find(".//SelectWindow").get("goals") == "{goals}"
+    assert tree.find(".//IsPathHealthValid[@data_only]").get("wait_on_obstacle") == "true"
+    assert tree.find(".//Sequence[@name='StopAndWaitForPathData']/Wait") is not None
     assert tree.find(".//ComputePathThroughPoses").get("goals") == "{window}"
     checks = tree.find(".//Sequence[@name='ComputeHealthyPathThroughPoses']")
     assert [child.tag for child in checks] == [
@@ -113,3 +115,47 @@ def test_rotated_translated_straight_with_different_distances_and_later_stop():
     assert extended.rolling
     assert [p.input_index for p in extended.waypoints if p.key] == [0, 1, 2]
     assert r.waypoints[next_start(r, extended)].role == "hard"
+
+
+def test_extend_return_through_curve_to_mandatory_terminal_only():
+    from salus_navigation.route_chunker import rolling_itinerary
+    coords = [(159, 30), (125, 30), (85, 30), (45, 30), (0, 30),
+              (-7.5, 28), (-13, 22.5), (-15, 15), (-13, 7.5), (-7.5, 2), (0, 0)]
+    r = prepare([RouteWaypoint(0, 0, nan, i, map_x=x, map_y=y,
+                               role="hard" if i == 10 else "normal")
+                 for i, (x, y) in enumerate(coords)], loop=False, input_count=11,
+                spacing_m=35, chunk_span_m=120, chunk_max_waypoints=5, curve_tangent=True)
+    first = build_chunk(r, 0, mode="adaptive_dense")
+    chunk = rolling_itinerary(r, first, robot_xy=(166, 30), horizon_m=120,
+                              patrol_connector=True)
+    assert chunk.rolling and chunk.waypoints == r.waypoints
+    assert chunk.waypoints[-1].role == "hard"
+
+
+def test_circuit_crossing_preserves_occurrences_and_never_spans_full_lap():
+    from math import cos, pi, sin
+    from salus_navigation.route_chunker import rolling_itinerary
+    pts = [RouteWaypoint(0, 0, nan, i, map_x=15*cos(i*pi/8), map_y=15*sin(i*pi/8))
+           for i in range(16)]
+    r = prepare(pts, loop=True, input_count=16, spacing_m=35, chunk_span_m=120,
+                chunk_max_waypoints=5, curve_tangent=True)
+    first = build_chunk(r, 13, 3, mode="adaptive_dense")
+    chunk = rolling_itinerary(r, first, robot_xy=(0, -15), horizon_m=120)
+    assert chunk.rolling and len(first.waypoints) < len(chunk.waypoints) < 16
+    assert chunk.checkpoint_iterations == tuple(3 + (13+i)//16 for i in range(len(chunk.waypoints)))
+    assert next_start(r, chunk) == (13+len(chunk.waypoints)) % 16
+
+
+def test_long_ring_ends_at_a_straight_checkpoint_before_a_remote_sharp_bend():
+    from salus_navigation.route_chunker import rolling_itinerary
+    for width, expected in ((12, 11), (40, 32)):
+        coords = [(i*8, 0) for i in range(1, width+1)] + [(width*8, 8), (0, 8)]
+        route = prepare([RouteWaypoint(0, 0, nan, i, map_x=x, map_y=y)
+                         for i, (x, y) in enumerate(coords)], loop=True, input_count=len(coords),
+                        spacing_m=35, chunk_span_m=120, chunk_max_waypoints=5, curve_tangent=True)
+        first = initial(route)
+        chunk = rolling_itinerary(route, first, robot_xy=(0, 0), horizon_m=120)
+        assert chunk.rolling and len(chunk.waypoints) == expected
+        assert len(chunk.checkpoint_iterations) == expected
+        assert chunk.waypoints[-1].key
+        assert next_start(route, chunk) == expected

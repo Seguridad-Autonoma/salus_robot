@@ -217,6 +217,7 @@ class NavCommandServer(Node):
             "obstacle_detection_required": True,
             "optional_prefix_bt": "",
             "sim_rolling_bt": "",
+            "sim_motion_guard": False,
             "experimental_collision_hold": False,
             "experimental_collision_restart": True,
             "manual_cmd_timeout_s": 0.4, "collision_monitor_timeout_s": 1.0,
@@ -243,7 +244,12 @@ class NavCommandServer(Node):
             obstacle_detection_required=bool(p("obstacle_detection_required")),
         )
         self._experimental_collision_hold = bool(p("experimental_collision_hold"))
-        self._polo_motion = bool(p("optional_prefix_bt") and self._experimental_collision_hold)
+        self._sim_guard = bool(p("use_sim_time") and (
+            p("sim_motion_guard") or p("sim_rolling_bt")))
+        self._motion_armed = False
+        self._near_obstacle = False
+        self._polo_motion = bool(self._experimental_collision_hold and (
+            p("optional_prefix_bt") or self._sim_guard))
         self._slow_replan_pub = None
         if self._polo_motion and self.declare_parameter("polo_replan", False).value:
             from builtin_interfaces.msg import Time
@@ -327,10 +333,11 @@ class NavCommandServer(Node):
                 ValidateCollisionRestart, "/path_health/validate_collision_restart",
                 callback_group=self._client_group,
             )
+        if self._experimental_collision_hold or self._sim_guard:
             # Keep the arbitration node's remaps, without inheriting its node name.
             owner = self
             topic = "/odometry/local"
-            if self._polo_motion:
+            if self._polo_motion or self._sim_guard:
                 topic = self.resolve_topic_name(topic)
                 self._odom_receiver = Node(
                     "polo_odometry_receiver", namespace=self.get_namespace(),
@@ -373,7 +380,7 @@ class NavCommandServer(Node):
         self.create_service(GetNavState, str(p("get_state_service")), self._on_get_state, callback_group=self._service_group)
         self.create_service(SetNavGoalLL, str(p("set_goal_service")), self._on_set_goal, callback_group=self._service_group)
         rolling_bt = p("sim_rolling_bt")
-        if rolling_bt and p("use_sim_time") and not p("optional_prefix_bt"):
+        if rolling_bt and p("use_sim_time"):
             # Keep the experiment distinct from normal requests. A missing
             # rolling server must never forward a long itinerary to the stock tree.
             self.create_service(
@@ -394,6 +401,9 @@ class NavCommandServer(Node):
             str(p("navigate_through_poses_action")),
             callback_group=self._client_group,
         )
+        if self._sim_guard:
+            self.create_timer(.02, self._watch_motion, callback_group=MutuallyExclusiveCallbackGroup(),
+                              clock=Clock(clock_type=ClockType.STEADY_TIME))
         self.create_timer(1.0 / max(1.0, float(p("manual_watchdog_hz"))), self._manual_watchdog)
         if self._experimental_collision_hold:
             self._early_restart_timer = self.create_timer(
@@ -450,11 +460,60 @@ class NavCommandServer(Node):
             response.message = "Localization hold released; no mission was resumed"
             return response
 
-    def _publish(self, command: CmdVelFinal) -> None:
+    def _publish(self, command: CmdVelFinal, *, watchdog_fault=None) -> None:
+        fault = watchdog_fault
         if ((getattr(self, "_remote_link_paused", False) or getattr(self, "_localization_paused", False))
                 and command.source == CmdVelFinal.SOURCE_AUTO):
             command = CommandArbiter.stop(CmdVelFinal.SOURCE_AUTO, command.brake_pct)
+        if getattr(self, "_sim_guard", False):
+            # Include restart commands. A stale sample cannot authorize motion
+            # even when the controller has already cleared its collision latch.
+            if command.source == CmdVelFinal.SOURCE_MANUAL or self._arbiter.manual_enabled:
+                self._motion_armed = False
+            elif self._near_obstacle:
+                # FollowPath cancellation can leave positive Twist samples in flight.
+                command = CommandArbiter.stop(CmdVelFinal.SOURCE_SAFETY, 100)
+            else:
+                moving = command.source == CmdVelFinal.SOURCE_AUTO and bool(command.twist.linear.x)
+                if fault is None and (moving or self._motion_armed):
+                    fault = self._motion_odom_fault()
+                if fault is not None:
+                    # Even a zero Twist must not momentarily release a stale brake.
+                    self._motion_armed = True
+                    command = CommandArbiter.stop(CmdVelFinal.SOURCE_SAFETY, 100)
+                else:
+                    self._motion_armed = moving
         self._final_pub.publish(command)
+
+        if fault is not None:
+            # Report only after publication. Keep ROS stamp drift distinct
+            # from missing data and the steady watchdog distinct from Twist.
+            self.get_logger().warning(
+                f"SIM_ODOM_STOP goal={self._goal_epoch} watchdog={watchdog_fault is not None} "
+                f"{fault}", throttle_duration_sec=0.5)
+
+    def _motion_odom_fault(self):
+        odom = self._latest_odometry()
+        if odom is None:
+            return "missing"
+        if not math.isfinite(odom.twist.twist.linear.x):
+            return "nonfinite"
+        now = self.get_clock().now().nanoseconds
+        age = now - self._stamp_ns(odom.header.stamp)
+        if 0 <= age <= 250_000_000:
+            return None
+        return f"ros_ns={now} age_ns={age}"
+
+    def _watch_motion(self):
+        """Stop on loss of odometry even if safe Twist callbacks also cease."""
+        with self._lock:
+            if self._arbiter.manual_enabled:
+                self._motion_armed = False
+            if self._motion_armed:
+                fault = self._motion_odom_fault()
+                if fault is not None:
+                    self._publish(CommandArbiter.stop(CmdVelFinal.SOURCE_SAFETY, 100),
+                                  watchdog_fault=fault)
 
     def _event(self, severity: int, code: str, message: str, **details: str) -> int:
         self._event_id += 1
@@ -492,6 +551,15 @@ class NavCommandServer(Node):
     def _on_path_health(self, message: PathHealth) -> None:
         with self._lock:
             self._arbiter.set_path_health(message)
+            if getattr(self, "_sim_guard", False):
+                if message.state == PathHealth.KEEP_PATH:
+                    self._near_obstacle = False
+                elif (message.state == PathHealth.REPLAN
+                      and message.reason in ("clearance_degraded", "path_collision")):
+                    self._near_obstacle = True
+                if self._near_obstacle and not self._arbiter.manual_enabled:
+                    self._publish(self._arbiter.stop(CmdVelFinal.SOURCE_SAFETY, 100))
+                    return
             stop = (message.state == PathHealth.STOP_AND_WAIT
                     and not self._arbiter.manual_enabled)
             if stop:
