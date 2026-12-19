@@ -28,6 +28,8 @@ if(BUILD_TESTING)
     test_real_gnss_antenna_native test/test_real_gnss_antenna_native.py TIMEOUT 75)
   ament_add_pytest_test(test_real_mvp_launch test/test_real_mvp_launch.py)
   ament_add_pytest_test(
+    test_early_occupied_bypass_launch test/test_early_occupied_bypass_launch.py)
+  ament_add_pytest_test(
     test_rtk_gnss_observation_launch test/test_rtk_gnss_observation_launch.py)
   ament_add_pytest_test(
     test_real_observation_launch test/test_real_observation_launch.py)

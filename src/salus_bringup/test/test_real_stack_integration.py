@@ -342,6 +342,7 @@ def _start_launch(
     command: tuple[str, ...], log_path: Path, domain_id: int,
 ) -> tuple[subprocess.Popen, object]:
     environment = os.environ.copy()
+    environment.pop("SALUS_EARLY_OCCUPIED_BYPASS", None)
     environment["ROS_DOMAIN_ID"] = str(domain_id)
     environment["RCUTILS_COLORIZED_OUTPUT"] = "0"
     log_handle = log_path.open("w", encoding="utf-8")
@@ -421,8 +422,8 @@ def _run_integration(log_root: Path, runtime_dir: Path, turn_profile: str) -> No
             "use_keepout:=true",
             f"zones_runtime_dir:={runtime_dir}",
             f"patrol_turn_profile:={turn_profile}",
-            *(("route_preference:=false",) if turn_profile == "standard"
-              else ("early_occupied_bypass:=true",)),
+            *(("route_preference:=false", "early_occupied_bypass:=false")
+              if turn_profile == "standard" else ()),
         )
         processes.append(_start_launch(navigation_command, log_root / "navigation.log", domain_id))
 

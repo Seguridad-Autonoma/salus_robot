@@ -158,11 +158,12 @@ autoridad de velocidad.
   está desactivada por defecto. El paso por el punto de tránsito requiere
   evidencia de odometría.
   No acredita el waypoint
-  ocupado por el bypass y conserva el yaw ya resuelto del sucesor. La función
-  sigue siendo experimental y está desactivada por defecto. El launch real
-  expone `early_occupied_bypass:=true` como opción explícita, junto con
-  `experimental_waypoint_occupancy_evidence:=true`; ver la
-  [ficha de intención](../../docs/migration-evidence/intent/early-occupied-waypoint-bypass.md).
+  ocupado por el bypass y conserva el yaw ya resuelto del sucesor.
+  El servicio real usa por defecto `early_occupied_bypass:=true` junto con
+  `experimental_waypoint_occupancy_evidence:=true`. Un valor explícito
+  `SALUS_EARLY_OCCUPIED_BYPASS=false` desactiva el salto anticipado.
+  El nodo aislado y la simulación mantienen sus valores previos. Ver la
+  [guía de campo](../../docs/runbooks/real-mvp.md#continuidad-d-en-el-robot).
 - Con ambos parámetros activos, antes de enviar un checkpoint elegible a
   distancia de marcado del LiDAR (`checkpoint_refresh_range_m`, 15 m por
   defecto), se espera un mapa tomado después de la transición de tramo

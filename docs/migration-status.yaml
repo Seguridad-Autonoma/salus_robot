@@ -70,7 +70,8 @@ components:
       - tools/test_real_runtime_container_identity.py
     note: >-
       WP2 continuity after early confirmed occupancy is ported. Gazebo
-      exercised open and blocked exits. Field activation and physical
+      exercised open and blocked exits. Real launches default to early
+      bypass with explicit opt-out. Effective field settings and physical
       braking with this revision remain unverified.
       Corrected offline V0–V4 comparison (10 repetitions per scenario), audited
       bypass with successor yaw, both incident-pose replays through WP24, one

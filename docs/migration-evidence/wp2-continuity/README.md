@@ -69,5 +69,9 @@ umbrales de frenado para el vehículo.
   Un timeout o una corrida sin activación no acreditan la protección de D.
 - [Configuración y aceptación física pendientes](../../runbooks/real-mvp.md#continuidad-d-en-el-robot).
   La integración de PC utiliza sensores sintéticos y reloj de sistema.
+  En el perfil real el salto anticipado queda habilitado por defecto.
+  El caso R3 de integración verifica el arranque sin definir la variable
+  y el perfil estándar prueba la desactivación explícita. La integración
+  comprueba parámetros y conexiones, sin ejecutar una patrulla física.
   Los ensayos de Gazebo usaron opciones de recuperación de Polo, cuya
   habilitación en el servicio real se debe verificar por separado.

@@ -172,10 +172,12 @@ frenado físico son tres observaciones distintas.
 
 ## Salto supervisado de un checkpoint ocupado
 
-`SALUS_EARLY_OCCUPIED_BYPASS` habilita el salto anticipado y por defecto es
-`false`. Para conservar una habilitación de campo, establecerla explícitamente
-en la configuración persistente del servicio y verificar ambos parámetros en
-`/route_executor` después del reinicio autorizado.
+El servicio real y los lanzadores reales usan
+`SALUS_EARLY_OCCUPIED_BYPASS=true` por defecto. Al actualizar una instalación
+que no define la variable, el próximo arranque autorizado habilitará el
+salto anticipado y la continuidad de la ventana. Un valor persistente
+`false` conserva la desactivación. Revisar la configuración antes del
+cambio y verificar los parámetros efectivos después del arranque.
 
 `SALUS_WAYPOINT_OCCUPANCY_BYPASS` acepta `true` o `false` y por defecto
 es `true`. El cambio se aplica en un reinicio autorizado con Rover detenido,
@@ -192,12 +194,13 @@ configurar `false` y reiniciar el servicio con las mismas condiciones.
 ### Continuidad D en el robot
 
 El mismo ejecutor de rutas implementa la continuidad en simulación y
-en el perfil real. No hay un parámetro D. Si el salto anticipado ya está
-habilitado, instalar esta revisión cambia el tramo enviado tras una
-ocupación anticipada confirmada. Con el valor predeterminado
-`SALUS_EARLY_OCCUPIED_BYPASS=false` la extensión queda inactiva. Seleccionar
-R3 por sí solo tampoco la activa. En la plantilla se documenta el valor
-predeterminado. Conservar la configuración de campo al actualizar.
+en el perfil real. No hay un parámetro D. El salto anticipado incluye la
+continuidad cuando se confirma la ocupación y quedan sucesores elegibles.
+También se requiere evidencia de ocupación habilitada. El perfil de giro R3
+es independiente. Para desactivar el salto completo antes del despliegue,
+configurar `SALUS_EARLY_OCCUPIED_BYPASS=false` en el entorno persistente
+o pasar `early_occupied_bypass:=false` en un lanzamiento manual.
+Conservar los ajustes de campo al actualizar.
 
 **Antes de habilitar movimiento.** Registrar el SHA, la imagen, el
 workspace y los valores efectivos previos. Preparar un staging separado
