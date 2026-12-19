@@ -1315,7 +1315,8 @@ class RouteExecutorNode(Node):
             item for item in self._chunk.checkpoint_occurrences if item[1:] == (key[2], key[1]))
         replacement = bypass_checkpoint(
             self._mission.prepared, self._chunk, occurrence,
-            robot_xy=(self._pose.x, self._pose.y), horizon_m=self._nav_goal_horizon_m)
+            robot_xy=(self._pose.x, self._pose.y), horizon_m=self._nav_goal_horizon_m,
+            retain_suffix=early and occupied and not transit)
         hold = self._early_hold if early and not forward else self._bypass_hold
         if replacement is None or not hold.service_is_ready():
             return False

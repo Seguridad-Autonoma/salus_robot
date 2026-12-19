@@ -47,6 +47,7 @@ components:
     target: salus_navigation route executor bypass and successor heading
     state: ported
     evidence:
+      - docs/migration-evidence/intent/occupied-suffix.md
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass.md
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-followup.md
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-invalidation-followup-2026-12-14.md

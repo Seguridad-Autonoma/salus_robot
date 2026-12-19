@@ -141,9 +141,13 @@ autoridad de velocidad.
   bypass antes de que Nav2 agote sus reintentos. Si la confirmación depende
   de una sola celda letal, la cancelación espera otra observación confirmada
   con sello posterior. El aviso de ocupación es inmediato al confirmar.
-  El ejecutor cancela el objetivo
-  activo, solicita la retención de colisión y envía el siguiente checkpoint por
-  la validación habitual. Si la ocupación se despeja mientras valida ese
+  El ejecutor cancela el objetivo activo, solicita la retención de colisión
+  y valida el tramo desde el siguiente checkpoint. Ante ocupación anticipada
+  confirmada, conserva los objetivos posteriores de la misma ventana dentro
+  del horizonte actual. El sucesor normal pasa a verificarse por odometría
+  cuando queda en el interior. Si el tramo ya terminaba o hay un sucesor
+  protegido, se mantiene el objetivo único. La recuperación por tránsito
+  conserva su alcance anterior. Si la ocupación se despeja mientras valida ese
   sucesor, cancela el objetivo provisional, rearma el hold y revalida el
   checkpoint original antes de liberar el movimiento. Al restaurar el tramo
   conserva los créditos de la misma misión y vuelta. Omite las guías ya
