@@ -32,6 +32,7 @@ packages:
     may_depend_on: [interfaces, salus_interfaces, salus_description]
     status: selectable_pylontech_battery_backend_ported_and_mavros_sensor_only_and_pinned_rs16_raw_owner_profiles_hardware_validated_mavros_rs16_and_ntrip_physical_delivery_validation_pending
   salus_localization:
+    recovery: direction_after_measured_stop_and_manual_course_after_stable_rtk
     owner: localization
     build_type: ament_python
     language: python

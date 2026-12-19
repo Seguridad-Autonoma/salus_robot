@@ -1,6 +1,7 @@
 import math
 from types import SimpleNamespace
 
+import pytest
 import rclpy
 from nav_msgs.msg import Odometry
 from salus_interfaces.msg import DriveTelemetry, GnssRtkStatus
@@ -27,7 +28,7 @@ def stamp(message, t):
 
 
 def feed(node, t, *, x=0, predicted_x=0, measured_heading=None, predicted_yaw=0,
-         rtk_fixed=True, stationary=True):
+         rtk_fixed=True, stationary=True, source='NONE'):
     node.now = lambda: t
     odom = Odometry()
     stamp(odom, t)
@@ -47,6 +48,8 @@ def feed(node, t, *, x=0, predicted_x=0, measured_heading=None, predicted_yaw=0,
     rtk.fix_quality = rtk.RTK_FIXED if rtk_fixed else rtk.RTK_FLOAT
     node.on_rtk(rtk)
     drive = DriveTelemetry()
+    drive.control_source = source
+    drive.steer_valid = source in ('PI', 'RC')
     drive.stamp.sec, drive.stamp.nanosec = fix.header.stamp.sec, fix.header.stamp.nanosec
     drive.fresh = drive.speed_valid = True
     drive.speed_mps_measured = 0.0 if stationary else 1.2
@@ -325,6 +328,64 @@ def test_admission_with_live_imu_and_after_gyro_interruption():
         for t in (36.1, 36.2, 36.3):
             ready = observe(t, 0.)
         assert ready == 'True'
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+@pytest.mark.parametrize("interruption", [None, "early_motion", "rtk", "jump"])
+def test_auto_alignment_after_discrepancy_requires_stop_then_manual_course(interruption):
+    from salus_interfaces.msg import NavTelemetry
+    rclpy.init()
+    node = GnssInitializationGuard()
+    try:
+        node.mode = 'active'
+        node.position_pub, node.heading_pub, node.status_pub, node.pause_pub = (Capture() for _ in range(4))
+        for i in range(6):
+            feed(node, 1+i*.5, measured_heading=0.)
+        assert node.policy.state == State.TRACKING
+
+        def observe(i, moving=False, manual=False, active=False, offset=0., quality=True, jump=0.):
+            t = 4.+i*.5
+            node.now = lambda: t
+            node.on_nav(NavTelemetry(manual_enabled=manual, goal_active=active))
+            imu = Imu()
+            stamp(imu, t)
+            node.on_imu(imu)
+            x = 2.63 + jump + max(0, i-33)*.6
+            feed(node, t, x=x, predicted_x=x-offset, measured_heading=0. if moving else None,
+                 stationary=not moving, rtk_fixed=quality, source='PI')
+
+        for i in range(20):
+            observe(i, offset=2.63, active=True)
+        assert node.policy.state == State.FAULT
+        assert node.pause_latched and not node.auto_alignment
+        for i in range(20, 30):
+            observe(i, offset=2.63)
+        assert node.auto_alignment and node.policy.state == State.WAIT_POSITION
+        if interruption:
+            count = len(node.position_pub.messages)
+            observe(30, moving=interruption == "early_motion", quality=interruption != "rtk")
+            if interruption == "jump":
+                observe(31, jump=1.)
+            assert node.policy.state == State.FAULT
+            assert node.pause_latched and not node.auto_alignment
+            assert len(node.position_pub.messages) == count
+            return
+        for i in range(30, 33):
+            observe(i, offset=2.63)
+        assert not node.policy.position_established
+        assert math.isclose(node.position_pub.messages[-1].pose.pose.position.x, 2.63)
+        observe(33)
+        assert node.policy.position_established and node.pause_latched
+        for i in range(34, 37):
+            observe(i, moving=True)
+        assert not node.policy.heading_established
+        for i in range(37, 40):
+            observe(i, moving=True, manual=True)
+        assert node.policy.state == State.TRACKING
+        assert not node.pause_latched and not node.auto_alignment
+        assert node.policy.route_ready(node.now())
     finally:
         node.destroy_node()
         rclpy.shutdown()
