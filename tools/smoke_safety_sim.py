@@ -12,6 +12,7 @@ from pathlib import Path
 import rclpy
 from geometry_msgs.msg import Twist
 from nav2_msgs.msg import CollisionMonitorState
+from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import qos_profile_sensor_data
@@ -33,9 +34,11 @@ class SafetySmokeNode(Node):
         self.safe: list[Twist] = []
         self.states: list[CollisionMonitorState] = []
         self.telemetry: list[NavTelemetry] = []
-        self.inputs_sent = {"scan": 0, "cmd_vel": 0, "teleop": 0}
+        self.inputs_sent = {"scan": 0, "odom": 0, "cmd_vel": 0, "teleop": 0}
         self.phases: list[dict[str, object]] = []
         self.cmd_pub = self.create_publisher(Twist, "/cmd_vel", 10)
+        self.odom_pub = self.create_publisher(Odometry, "/odometry/local", 1)
+        self.create_timer(0.05, self.publish_stationary_odometry)
         self.scan_pub = self.create_publisher(
             LaserScan, "/scan_clean", qos_profile_sensor_data
         )
@@ -63,6 +66,7 @@ class SafetySmokeNode(Node):
     def connections(self) -> dict[str, int]:
         return {
             "cmd_vel_subscribers": self.cmd_pub.get_subscription_count(),
+            "odom_subscribers": self.odom_pub.get_subscription_count(),
             "scan_clean_subscribers": self.scan_pub.get_subscription_count(),
             "teleop_subscribers": self.teleop_pub.get_subscription_count(),
             "cmd_vel_final_publishers": self.count_publishers("/cmd_vel_final"),
@@ -74,6 +78,17 @@ class SafetySmokeNode(Node):
         except TransformException:
             return False
         return True
+
+    def publish_stationary_odometry(self) -> None:
+        # Match the static odom -> base_footprint fixture. This smoke runs
+        # without a localization stack and tests commands, not vehicle motion.
+        sample = Odometry()
+        sample.header.stamp = self.get_clock().now().to_msg()
+        sample.header.frame_id = "odom"
+        sample.child_frame_id = "base_footprint"
+        sample.pose.pose.orientation.w = 1.0
+        self.odom_pub.publish(sample)
+        self.inputs_sent["odom"] += 1
 
     def publish_inputs(self, obstacle_range: float | None) -> None:
         scan = LaserScan()

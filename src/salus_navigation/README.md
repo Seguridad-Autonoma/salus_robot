@@ -103,6 +103,22 @@ autoridad de velocidad.
   `NavigateThroughPoses`. Sólo los checkpoints originales incrementan el
   progreso de misión o ejecutan acciones; un sintético terminal no acredita
   un checkpoint.
+- En `adaptive_dense` con tangentes automáticas, dos tramos consecutivos
+  que empiezan con guías y terminan en un único checkpoint normal pueden
+  viajar en una misma acción. La recta debe avanzar sin retroceso y con
+  desviación lateral de hasta 5 cm desde el predecesor. La unión respeta
+  `chunk_span_m`, `chunk_max_waypoints` y el horizonte radial completo.
+  Se conserva el final del segundo tramo. La odometría debe confirmar
+  el primero. Se excluyen acciones, roles especiales, yaw obligatorio y
+  cruces del cierre de vuelta. Ver [pruebas y límites](../../docs/migration-evidence/intent/straight-route-pairs.md).
+- En simulación, `SALUS_SIM_ROLLING_HORIZON=true` permite que una acción
+  atraviese curvas y el cierre de vuelta. Cada solicitud deslizante incluye
+  hasta cinco poses dentro de 120 m. El modo está desactivado por defecto.
+  La protección de odometría de simulación queda activa con ambos modos.
+  En el perfil real, `SALUS_REAL_ROLLING_HORIZON=true` selecciona el mismo árbol
+  con reloj de sistema y servicio independiente. Por defecto está desactivado.
+  Su uso en hardware queda pendiente de validación.
+  Ver [condiciones, seguridad y evidencia](../../docs/migration-evidence/intent/rolling-horizon-sim.md).
 - La capa de preferencia del costmap usa el chunk activo y su predecesor
   inmediato como referencia. Así distingue los tramos de ida y vuelta aun
   cuando sean paralelos. El costo favorece el corredor y permite rodeos

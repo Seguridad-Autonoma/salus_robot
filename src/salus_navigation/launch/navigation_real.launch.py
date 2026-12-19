@@ -51,6 +51,8 @@ def generate_launch_description() -> LaunchDescription:
         conditions.extend([" and '", LaunchConfiguration(guard), "' == 'true'"])
     recovery = PythonExpression(["'true' if ", *conditions, " else 'false'"])
     return LaunchDescription([
+        DeclareLaunchArgument("real_rolling_horizon", default_value="false",
+                              choices=["false", "true"]),
         DeclareLaunchArgument("patrol_recovery", default_value="false",
                               choices=["false", "true"]),
         DeclareLaunchArgument("gnss_guard_mode", default_value="off", choices=["off", "shadow", "active"]),
@@ -120,6 +122,7 @@ def generate_launch_description() -> LaunchDescription:
             launch_arguments={
                 "patrol_recovery": recovery,
                 "use_sim_time": "false",
+                "real_rolling_horizon": LaunchConfiguration("real_rolling_horizon"),
                 "route_execution_mode": route_execution_mode,
                 "early_occupied_bypass": LaunchConfiguration("early_occupied_bypass"),
                 "require_gnss_route_ready": PythonExpression([
@@ -156,6 +159,8 @@ def generate_launch_description() -> LaunchDescription:
             output="screen",
             parameters=[{
                 "use_sim_time": False,
+                "real_rolling_horizon": ParameterValue(
+                    LaunchConfiguration("real_rolling_horizon"), value_type=bool),
                 "optional_prefix_bt": ParameterValue(PythonExpression([
                     repr(package_share + "/config/navigation_optional_prefix.xml"),
                     " if '", LaunchConfiguration("direct_path_probe"), "' == 'true' else ''",

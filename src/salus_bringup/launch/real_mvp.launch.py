@@ -39,6 +39,8 @@ def generate_launch_description() -> LaunchDescription:
     camera_presets_file = LaunchConfiguration("camera_presets_file")
 
     return LaunchDescription([
+        DeclareLaunchArgument("real_rolling_horizon", default_value="false",
+                              choices=["false", "true"]),
         DeclareLaunchArgument("patrol_recovery", default_value="false",
                               choices=["false", "true"]),
         DeclareLaunchArgument("incident_recording", default_value="false"),
@@ -218,6 +220,7 @@ def generate_launch_description() -> LaunchDescription:
             {
                 "gnss_guard_mode": LaunchConfiguration("gnss_guard_mode"),
                 "experimental_collision_hold": LaunchConfiguration("experimental_collision_hold"),
+                "real_rolling_horizon": LaunchConfiguration("real_rolling_horizon"),
                 "patrol_recovery": LaunchConfiguration("patrol_recovery"),
                 "early_occupied_bypass": LaunchConfiguration("early_occupied_bypass"),
                 "experimental_waypoint_occupancy_evidence": LaunchConfiguration(

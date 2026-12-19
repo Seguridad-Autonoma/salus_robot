@@ -17,6 +17,8 @@ def generate_launch_description() -> LaunchDescription:
     route_progress_pose_max_age_s = LaunchConfiguration(
         "route_progress_pose_max_age_s")
     return LaunchDescription([
+        DeclareLaunchArgument("real_rolling_horizon", default_value="false",
+                              choices=["false", "true"]),
         DeclareLaunchArgument("patrol_recovery", default_value="false",
                               choices=["false", "true"]),
         DeclareLaunchArgument("require_gnss_route_ready", default_value="false"),
@@ -48,6 +50,8 @@ def generate_launch_description() -> LaunchDescription:
                 "use_sim_time": ParameterValue(use_sim_time, value_type=bool),
                 "route_execution_mode": route_execution_mode,
                 "require_fresh_route_start_pose": True,
+                "real_rolling_horizon": ParameterValue(
+                    LaunchConfiguration("real_rolling_horizon"), value_type=bool),
                 "experimental_successor_probe": ParameterValue(
                     LaunchConfiguration("patrol_recovery"), value_type=bool),
                 "experimental_adopt_successor": ParameterValue(

@@ -348,3 +348,19 @@ habitual de operación real. La primera pasada queda pendiente de validación
 supervisada en hardware. El ejecutor, el servicio de metas geográficas y
 sus consumidores deben usar el mismo overlay de `salus_interfaces`, ya
 que el servicio admite coordenadas de mapa preparadas.
+
+## Horizonte deslizante de patrulla
+
+El servicio conserva el comportamiento por tramos si falta
+`SALUS_REAL_ROLLING_HORIZON` o vale `false`. Para una futura prueba de campo
+autorizada, el valor `true` selecciona `real_rolling_horizon:=true` en
+`real_mvp.launch.py`. El ajuste de Gazebo es independiente. Requiere actualizar
+juntos el ejecutor, el árbitro, el árbol y el plugin de Nav2.
+
+La opción está pendiente de validación en hardware. Antes de una prueba de
+movimiento, verificar en reposo los datos de localización, odometría y obstáculos,
+la prioridad manual y la disponibilidad del E-stop. En una ventana de operación
+autorizada, con el vehículo detenido y la patrulla cancelada, volver a `false`
+en el siguiente arranque recupera el perfil por tramos. La unión de rectas
+cortas pertenece al ejecutor común y se conserva.
+Ver [alcance y evidencia](../migration-evidence/intent/rolling-horizon-sim.md).

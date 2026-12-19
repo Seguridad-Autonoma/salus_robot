@@ -340,6 +340,49 @@ def _build_legacy_pair_chunk(
     )
 
 
+def _join_straight_pair(route, chunk, dispatch_xy, nav_horizon_m):
+    """Join two synthetic-led singletons only if the entire pair fits.
+
+    Starting on a guide disables the usual pair. Never take a prefix of
+    another pair, move a horizon stop, or change the lap of a checkpoint.
+    """
+    points = route.waypoints
+    if (chunk is None or dispatch_xy is None or nav_horizon_m is None
+            or route.auto_yaw_policy != "route_tangent"
+            or chunk.start == 0 or chunk.end <= chunk.start
+            or points[chunk.start].key or chunk.end + 1 >= len(points)
+            or points[chunk.end + 1].key):
+        return chunk
+    end = next((i for i in range(chunk.end + 1, len(points)) if points[i].key), None)
+    if end is None or end - chunk.start + 1 > route.chunk_max_waypoints:
+        return chunk
+    selected = points[chunk.start:end + 1]
+    if any(p.role != "normal" or p.action_json or p.yaw_explicit for p in selected):
+        return chunk
+    # Include the preceding pose to reject a turn at the first guide.
+    segment = points[chunk.start - 1:end + 1]
+    if any(v is None or not isfinite(v) for p in segment for v in (p.map_x, p.map_y)):
+        return chunk
+    origin, terminal = segment[0], segment[-1]
+    dx = terminal.map_x - origin.map_x
+    dy = terminal.map_y - origin.map_y
+    length = hypot(dx, dy)
+    if not 0 < length <= route.chunk_span_m:
+        return chunk
+    previous = 0.
+    for p in selected:
+        x, y = p.map_x - origin.map_x, p.map_y - origin.map_y
+        along = (x * dx + y * dy) / length
+        if along <= previous or abs(x * dy - y * dx) > .05 * length:
+            return chunk
+        previous = along
+    candidate = RouteChunk(selected, chunk.start, end, chunk.iteration,
+                           (chunk.iteration, chunk.iteration))
+    bounded = limit_chunk_to_horizon(
+        route, candidate, robot_xy=dispatch_xy, max_goal_distance_m=nav_horizon_m)
+    return candidate if bounded is candidate else chunk
+
+
 def build_chunk(
     route: PreparedRoute,
     start: int,
@@ -348,17 +391,20 @@ def build_chunk(
     mode: str = "single_checkpoint",
     adaptive_dense_leg_max_m: float = 8.0,
     adaptive_dense_horizon_m: float = 35.0,
+    dispatch_xy: tuple[float, float] | None = None,
+    nav_horizon_m: float | None = None,
 ) -> RouteChunk | None:
     if mode == "legacy_pair":
         return _build_legacy_pair_chunk(route, start, iteration)
     if mode == "adaptive_dense":
-        return _build_adaptive_dense_chunk(
+        chunk = _build_adaptive_dense_chunk(
             route,
             start,
             iteration,
             dense_leg_max_m=float(adaptive_dense_leg_max_m),
             dense_horizon_m=float(adaptive_dense_horizon_m),
         )
+        return _join_straight_pair(route, chunk, dispatch_xy, nav_horizon_m)
     if mode != "single_checkpoint":
         raise ValueError(
             "mode must be 'single_checkpoint', 'legacy_pair' or 'adaptive_dense'"
@@ -471,3 +517,123 @@ def passed_guide_count(points, robot_xy, tolerance):
         previous = offset
         count += int(offset < along)
     return count
+
+
+def _join_lap_windows(route, bounded, robot_xy, horizon_m, leg_max, dense_horizon):
+    """Retain both dense windows intact when their only new turn is straight."""
+    points = route.waypoints
+    if (not route.loop or bounded.end != len(points) - 1
+            or bounded.waypoints != points[bounded.start:]):
+        return None
+    successor = _build_adaptive_dense_chunk(
+        route, 0, bounded.iteration + 1, dense_leg_max_m=leg_max,
+        dense_horizon_m=dense_horizon)
+    if successor is None or len(successor.waypoints) < 2:
+        return None
+    poses = bounded.waypoints + successor.waypoints
+    if (len(poses) >= len(points) or len(poses) > 32
+            or any(not _legacy_pair_eligible(p)
+                   or p.map_x is None or p.map_y is None
+                   or not isfinite(p.map_x) or not isfinite(p.map_y) for p in poses)):
+        return None
+    if (any(not 2.5 < a.distance_to(b) < horizon_m for a, b in zip(poses, poses[1:]))
+            or any(_distance_to_waypoint(p, *robot_xy) <= 2.5 for p in poses)):
+        return None
+    a, b = bounded.waypoints[-2:]
+    c = successor.waypoints[0]
+    dot = (b.map_x-a.map_x)*(c.map_x-b.map_x) + (b.map_y-a.map_y)*(c.map_y-b.map_y)
+    if dot < .98 * a.distance_to(b) * b.distance_to(c):
+        return None
+    return RouteChunk(poses, bounded.start, successor.end, bounded.iteration,
+                      bounded.checkpoint_iterations + successor.checkpoint_iterations,
+                      rolling=True)
+
+
+def rolling_itinerary(route: PreparedRoute, bounded: RouteChunk, *,
+                      robot_xy: tuple[float, float], horizon_m: float,
+                      patrol_connector: bool = False, dense_leg_max_m: float = 8.0,
+                      dense_horizon_m: float = 35.0) -> RouteChunk:
+    """Carry the ordered itinerary to a natural boundary, not a straight/arc seam.
+
+    The rolling tree limits each planner call to five poses and 120 m.
+    A lap may close on a required action, never carry it into the interior.
+    """
+    points = route.waypoints
+    total = len(points)
+    start = bounded.start
+    if (route.auto_yaw_policy != "route_tangent" or horizon_m != 120.0
+            or route.chunk_span_m != horizon_m or route.chunk_max_waypoints < 5
+            or len(bounded.waypoints) < 2 or not bounded.waypoints[0].key
+            or not bounded.waypoints[-1].key or not all(map(isfinite, robot_xy))):
+        return bounded
+    joined = _join_lap_windows(route, bounded, robot_xy, horizon_m,
+                               dense_leg_max_m, dense_horizon_m)
+    if joined is not None:
+        return joined
+    # The next occurrence of the action just completed can close the lap.
+    # Keep it outside the initial five-pose window. Only the terminal can
+    # execute actions, after all intermediate occurrences have been credited.
+    predecessor = points[start - 1]
+    close_on_action = (
+        route.loop and 5 < total <= 32 and predecessor.key
+        and bool(predecessor.action_json) and not predecessor.yaw_explicit
+        and predecessor.role in ("normal", "hard")
+    )
+    count = (total if close_on_action else total - 1) if route.loop else total - start
+    if count <= len(bounded.waypoints):
+        return bounded
+    selected, iterations = [], []
+    prev = robot_xy
+    incoming = None
+    # A long ring may contain a remote hairpin. Retain only a verified
+    # prefix ending on an original, nearly straight transit checkpoint.
+    straight_end = 0
+    for offset in range(count):
+        index = (start + offset) % total
+        p = points[index]
+        terminal = patrol_connector and not route.loop and index == total - 1
+        final_action = close_on_action and offset == total - 1
+        if (p.action_json and not final_action) or (
+                (p.yaw_explicit or p.role != "normal") and not (terminal or final_action)):
+            break
+        if any(v is None or not isfinite(v) for v in (p.map_x, p.map_y)):
+            return bounded
+        dx, dy = p.map_x - prev[0], p.map_y - prev[1]
+        length = hypot(dx, dy)
+        if not 2.5 < length < horizon_m:
+            if route.loop and straight_end:
+                break
+            return bounded
+        direction = dx / length, dy / length
+        if incoming is not None:
+            cosine = incoming[0]*direction[0] + incoming[1]*direction[1]
+            # Allow gradual bends, never fold back or bend on a generated guide.
+            if cosine < .7 or (not selected[-1].key and cosine < .9999):
+                if route.loop and straight_end:
+                    break
+                return bounded
+            if route.loop and selected[-1].key and cosine >= .98:
+                straight_end = offset
+            if offset >= 32:
+                if not straight_end:
+                    return bounded
+                break
+            if offset == 1:
+                lateral = length_prev * abs(incoming[0]*direction[1] - incoming[1]*direction[0])
+                if lateral > 1.2 and not route.loop:
+                    return bounded
+        if p.key:
+            iterations.append(bounded.iteration + (start + offset)//total)
+        selected.append(p)
+        prev, incoming, length_prev = (p.map_x, p.map_y), direction, length
+    if route.loop and len(selected) < count and straight_end:
+        selected = selected[:straight_end]
+        iterations = iterations[:sum(p.key for p in selected)]
+    size = len(bounded.waypoints)
+    if (len(selected) <= size or tuple(selected[:size]) != bounded.waypoints
+            or not selected[-1].key
+            or (not (close_on_action and len(selected) == total)
+                and _distance_to_waypoint(selected[-1], *robot_xy) <= 2.5)):
+        return bounded
+    return RouteChunk(tuple(selected), start, (start + len(selected) - 1) % total,
+                      bounded.iteration, tuple(iterations), rolling=True)

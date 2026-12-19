@@ -9,6 +9,8 @@
 #include "nav2_behavior_tree/bt_service_node.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "salus_navigation_bt/guarded_control.hpp"
+#include "salus_navigation_bt/rolling_window.hpp"
+#include "tf2_ros/buffer.h"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "salus_interfaces/msg/path_health.hpp"
 #include "salus_interfaces/msg/planner_trace.hpp"
@@ -111,6 +113,7 @@ public:
         BT::InputPort<nav_msgs::msg::Path>("path"),
         BT::InputPort<geometry_msgs::msg::PoseStamped>("goal"),
         BT::InputPort<std::vector<geometry_msgs::msg::PoseStamped>>("goals"),
+        BT::InputPort<bool>("wait_on_obstacle", false, "Halt before a near obstacle replan"),
         BT::InputPort<bool>("data_only", false, "Only unavailable data"),
         BT::InputPort<unsigned int>("context"),
         BT::InputPort<unsigned int>("expected_state")});
@@ -175,6 +178,18 @@ public:
     }
     bool data_only = false;
     getInput("data_only", data_only);
+    bool wait_on_obstacle = false;
+    getInput("wait_on_obstacle", wait_on_obstacle);
+    if (data_only && wait_on_obstacle &&
+      request_->context == salus_interfaces::srv::EvaluatePathHealth::Request::ACTIVE &&
+      response->health.state == salus_interfaces::msg::PathHealth::REPLAN &&
+      nearObstacleReplan(reason))
+    {
+      // The rolling tree reuses its guarded Wait branch. Stop the
+      // previous follower while perception refreshes, then validate a new path.
+      config().blackboard->set("salus_stop_path", true);
+      return BT::NodeStatus::SUCCESS;
+    }
     if (data_only && response->health.reason.rfind("maneuver:", 0) == 0) {
       return BT::NodeStatus::FAILURE;
     }
@@ -277,6 +292,70 @@ private:
   bool running_{false};
 };
 
+// Only the rolling tree uses these nodes. The action holds the ordered
+// itinerary. The planner sees just the reachable prefix of its remaining poses.
+class SelectWindow : public BT::SyncActionNode
+{
+public:
+  SelectWindow(const std::string & name, const BT::NodeConfiguration & config)
+  : BT::SyncActionNode(name, config),
+    node_(config.blackboard->get<rclcpp::Node::SharedPtr>("node")),
+    tf_(config.blackboard->get<std::shared_ptr<tf2_ros::Buffer>>("tf_buffer")) {}
+
+  static BT::PortsList providedPorts()
+  {
+    return {
+      BT::InputPort<WindowGoals>("goals"), BT::OutputPort<WindowGoals>("window")};
+  }
+
+  BT::NodeStatus tick() override
+  {
+    WindowGoals goals;
+    if (getInput("goals", goals)) {
+      try {
+        const auto pose = tf_->lookupTransform("map", "base_footprint", tf2::TimePointZero);
+        const auto & p = pose.transform.translation;
+        const auto age = (node_->now() - rclcpp::Time(
+            pose.header.stamp, node_->get_clock()->get_clock_type())).seconds();
+        const auto window = planningWindow(goals, p.x, p.y, age);
+        if (!window.empty()) {
+          setOutput("window", window);
+          return BT::NodeStatus::SUCCESS;
+        }
+      } catch (const tf2::TransformException & ex) {
+        RCLCPP_WARN(node_->get_logger(), "Rolling window unavailable: %s", ex.what());
+      }
+    }
+    config().blackboard->set("salus_stop_path", true);
+    return BT::NodeStatus::FAILURE;
+  }
+
+private:
+  rclcpp::Node::SharedPtr node_;
+  std::shared_ptr<tf2_ros::Buffer> tf_;
+};
+
+class MatchesTerminal : public BT::ConditionNode
+{
+public:
+  MatchesTerminal(const std::string & name, const BT::NodeConfiguration & config)
+  : BT::ConditionNode(name, config) {}
+
+  static BT::PortsList providedPorts()
+  {
+    return {BT::InputPort<WindowGoals>("goals"), BT::InputPort<nav_msgs::msg::Path>("path")};
+  }
+
+  BT::NodeStatus tick() override
+  {
+    WindowGoals goals;
+    nav_msgs::msg::Path path;
+    return getInput("goals", goals) && getInput("path", path) &&
+           path.header.frame_id == "map" && reachesTerminal(path.poses, goals) ?
+           BT::NodeStatus::SUCCESS : BT::NodeStatus::FAILURE;
+  }
+};
+
 class CopyPath : public BT::SyncActionNode
 {
 public:
@@ -310,5 +389,7 @@ BT_REGISTER_NODES(factory)
   factory.registerNodeType<salus_navigation_bt::TracePlanning>("TracePlanning");
   factory.registerNodeType<salus_navigation_bt::CheckRouteGuides>("CheckRouteGuides");
   factory.registerNodeType<salus_navigation_bt::TracePlannerAttempt>("TracePlannerAttempt");
+  factory.registerNodeType<salus_navigation_bt::SelectWindow>("SelectWindow");
+  factory.registerNodeType<salus_navigation_bt::MatchesTerminal>("MatchesTerminal");
   factory.registerNodeType<salus_navigation_bt::CopyPath>("CopyPath");
 }

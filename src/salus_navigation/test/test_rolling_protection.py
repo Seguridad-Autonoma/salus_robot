@@ -1,0 +1,81 @@
+"""Verify arbitration with and without the optional planner on both clocks."""
+import pytest
+import rclpy
+from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
+from rclpy.time import Time
+from salus_interfaces.msg import CmdVelFinal, PathHealth
+from salus_navigation.nav_command_server import NavCommandServer
+
+
+@pytest.mark.parametrize("prefix,hold,rolling,real", [
+    (False, False, False, False), (False, True, True, False),
+    (True, True, False, False), (True, True, True, False),
+    (False, True, False, True), (True, True, False, True)])
+def test_independent_odometry_stop(monkeypatch, prefix, hold, rolling, real):
+    args = ["--ros-args", "-p", "use_sim_time:=" + str(not real).lower(),
+            "-p", "real_rolling_horizon:=true" if real else "sim_motion_guard:=true",
+            "-p", "experimental_collision_hold:=" + str(hold).lower()]
+    if prefix:
+        args += ["-p", "optional_prefix_bt:=optional.xml"]
+    if rolling:
+        args += ["-p", "sim_rolling_bt:=rolling.xml"]
+    rclpy.init(args=args)
+    node = NavCommandServer()
+    try:
+        assert any("sim_rolling_goal_ll" in s.srv_name for s in node.services) == rolling
+        commands = []
+        monkeypatch.setattr(node._final_pub, "publish", commands.append)
+        now = 10000000000
+        monkeypatch.setattr(node.get_clock(), "now", lambda: Time(nanoseconds=now))
+        node._arbiter.set_scan_received(node._now_s(), source_age_s=0.)
+        node._arbiter.set_path_health(PathHealth(state=0, reason="path_healthy"))
+        cmd = Twist()
+        cmd.linear.x = 1.6
+        node._on_safe(cmd)
+        assert commands[-1].brake_pct == 100
+        sample = Odometry()
+        sample.header.stamp = Time(nanoseconds=now).to_msg()
+        sample.twist.twist.linear.x = 1.6
+        node._on_restart_odometry(sample)
+        now -= 3000000
+        assert node._motion_odom_fault().endswith("age_ns=-3000000")
+        node._on_safe(cmd)
+        assert commands[-1].brake_pct == 100
+        now += 3000000
+        now += 250000000
+        node._on_safe(cmd)
+        assert commands[-1].twist.linear.x == 1.6
+        now += 1
+        node._watch_motion()
+        assert commands[-1].source == CmdVelFinal.SOURCE_SAFETY
+        assert commands[-1].brake_pct == 100
+        node._on_safe(cmd)
+        assert commands[-1].brake_pct == 100
+        node._on_safe(Twist())
+        assert commands[-1].brake_pct == 100
+        sample.header.stamp = Time(nanoseconds=now).to_msg()
+        node._on_restart_odometry(sample)
+        node._watch_motion()
+        assert commands[-1].twist.linear.x == 0
+        node._on_safe(cmd)
+        assert commands[-1].twist.linear.x == 1.6
+        for reason in ("clearance_degraded", "path_collision"):
+            node._on_path_health(PathHealth(state=PathHealth.REPLAN, reason=reason))
+            assert commands[-1].brake_pct == 100
+            node._on_safe(cmd)
+            assert commands[-1].brake_pct == 100
+            node._on_path_health(PathHealth(state=PathHealth.REPLAN, reason="far_obstacle_observed"))
+            node._on_safe(cmd)
+            assert commands[-1].brake_pct == 100
+            node._on_path_health(PathHealth(state=PathHealth.KEEP_PATH, reason="path_healthy"))
+            node._on_safe(cmd)
+            assert commands[-1].twist.linear.x == 1.6
+        node._arbiter.set_manual_mode(True)
+        now += 300000000
+        before = len(commands)
+        node._watch_motion()
+        assert len(commands) == before
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()

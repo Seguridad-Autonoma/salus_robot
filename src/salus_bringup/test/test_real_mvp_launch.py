@@ -110,6 +110,7 @@ def test_real_mvp_includes_each_final_block_once() -> None:
         "battery_serial_port",
         "battery_backend",
         "use_keepout",
+        "real_rolling_horizon",
         "zones_runtime_dir",
         "patrol_runtime_dir",
         "patrol_battery_guard_topic",
