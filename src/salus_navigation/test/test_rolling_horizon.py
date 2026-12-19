@@ -67,7 +67,7 @@ def test_sim_tree_only_plans_window_and_checks_before_copy_and_success():
     from pathlib import Path
     from xml.etree import ElementTree
     root = Path(__file__).parents[1]
-    tree = ElementTree.parse(root / "config/navigation_rolling_sim.xml")
+    tree = ElementTree.parse(root / "config/navigation_rolling.xml")
     assert tree.find(".//SelectWindow").get("goals") == "{goals}"
     assert tree.find(".//IsPathHealthValid[@data_only]").get("wait_on_obstacle") == "true"
     assert tree.find(".//Sequence[@name='StopAndWaitForPathData']/Wait") is not None

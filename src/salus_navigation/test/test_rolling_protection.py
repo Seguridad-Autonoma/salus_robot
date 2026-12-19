@@ -1,4 +1,4 @@
-"""Verify arbitration with and without the optional planner in simulation."""
+"""Verify arbitration with and without the optional planner on both clocks."""
 import pytest
 import rclpy
 from geometry_msgs.msg import Twist
@@ -8,10 +8,13 @@ from salus_interfaces.msg import CmdVelFinal, PathHealth
 from salus_navigation.nav_command_server import NavCommandServer
 
 
-@pytest.mark.parametrize("prefix,hold,rolling", [
-    (False, False, False), (False, True, True), (True, True, False), (True, True, True)])
-def test_independent_odometry_stop(monkeypatch, prefix, hold, rolling):
-    args = ["--ros-args", "-p", "use_sim_time:=true", "-p", "sim_motion_guard:=true",
+@pytest.mark.parametrize("prefix,hold,rolling,real", [
+    (False, False, False, False), (False, True, True, False),
+    (True, True, False, False), (True, True, True, False),
+    (False, True, False, True), (True, True, False, True)])
+def test_independent_odometry_stop(monkeypatch, prefix, hold, rolling, real):
+    args = ["--ros-args", "-p", "use_sim_time:=" + str(not real).lower(),
+            "-p", "real_rolling_horizon:=true" if real else "sim_motion_guard:=true",
             "-p", "experimental_collision_hold:=" + str(hold).lower()]
     if prefix:
         args += ["-p", "optional_prefix_bt:=optional.xml"]

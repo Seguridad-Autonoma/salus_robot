@@ -705,6 +705,8 @@ components:
       - docs/migration-evidence/intent/rolling-horizon-sim.md
       - src/salus_navigation/test/test_rolling_horizon.py
       - src/salus_navigation/test/test_rolling_protection.py
+      - src/salus_navigation/test/test_real_rolling_horizon.py
+      - src/salus_navigation_bt/test/test_rolling_clock.cpp
       - src/salus_navigation/test/test_straight_windows.py
       - src/salus_navigation/test/test_nav_goal_cancellation.py
       - docs/migration-evidence/intent/issue-315-loop-anchor-direction.md

@@ -218,6 +218,7 @@ class NavCommandServer(Node):
             "obstacle_detection_required": True,
             "optional_prefix_bt": "",
             "sim_rolling_bt": "",
+            "real_rolling_horizon": False,
             "sim_motion_guard": False,
             "experimental_collision_hold": False,
             "experimental_collision_restart": True,
@@ -246,12 +247,18 @@ class NavCommandServer(Node):
             obstacle_detection_required=bool(p("obstacle_detection_required")),
         )
         self._experimental_collision_hold = bool(p("experimental_collision_hold"))
-        self._sim_guard = bool(p("use_sim_time") and (
-            p("sim_motion_guard") or p("sim_rolling_bt")))
+        simulated = bool(p("use_sim_time"))
+        self._odom_stop_event = "SIM_ODOM_STOP" if simulated else "ROLLING_ODOM_STOP"
+        real_rolling = not simulated and p("real_rolling_horizon")
+        if real_rolling and not (
+                self._experimental_collision_hold and p("obstacle_detection_required")):
+            raise ValueError("real rolling horizon requires collision hold and obstacle detection")
+        self._motion_guard = bool(real_rolling or (simulated and (
+            p("sim_motion_guard") or p("sim_rolling_bt"))))
         self._motion_armed = False
         self._near_obstacle = False
         self._polo_motion = bool(self._experimental_collision_hold and (
-            p("optional_prefix_bt") or self._sim_guard))
+            p("optional_prefix_bt") or self._motion_guard))
         self._slow_replan_pub = None
         if self._polo_motion and self.declare_parameter("polo_replan", False).value:
             from builtin_interfaces.msg import Time
@@ -335,11 +342,11 @@ class NavCommandServer(Node):
                 ValidateCollisionRestart, "/path_health/validate_collision_restart",
                 callback_group=self._client_group,
             )
-        if self._experimental_collision_hold or self._sim_guard:
+        if self._experimental_collision_hold or self._motion_guard:
             # Keep the arbitration node's remaps, without inheriting its node name.
             owner = self
             topic = "/odometry/local"
-            if self._polo_motion or self._sim_guard:
+            if self._polo_motion or self._motion_guard:
                 topic = self.resolve_topic_name(topic)
                 self._odom_receiver = Node(
                     "polo_odometry_receiver", namespace=self.get_namespace(),
@@ -383,12 +390,20 @@ class NavCommandServer(Node):
         self.create_service(SetManualMode, str(p("set_manual_mode_service")), self._on_set_manual_mode, callback_group=self._service_group)
         self.create_service(GetNavState, str(p("get_state_service")), self._on_get_state, callback_group=self._service_group)
         self.create_service(SetNavGoalLL, str(p("set_goal_service")), self._on_set_goal, callback_group=self._service_group)
-        rolling_bt = p("sim_rolling_bt")
-        if rolling_bt and p("use_sim_time"):
-            # Keep the experiment distinct from normal requests. A missing
-            # rolling server must never forward a long itinerary to the stock tree.
+        rolling_bt = p("sim_rolling_bt") if simulated else ""
+        rolling_service = "/nav_command_server/sim_rolling_goal_ll"
+        if real_rolling:
+            from pathlib import Path
+            from ament_index_python.packages import get_package_share_directory
+            tree = Path(get_package_share_directory("salus_navigation")) / "config/navigation_rolling.xml"
+            if not tree.is_file():
+                raise RuntimeError("rolling navigation tree missing")
+            rolling_bt = str(tree)
+            rolling_service = "/nav_command_server/rolling_goal_ll"
+        if rolling_bt:
+            # Never send an extended itinerary to the stock tree.
             self.create_service(
-                SetNavGoalLL, "/nav_command_server/sim_rolling_goal_ll",
+                SetNavGoalLL, rolling_service,
                 lambda req, res: self._on_set_goal(req, res, rolling_bt=rolling_bt),
                 callback_group=self._service_group)
         self.create_service(CancelNavGoal, str(p("cancel_goal_service")), self._on_cancel_goal, callback_group=self._service_group)
@@ -405,7 +420,7 @@ class NavCommandServer(Node):
             str(p("navigate_through_poses_action")),
             callback_group=self._client_group,
         )
-        if self._sim_guard:
+        if self._motion_guard:
             self.create_timer(.02, self._watch_motion, callback_group=MutuallyExclusiveCallbackGroup(),
                               clock=Clock(clock_type=ClockType.STEADY_TIME))
         self.create_timer(1.0 / max(1.0, float(p("manual_watchdog_hz"))), self._manual_watchdog)
@@ -481,7 +496,7 @@ class NavCommandServer(Node):
         if ((getattr(self, "_remote_link_paused", False) or getattr(self, "_localization_paused", False))
                 and command.source == CmdVelFinal.SOURCE_AUTO):
             command = CommandArbiter.stop(CmdVelFinal.SOURCE_AUTO, command.brake_pct)
-        if getattr(self, "_sim_guard", False):
+        if getattr(self, "_motion_guard", False):
             # Include restart commands. A stale sample cannot authorize motion
             # even when the controller has already cleared its collision latch.
             if command.source == CmdVelFinal.SOURCE_MANUAL or self._arbiter.manual_enabled:
@@ -505,7 +520,7 @@ class NavCommandServer(Node):
             # Report only after publication. Keep ROS stamp drift distinct
             # from missing data and the steady watchdog distinct from Twist.
             self.get_logger().warning(
-                f"SIM_ODOM_STOP goal={self._goal_epoch} watchdog={watchdog_fault is not None} "
+                f"{self._odom_stop_event} goal={self._goal_epoch} watchdog={watchdog_fault is not None} "
                 f"{fault}", throttle_duration_sec=0.5)
 
     def _motion_odom_fault(self):
@@ -567,7 +582,7 @@ class NavCommandServer(Node):
     def _on_path_health(self, message: PathHealth) -> None:
         with self._lock:
             self._arbiter.set_path_health(message)
-            if getattr(self, "_sim_guard", False):
+            if getattr(self, "_motion_guard", False):
                 if message.state == PathHealth.KEEP_PATH:
                     self._near_obstacle = False
                 elif (message.state == PathHealth.REPLAN
@@ -1066,6 +1081,9 @@ class NavCommandServer(Node):
             manual = self._arbiter.manual_enabled
         if manual:
             response.ok, response.error = False, "manual control enabled; disable manual mode to send goals"
+            return response
+        if rolling_bt and waypoints is not None and not 2 <= len(waypoints) <= 32:
+            response.ok, response.error = False, "rolling itinerary requires 2 to 32 poses"
             return response
         if waypoints is None:
             response.ok, response.error = False, error

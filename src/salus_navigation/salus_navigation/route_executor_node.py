@@ -287,9 +287,13 @@ class RouteExecutorNode(Node):
         )
         if not 0.0 < self._route_progress_pose_max_age_s <= 2.0:
             raise ValueError("route_progress_pose_max_age_s must be in (0, 2]")
+        simulated = bool(self.get_parameter("use_sim_time").value)
+        sim_rolling = self.declare_parameter("sim_rolling_horizon", False).value
+        real_rolling = self.declare_parameter("real_rolling_horizon", False).value
+        if real_rolling and not simulated and not self.get_parameter("require_fresh_route_start_pose").value:
+            raise ValueError("real rolling horizon requires a fresh route start pose")
         self._rolling = (
-            self.declare_parameter("sim_rolling_horizon", False).value
-            and self.get_parameter("use_sim_time").value
+            (sim_rolling if simulated else real_rolling)
             and self._nav_goal_horizon_m == 120.0
             and self._route_execution_mode == "adaptive_dense"
         )
@@ -297,7 +301,9 @@ class RouteExecutorNode(Node):
             SetNavGoalLL, "/nav_command_server/set_goal_ll"
         )
         self._rolling_client = (
-            self.create_client(SetNavGoalLL, "/nav_command_server/sim_rolling_goal_ll")
+            self.create_client(
+                SetNavGoalLL, "/nav_command_server/sim_rolling_goal_ll" if simulated
+                else "/nav_command_server/rolling_goal_ll")
             if self._rolling else None
         )
         self._nav_cancel_group = ReentrantCallbackGroup()

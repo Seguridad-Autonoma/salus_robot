@@ -1,4 +1,4 @@
-# Horizonte deslizante en Gazebo
+# Horizonte deslizante de patrulla
 
 La base d0e18a8 une pares cortos que caben en el horizonte. En una recta
 con visitas a 34, 99 y 152 m, la guía de 134 m ya queda fuera del radio
@@ -9,7 +9,16 @@ una sola acción finita y desplazar su ventana de planificación.
 
 ## Activación y alcance
 
-Solo en los lanzadores de simulación con reloj simulado, usar
+En el perfil real, la opción independiente `SALUS_REAL_ROLLING_HORIZON=true`
+propaga `real_rolling_horizon` al ejecutor y al árbitro con reloj de sistema.
+Por defecto está apagada. Usa `/nav_command_server/rolling_goal_ll` con
+SetNavGoalLL y el árbol instalado `navigation_rolling.xml`. Exige pose inicial
+vigente, detección de obstáculos y retención de colisiones. Activa la misma
+protección de odometría y de proximidad descrita abajo. Las pruebas aisladas
+con reloj de sistema cubren la selección de servicio, la prioridad manual,
+las protecciones y el plugin con TF sintética. Falta validación en hardware.
+
+En los lanzadores de simulación con reloj simulado, usar
 `SALUS_SIM_ROLLING_HORIZON=true`. El ejecutor declara `sim_rolling_horizon`
 (bool, false) y el árbitro `sim_rolling_bt` (ruta XML, vacía por defecto).
 El ejecutor llama al servicio ROS 2 `/nav_command_server/sim_rolling_goal_ll`
@@ -43,7 +52,7 @@ y el siguiente tramo denso completo. Se mantienen sus curvas interiores.
 Se excluyen guías, roles especiales, acciones, rumbos explícitos y conjuntos
 que abarquen toda la vuelta. Se comprueban distancias y datos finitos. El
 índice cero y los siguientes conservan la iteración nueva. El evento
-ROUTE_CHUNK_DISPATCHED añade rolling=True solo al usar ese servicio. El ejecutor sigue
+ROUTE_CHUNK_DISPATCHED añade rolling=True al usar cualquiera de los dos servicios deslizantes. El ejecutor sigue
 comprobando la llegada y conserva el control de EXIT_LOOP y HOME.
 
 En safety_arbitration_sim, sim_motion_guard (bool, true en el lanzador,
@@ -178,7 +187,7 @@ mejora de la separación ni de la seguridad del vehículo.
   registró un error al cancelar Wait al cierre, sin la cascada de cancelaciones
   del primer diseño. Falta evaluar reanudación al retirar el muro.
 
-Sin cambios de lanzamiento real ni despliegue. El horizonte continúa
+En esa etapa no se cambió el lanzamiento real ni se desplegó. El horizonte continúa
 desactivado por defecto. No está validado para hardware.
 
 ### Investigación posterior en Patrulla Sencilla Polo
@@ -224,7 +233,7 @@ fuera del cierre sin detención física. La causa temporal se sigue por
 separado y no se modifica la tolerancia de datos.
 
 Este ensayo corto no demuestra que se complete la misión de principio a
-fin. El horizonte permanece limitado a simulación y desactivado por defecto.
+fin. La evidencia de movimiento se limita a Gazebo.
 La unión de pares rectos que caben completos en el horizonte pertenece al
 ejecutor común, tal como se explica en [la decisión de rectas](straight-route-pairs.md).
 La integración en Git no implica un despliegue ni validación en hardware.

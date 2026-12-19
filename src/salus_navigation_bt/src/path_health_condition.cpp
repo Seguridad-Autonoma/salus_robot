@@ -185,7 +185,7 @@ public:
       response->health.state == salus_interfaces::msg::PathHealth::REPLAN &&
       nearObstacleReplan(reason))
     {
-      // The simulated rolling tree reuses its guarded Wait branch. Stop the
+      // The rolling tree reuses its guarded Wait branch. Stop the
       // previous follower while perception refreshes, then validate a new path.
       config().blackboard->set("salus_stop_path", true);
       return BT::NodeStatus::SUCCESS;
@@ -292,7 +292,7 @@ private:
   bool running_{false};
 };
 
-// Only the simulation tree uses these nodes. The action holds the ordered
+// Only the rolling tree uses these nodes. The action holds the ordered
 // itinerary. The planner sees just the reachable prefix of its remaining poses.
 class SelectWindow : public BT::SyncActionNode
 {
@@ -311,7 +311,7 @@ public:
   BT::NodeStatus tick() override
   {
     WindowGoals goals;
-    if (getInput("goals", goals) && node_->get_parameter("use_sim_time").as_bool()) {
+    if (getInput("goals", goals)) {
       try {
         const auto pose = tf_->lookupTransform("map", "base_footprint", tf2::TimePointZero);
         const auto & p = pose.transform.translation;

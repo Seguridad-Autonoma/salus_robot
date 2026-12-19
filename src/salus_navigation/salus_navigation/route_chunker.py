@@ -555,7 +555,7 @@ def rolling_itinerary(route: PreparedRoute, bounded: RouteChunk, *,
                       dense_horizon_m: float = 35.0) -> RouteChunk:
     """Carry the ordered itinerary to a natural boundary, not a straight/arc seam.
 
-    The simulation tree limits each planner call to five poses and 120 m.
+    The rolling tree limits each planner call to five poses and 120 m.
     A lap may close on a required action, never carry it into the interior.
     """
     points = route.waypoints

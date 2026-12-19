@@ -44,6 +44,8 @@ class DeploymentContractTests(unittest.TestCase):
         self.assertIn("--device /dev/ttyUSB0", text)
         self.assertIn("ros2 launch salus_bringup real_mvp.launch.py", text)
         self.assertIn("ntrip_config_path:=${ntrip_config_container}", text)
+        self.assertIn("SALUS_REAL_ROLLING_HORIZON:-false", text)
+        self.assertIn("real_rolling_horizon:=${SALUS_REAL_ROLLING_HORIZON}", text)
         self.assertIn("serial_port:=${SALUS_SERIAL_PORT}", text)
         self.assertIn("patrol_runtime_dir:=${SALUS_PATROL_RUNTIME_DIR}", text)
         self.assertIn(
