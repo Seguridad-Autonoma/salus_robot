@@ -75,9 +75,9 @@ class RealRuntimeExecEnvironmentTest(unittest.TestCase):
         self.assertEqual(self._evaluate_assignment("runtime_state_dir", env), "/srv/robot-state")
         self.assertIn('-v "${runtime_state_dir}:/ros2_ws/state"', self.source)
 
-    def test_early_occupied_bypass_is_forwarded_off_by_default(self) -> None:
+    def test_early_occupied_bypass_is_forwarded_on_by_default(self) -> None:
         self.assertIn(
-            '-e "SALUS_EARLY_OCCUPIED_BYPASS=${SALUS_EARLY_OCCUPIED_BYPASS:-false}"',
+            '-e "SALUS_EARLY_OCCUPIED_BYPASS=${SALUS_EARLY_OCCUPIED_BYPASS:-true}"',
             self.source,
         )
 

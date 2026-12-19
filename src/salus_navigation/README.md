@@ -157,9 +157,13 @@ autoridad de velocidad.
   bypass antes de que Nav2 agote sus reintentos. Si la confirmación depende
   de una sola celda letal, la cancelación espera otra observación confirmada
   con sello posterior. El aviso de ocupación es inmediato al confirmar.
-  El ejecutor cancela el objetivo
-  activo, solicita la retención de colisión y envía el siguiente checkpoint por
-  la validación habitual. Si la ocupación se despeja mientras valida ese
+  El ejecutor cancela el objetivo activo, solicita la retención de colisión
+  y valida el tramo desde el siguiente checkpoint. Ante ocupación anticipada
+  confirmada, conserva los objetivos posteriores de la misma ventana dentro
+  del horizonte actual. El sucesor normal pasa a verificarse por odometría
+  cuando queda en el interior. Si el tramo ya terminaba o hay un sucesor
+  protegido, se mantiene el objetivo único. La recuperación por tránsito
+  conserva su alcance anterior. Si la ocupación se despeja mientras valida ese
   sucesor, cancela el objetivo provisional, rearma el hold y revalida el
   checkpoint original antes de liberar el movimiento. Al restaurar el tramo
   conserva los créditos de la misma misión y vuelta. Omite las guías ya
@@ -170,11 +174,12 @@ autoridad de velocidad.
   está desactivada por defecto. El paso por el punto de tránsito requiere
   evidencia de odometría.
   No acredita el waypoint
-  ocupado por el bypass y conserva el yaw ya resuelto del sucesor. La función
-  sigue siendo experimental y está desactivada por defecto. El launch real
-  expone `early_occupied_bypass:=true` como opción explícita, junto con
-  `experimental_waypoint_occupancy_evidence:=true`; ver la
-  [ficha de intención](../../docs/migration-evidence/intent/early-occupied-waypoint-bypass.md).
+  ocupado por el bypass y conserva el yaw ya resuelto del sucesor.
+  El servicio real usa por defecto `early_occupied_bypass:=true` junto con
+  `experimental_waypoint_occupancy_evidence:=true`. Un valor explícito
+  `SALUS_EARLY_OCCUPIED_BYPASS=false` desactiva el salto anticipado.
+  El nodo aislado y la simulación mantienen sus valores previos. Ver la
+  [guía de campo](../../docs/runbooks/real-mvp.md#continuidad-d-en-el-robot).
 - Con ambos parámetros activos, antes de enviar un checkpoint elegible a
   distancia de marcado del LiDAR (`checkpoint_refresh_range_m`, 15 m por
   defecto), se espera un mapa tomado después de la transición de tramo

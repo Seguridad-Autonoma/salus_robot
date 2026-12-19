@@ -26,7 +26,7 @@ def render(folder):
         return {'result':'instrumentación'}
     result=folder/'result.json'
     inputs=[log,folder/'case.json',folder/'status',folder/'params',Path(__file__),
-            Path(__file__).with_name('metrics.py'),Path(__file__).with_name('view.html')]
+            Path(__file__).with_name('reentry.py'),Path(__file__).with_name('metrics.py'),Path(__file__).with_name('view.html')]
     if (result.exists() and (folder/'index.html').exists() and
             all(f.exists() and f.stat().st_mtime < result.stat().st_mtime for f in inputs)):
         return json.loads(result.read_text())
@@ -95,9 +95,11 @@ def main(root):
         times=[m['duration'] for d,m in runs if 'duration' in m]
         passed=sum(m['result']=='éxito' for d,m in runs)
         page.append(f'<h2>{key[0]} · {passed}/{len(runs)} éxitos</h2><p>{key[2]} · v{key[1]} · semilla {key[3]} · {key[5][:8]} · imagen {key[6][7:15]} · verificación {key[7]}</p>')
+        if runs[0][1].get('reentry'):
+            page.append('<p>WP0 → WP4 · ver en cada ficha la ocupación, las propuestas y el avance.</p>')
         if len(times)>1:
             page.append(f'Mediana {statistics.median(times):.1f} s · rango {min(times):.1f}–{max(times):.1f} s')
-        page.append('<table><tr><th>Intento</th><th>Resultado</th><th>ROS s</th><th>P1→P3 s</th><th>RTF</th><th>Margen m</th><th>Pausas s</th><th>Omisión</th><th>Ocupado → omitido (s)</th></tr>')
+        page.append('<table><tr><th>Intento</th><th>Resultado</th><th>ROS s</th><th>Tramo s</th><th>RTF</th><th>Margen m</th><th>Pausas s</th><th>Omisión</th><th>Ocupado → omitido (s)</th></tr>')
         for d,m in runs:
             vals=[f'<a href="{d.name}/index.html">{d.name}</a>',m['result']]
             vals.extend(f'{m[k]:.2f}' if m.get(k) is not None else '—' for k in ['duration','leg_s','rtf','envelope_gap'])

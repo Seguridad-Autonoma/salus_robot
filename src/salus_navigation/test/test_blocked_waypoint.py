@@ -158,9 +158,9 @@ def test_early_bypass_arms_timer_only_after_fresh_map(monkeypatch, transit):
         _event=Mock(),
     )
     cancel.return_value = object()
+    select = Mock(return_value=replacement)
     monkeypatch.setattr(
-        "salus_navigation.route_executor_node.bypass_checkpoint",
-        Mock(return_value=replacement),
+        "salus_navigation.route_executor_node.bypass_checkpoint", select,
     )
 
     node._early_occupied_bypass = False
@@ -177,6 +177,7 @@ def test_early_bypass_arms_timer_only_after_fresh_map(monkeypatch, transit):
         node._waypoint_occupancy.ready_for_preview.return_value = True
     node._permit_timer.reset.assert_not_called()
     assert RouteExecutorNode._begin_waypoint_bypass(node, "", transit=transit)
+    assert select.call_args.kwargs["retain_suffix"] is (transit is None)
     node._permit_timer.reset.assert_called_once_with()
     assert node._waypoint_bypass["stage"] == "cancel"
     assert node._waypoint_bypass["replacement"] is replacement
@@ -816,3 +817,40 @@ def test_multiple_lethal_cells_need_only_normal_confirmation():
         sample = grid((.3, .1, 254), (.6, .1, 254), stamp=stamp)
         evidence.observe(0, point, sample, received_at=stamp)
         assert evidence.ready_for_preview(0, now=stamp) is (stamp == 11.)
+
+
+def test_occupied_suffix_preserves_order_and_laps_without_extending_the_window():
+    from salus_navigation.blocked_waypoint import bypass_checkpoint
+    from salus_navigation.route_model import PreparedRoute, RouteChunk
+
+    pts = tuple(RouteWaypoint(0., 0., 20.*i, i, map_x=float(i), map_y=0.) for i in range(6))
+    route = PreparedRoute(pts, True, 6, 4., 20., 5)
+    chunk = RouteChunk(pts[3:] + pts[:2], 3, 1, 7, (7, 7, 7, 8, 8))
+    args = dict(robot_xy=(3., 0.), horizon_m=20.)
+    single = bypass_checkpoint(route, chunk, (1, 4, 7), **args)
+    assert single.waypoints == (pts[5],)
+    suffix = bypass_checkpoint(route, chunk, (1, 4, 7), retain_suffix=True, **args)
+    assert suffix == RouteChunk((pts[5], pts[0], pts[1]), 5, 1, 7, (7, 8, 8))
+    assert suffix.checkpoint_occurrences == ((0, 5, 7), (1, 0, 8), (2, 1, 8))
+    assert chunk.waypoints == pts[3:] + pts[:2]
+    end = bypass_checkpoint(route, chunk, (4, 1, 8), retain_suffix=True, **args)
+    assert end.waypoints == (pts[2],)
+
+
+def test_occupied_suffix_skips_incoming_guides_but_keeps_action_and_horizon():
+    from salus_navigation.blocked_waypoint import bypass_checkpoint
+    from salus_navigation.route_model import PreparedRoute, RouteChunk
+
+    blocked = RouteWaypoint(0., 0., 0., 1, map_x=1., map_y=0.)
+    guide = replace(blocked, key=False, map_x=3.)
+    next_point = replace(blocked, input_index=2, map_x=7.)
+    action = replace(blocked, input_index=3, map_x=12., action_json="{}", role="hard")
+    points = (blocked, guide, next_point, action)
+    route = PreparedRoute(points, True, 3, 4., 20., 4)
+    chunk = RouteChunk(points, 0, 3, 0, (0, 0, 0))
+    def request(horizon):
+        return bypass_checkpoint(route, chunk, (0, 1, 0), robot_xy=(0., 0.),
+                                 horizon_m=horizon, retain_suffix=True)
+    assert request(20.) == RouteChunk((next_point, action), 2, 3, 0, (0, 0))
+    assert request(9.).waypoints == (next_point,)
+    assert request(6.) is None

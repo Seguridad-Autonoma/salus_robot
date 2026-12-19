@@ -2,7 +2,7 @@
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -36,7 +36,9 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("require_route_preference_ack", default_value="false"),
         DeclareLaunchArgument("preview_patrol_entry", default_value="false"),
         DeclareLaunchArgument(
-            "early_occupied_bypass", default_value="false", choices=["false", "true"]),
+            "early_occupied_bypass",
+            default_value=EnvironmentVariable("SALUS_EARLY_OCCUPIED_BYPASS", default_value="true"),
+            choices=["false", "true"]),
         DeclareLaunchArgument(
             "experimental_waypoint_occupancy_evidence", default_value="false", choices=["false", "true"]),
         Node(

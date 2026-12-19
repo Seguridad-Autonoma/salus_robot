@@ -15,6 +15,17 @@ def scene(ax, name, title, note):
     with tempfile.TemporaryDirectory() as folder:
         prepare(c, Path(folder))
         world = ElementTree.parse(Path(folder)/'replay.world')
+    if c.get('reentry'):
+        from matplotlib.patches import Rectangle
+        for x,y,l,w in c['edges']+c['boxes']:
+            color = '#de7537' if [x,y,l,w] in c['boxes'] else '#80909c'
+            ax.add_patch(Rectangle((x-l/2,y-w/2),l,w,color=color))
+        ax.plot(*zip(*c['route'][:7]),'o--',color='#00776d',ms=4)
+        for i,(x,y) in enumerate(c['route'][1:7]):
+            ax.text(x+.6,y+.6,f'WP{i}',fontsize=8)
+        ax.set(xlim=(42,87),ylim=(-17,12),aspect='equal',title=title)
+        ax.set_xlabel(note)
+        return
     mid = c['boxes'][0][0] if c['boxes'] else 23
     def point(x,y,z):
         return (x-mid)*.94-y*.44, (x-mid)*.18+y*.49+z
@@ -56,14 +67,20 @@ def scene(ax, name, title, note):
 
 
 if __name__=='__main__':
-    fig,axs=plt.subplots(3,2,figsize=(13,11))
+    fig,axs=plt.subplots(6,2,figsize=(13,21))
     for ax,params in zip(axs.flat,[
         ('libre','01    Control','9,30 m entre las caras internas'),
         ('camion','02    Remolque lateral','9 × 2,50 × 2 m  ·  paso de 6,35 m a la izquierda'),
         ('medio','03    Bloque intermedio','2 × 2 m  ·  destino libre'),
         ('cierre','04    Cierre completo','Barrera transversal de 9,60 m'),
         ('estrecho','05    Paso estrecho','2,40 m entre obstáculos'),
-        ('retirada_lateral','06    Retirada tras la adopción','Estado inicial  ·  retirada con confirmación del plan')]):
+        ('retirada_lateral','06    Retirada tras la adopción','Estado inicial  ·  retirada con confirmación del plan'),
+        ('reingreso_wp2_libre','07   Reingreso sin camión','Vista superior · metros'),
+        ('reingreso_wp2_camion','08   Reingreso con camión','Volumen hipotético · 13 × 2,5 m'),
+        ('reingreso_wp2_retraido','09   Retraído','Volumen desplazado un metro'),
+        ('reingreso_wp2_cierre','10   Cierre','Control imposible · barrera completa'),
+        ('reingreso_wp2_cara','11   Cara próxima al punto','1,10 m hacia el sur'),
+        ('reingreso_wp2_extremo','12   Extremo próximo al paso','0,83 m al este respecto de cara')]):
         scene(ax,*params)
     fig.suptitle('SALUS     /     Mundos de ensayo',fontsize=21,x=.04,ha='left',color='#163448')
     fig.text(.04,.02,'Geometría SDF  ·  Vista esquemática, pared cercana en corte  ·  Rover ilustrativo en verde  ·  Eje de referencia agregado',color='#49657a')

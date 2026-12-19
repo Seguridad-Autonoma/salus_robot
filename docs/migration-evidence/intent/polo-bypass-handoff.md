@@ -71,7 +71,9 @@ las tres cajas habituales y una caja adicional en el giro. Directorio
 polo-supervision-full.hXwWf8. Se reinició únicamente el cliente de envío
 tras un timeout inicial de get_state. No contar como vuelta aprobada hasta
 revisar los créditos y bloqueos. Sin despliegue en hardware. El perfil
-real mantiene desactivado el salteo anticipado por defecto.
+real de aquel ensayo mantenía desactivado el salteo anticipado por defecto.
+El [perfil actual](../../runbooks/real-mvp.md#continuidad-d-en-el-robot)
+lo habilita salvo desactivación explícita.
 
 ## Comprobación antes del despacho inicial (14/12/2026)
 

@@ -91,7 +91,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument(
             "early_occupied_bypass",
             default_value=EnvironmentVariable(
-                "SALUS_EARLY_OCCUPIED_BYPASS", default_value="false"),
+                "SALUS_EARLY_OCCUPIED_BYPASS", default_value="true"),
             choices=["false", "true"]),
         DeclareLaunchArgument(
             "experimental_waypoint_occupancy_evidence",
