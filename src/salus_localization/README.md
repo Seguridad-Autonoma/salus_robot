@@ -10,6 +10,12 @@ orientación global, GPS/datum y EKF local/global en simulación.
 `ackermann_odometry` conserva la ruta de compatibilidad desde
 `/controller/drive_telemetry` hacia `/wheel/odometry` y `/vehicle/twist`.
 Es la autoridad seleccionada por defecto en el perfil `legacy`.
+En el perfil real puede recibir `/controller/wheel_samples`. Como la
+velocidad carece de dirección física, estima el signo por la solicitud
+inicial y la de salida tras observar ≤ 0,03 m/s durante al menos 0,10 s.
+Los cambios de mando en movimiento no invierten el signo. Un hueco superior
+a `max_dt_s` o una muestra inválida descartan la confirmación de reposo.
+Si no se observa el reposo entre sentidos, el signo puede ser incorrecto.
 
 `kinematic_ackermann_odometry` es la ruta canónica seleccionable en simulación:
 consume `TractionMeasurement` y `SteeringMeasurement` desde
@@ -306,23 +312,47 @@ seguimiento también produce `FAULT`. Un salto aislado no autoriza recuperar.
 
 En `active`, `/localization/gnss_guard/pause_due` (`std_msgs/Bool`, reliable,
 transient-local, profundidad 1) solicita detener y cancelar navegación; el
-servidor y el ejecutor conservan una pausa hasta liberación explícita. La
-relocalización se solicita con `/localization/gnss_guard/relocalize` (`Trigger`)
+servidor y el ejecutor mantienen la pausa durante la recuperación. La
+relocalización se puede solicitar con `/localization/gnss_guard/relocalize` (`Trigger`)
 y exige fallo, RTK reciente y diez fixes coherentes con telemetría reciente de
-velocidad ≤ 0,03 m/s. Tras ello todavía debe completarse alineación: no se
-reanuda la misión. El operador debe comprobar consistencia y liberar los holds
-con `/nav_command_server/release_localization_pause` y
-`/route_executor/release_localization_pause` (`Trigger`); ninguna liberación
-reenvía una misión. Estos servicios no sustituyen los procedimientos de campo.
+velocidad ≤ 0,03 m/s. Después de la alineación, navegación libera automáticamente
+la pausa de localización con un diagnóstico nuevo de seguimiento apto para
+ruta y detención confirmada. El campo `stationary` exige telemetría válida
+de hasta 0,5 s y velocidad medida en módulo ≤ 0,03 m/s. La misión sigue
+pausada hasta una nueva orden. Se conservan los servicios de mantenimiento
+`/nav_command_server/release_localization_pause` y
+`/route_executor/release_localization_pause` (`Trigger`).
 
 `/localization/gnss_guard/status` (`diagnostic_msgs/DiagnosticArray`, reliable
-profundidad 10) es producido por el guard y observado por el grabador de
+profundidad 10) es producido por el guard y observado por navegación y el grabador de
 incidentes. Contiene estado, errores, calidad, covarianzas, contadores, motivo,
 edad de corrección, duración de adquisición, transiciones y pausa. Los datos
 protegidos son `nav_msgs/Odometry` e `sensor_msgs/Imu`, reliable profundidad 10;
 sólo los consume el EKF en `active`. Se conservan los stamps y covarianzas
 originales incluso en las correcciones limitadas: ese tratamiento aún requiere
 comparación cuantitativa con una alternativa que modele la incertidumbre.
+
+### Recuperación sin servicio manual
+
+En modo activo con RTK canónico, tras discrepancia persistente de posición
+o rumbo, el guard espera diez posiciones distintas en tiempo y estables
+(diámetro ≤ 0,20 m, intervalos ≤ 1 s). Requiere RTK FIXED, IMU y EKF
+vigentes, detención, sin reversa ni objetivo activo. Observa
+`/nav_command_server/telemetry` (salus_interfaces/NavTelemetry, reliable,
+volatile, profundidad 1, recepción de hasta 0,5 s). Si falta telemetría
+no inicia la recuperación automática. Los errores de reloj o la pérdida
+del estimador no autorizan este procedimiento.
+
+El diagnóstico `auto_alignment=True` indica recuperación. En WAIT_POSITION
+el robot debe permanecer detenido hasta confirmar la convergencia del EKF.
+En WAIT_HEADING se espera avance manual recto (Cockpit con fuente PI o RC),
+velocidad ≥ 0,8 m/s, dirección medida en módulo ≤ 3° y velocidad angular
+en módulo ≤ 0,05 rad/s, además del curso GPS válido. No se prescribe un
+tiempo fijo. La alineación exige tres pares distintos dentro de 0,5 m
+y 5°. La pérdida de calidad o una salida prematura mantienen la pausa y
+exigen nueva evidencia de reposo para reintentar. Tras la confirmación
+hay que detenerse y salir del modo manual para pedir una ruta en Cockpit.
+La recuperación no envía comandos ni reanuda patrullas.
 
 ### Confirmación de rumbo para una ruta real
 
