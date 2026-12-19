@@ -194,5 +194,37 @@ El primer ensayo de cierre con 926f0b3 aún detuvo el modelo en el circuito
 sintético. La prueba inicial asignaba rol normal a la acción y el coordinador
 la marca como hard. Se corrigió la prueba usando la clasificación del
 coordinador y se admite esa acción estricta exclusivamente como destino
-terminal de la vuelta. Pendientes la repetición en Gazebo y la comparación
-con el horizonte activo en Polo.
+terminal de la vuelta. La prueba específica con la acción estricta está
+cubierta offline. Falta repetir ese caso sintético en Gazebo.
+
+### Comparación dirigida del cierre de Polo
+
+Con b41096e se inició el simulador en el índice 48 de la misma misión de
+51 puntos, en el escenario consolidado y con los mismos obstáculos. Se
+comparó una pasada con el horizonte apagado y otra con el horizonte activo.
+Se conservaron los ajustes del mundo, el perfil Nav2 y los límites del
+planificador. Se registró la secuencia 49, 50, 0, 1 y 2 en ambos casos, sin
+omisiones ni duplicados, pasando a la siguiente iteración en el 0.
+
+| Medida | Base | Horizonte |
+|---|---:|---:|
+| Objetivos aceptados | 2 | 1 |
+| Máximo de poses por cálculo | 5 | 5 |
+| Velocidad mínima en el índice 50 (m/s) | 0 | 1,326 |
+| Velocidad mínima en el índice 0 (m/s) | 1,200 | 1,214 |
+| Detenciones entre 49 y 2 | 1 | 0 |
+| Tiempo simulado entre 49 y 2 (s) | 84,231 | 84,012 |
+
+En el índice 50, la base terminó su objetivo y pasaron 495 ms entre la
+primera orden baja y la siguiente positiva. El modelo permaneció por debajo
+de 0,1 m/s al menos 591 ms. La variante deslizante mantuvo una acción
+con siete poses pendientes y una ventana de hasta cinco. El mínimo físico
+de todo el tramo fue 1,173 m/s. Se observó un pulso de seguridad aislado
+fuera del cierre sin detención física. La causa temporal se sigue por
+separado y no se modifica la tolerancia de datos.
+
+Este ensayo corto no demuestra que se complete la misión de principio a
+fin. El horizonte permanece limitado a simulación y desactivado por defecto.
+La unión de pares rectos que caben completos en el horizonte pertenece al
+ejecutor común, tal como se explica en [la decisión de rectas](straight-route-pairs.md).
+La integración en Git no implica un despliegue ni validación en hardware.
