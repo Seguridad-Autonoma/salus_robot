@@ -1,4 +1,6 @@
 from pathlib import Path
+import runpy
+from unittest.mock import patch
 
 import pytest
 
@@ -113,3 +115,16 @@ def test_endpoint_injection_is_rejected(host: str, mountpoint: str) -> None:
     source = NtripSource("id", "label", host, 2101, mountpoint, "user", "password")
     with pytest.raises(ValueError, match="invalid_rtk_endpoint"):
         validate_source(source)
+
+
+def test_hardware_package_installs_example_but_excludes_local_rtk(tmp_path, monkeypatch):
+    setup_path = Path(__file__).resolve().parents[1] / "setup.py"
+    monkeypatch.chdir(tmp_path)
+    config = tmp_path / "config"
+    config.mkdir()
+    for name in ("rtk_sources.example.yaml", "rtk_sources.local.yaml", "rs16.yaml"):
+        (config / name).touch()
+    with patch("setuptools.setup") as setup:
+        runpy.run_path(str(setup_path))
+    files = dict(setup.call_args.kwargs["data_files"])["share/salus_hardware/config"]
+    assert sorted(files) == ["config/rs16.yaml", "config/rtk_sources.example.yaml"]

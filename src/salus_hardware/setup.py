@@ -2,10 +2,13 @@ from glob import glob
 from setuptools import find_packages, setup
 
 package_name = "salus_hardware"
+# Field credentials are mounted from src at runtime and must stay out of colcon.
+public_configs = [path for path in glob("config/*.yaml") if not path.endswith(".local.yaml")]
+
 setup(name=package_name, version="0.1.0", packages=find_packages(),
       data_files=[("share/ament_index/resource_index/packages", ["resource/" + package_name]),
                   ("share/" + package_name, ["package.xml"]),
-                  ("share/" + package_name + "/config", glob("config/*.yaml")),
+                  ("share/" + package_name + "/config", public_configs),
                   ("share/" + package_name + "/launch", glob("launch/*.launch.py"))],
       install_requires=["setuptools"], extras_require={"test": ["pytest"]}, zip_safe=True,
       maintainer="SALUS maintainers", maintainer_email="leonel.sole423@gmail.com",
