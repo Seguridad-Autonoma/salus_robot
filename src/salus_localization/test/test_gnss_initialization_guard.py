@@ -194,9 +194,13 @@ def test_fault_is_latched_and_relocalization_needs_stopped_fix_history():
             feed(node, 1.6+i*.1, x=2., stationary=False)
         assert node.policy.state == State.FAULT
         assert node.pause_pub.messages[-1].data
+        values = {v.key: v.value for v in node.status_pub.messages[-1].status[0].values}
+        assert values["stationary"] == "False"
         assert not node.relocalize(None, Trigger.Response()).success
         for i in range(10):
             feed(node, 2.6+i*.1, x=2., stationary=True)
+        values = {v.key: v.value for v in node.status_pub.messages[-1].status[0].values}
+        assert values["stationary"] == "True"
         assert node.relocalize(None, Trigger.Response()).success
         assert node.pause_latched
         assert node.policy.state == State.WAIT_POSITION

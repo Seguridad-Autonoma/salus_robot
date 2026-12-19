@@ -471,6 +471,15 @@ delegadas por patrulla. No cancela una ruta en curso al envejecer el rumbo.
 El control manual y las pausas por fallo conservan sus reglas. Los modos
 off y shadow y el perfil simulado no exigen este permiso.
 
+Tras un fallo, el servidor y el ejecutor esperan que `pause_due` pase a
+`false` y que llegue un diagnóstico posterior (reliable, volatile, profundidad
+1 en recepción) de hasta 0,5 s en modo activo con `TRACKING`, `route_ready=True`,
+`pause_latched=False` y `stationary=True`. El servidor espera además el fin
+del objetivo anterior y del control manual. El ejecutor espera que no haya
+misión activa ni en preparación. Cada uno libera solo su pausa GNSS. La
+misión previa sigue pausada y la marcha automática exige un objetivo nuevo
+aceptado. Cockpit puede solicitar otra salida sin desbloqueo manual.
+
 ### Recuperación compartida de patrulla
 
 El argumento booleano de lanzamiento `patrol_recovery` de real_mvp acepta

@@ -306,17 +306,19 @@ seguimiento también produce `FAULT`. Un salto aislado no autoriza recuperar.
 
 En `active`, `/localization/gnss_guard/pause_due` (`std_msgs/Bool`, reliable,
 transient-local, profundidad 1) solicita detener y cancelar navegación; el
-servidor y el ejecutor conservan una pausa hasta liberación explícita. La
+servidor y el ejecutor mantienen la pausa durante la recuperación. La
 relocalización se solicita con `/localization/gnss_guard/relocalize` (`Trigger`)
 y exige fallo, RTK reciente y diez fixes coherentes con telemetría reciente de
-velocidad ≤ 0,03 m/s. Tras ello todavía debe completarse alineación: no se
-reanuda la misión. El operador debe comprobar consistencia y liberar los holds
-con `/nav_command_server/release_localization_pause` y
-`/route_executor/release_localization_pause` (`Trigger`); ninguna liberación
-reenvía una misión. Estos servicios no sustituyen los procedimientos de campo.
+velocidad ≤ 0,03 m/s. Después de la alineación, navegación libera automáticamente
+la pausa de localización con un diagnóstico nuevo de seguimiento apto para
+ruta y detención confirmada. El campo `stationary` exige telemetría válida
+de hasta 0,5 s y velocidad medida en módulo ≤ 0,03 m/s. La misión sigue
+pausada hasta una nueva orden. Se conservan los servicios de mantenimiento
+`/nav_command_server/release_localization_pause` y
+`/route_executor/release_localization_pause` (`Trigger`).
 
 `/localization/gnss_guard/status` (`diagnostic_msgs/DiagnosticArray`, reliable
-profundidad 10) es producido por el guard y observado por el grabador de
+profundidad 10) es producido por el guard y observado por navegación y el grabador de
 incidentes. Contiene estado, errores, calidad, covarianzas, contadores, motivo,
 edad de corrección, duración de adquisición, transiciones y pausa. Los datos
 protegidos son `nav_msgs/Odometry` e `sensor_msgs/Imu`, reliable profundidad 10;

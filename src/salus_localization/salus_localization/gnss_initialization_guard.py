@@ -295,6 +295,7 @@ class GnssInitializationGuard(Node):
             self.pause_pub.publish(Bool(data=self.pause_latched))
         values = {
             'mode': self.mode, 'state': p.state.value,
+            'stationary': self.stationary(now),
             'route_ready': (p.route_ready(now) and self.quality(now, now)
                             and self.estimate is not None and not self.pause_latched
                             and self.fresh(stamp_s(self.estimate), now, .5)
