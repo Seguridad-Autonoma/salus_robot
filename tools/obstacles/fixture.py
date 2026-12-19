@@ -15,8 +15,14 @@ def case(name):
             local = json.load(stream)
         return dict(case('polo'), id=name, boxes=local['boxes'], route=local['route'],
                     source='Recorte local de 116 celdas de Polo. Aproximación de entrada')
-    return dict({k: v for k, v in MATRIX.items() if k != 'cases'},
-                **MATRIX['cases'][name], id=name)
+    c = dict({k: v for k, v in MATRIX.items() if k != 'cases'},
+             **MATRIX['cases'][name], id=name)
+    if c.get('reentry'):
+        from reentry import geometry
+        c.update(geometry())
+        if 'limit_s' in MATRIX['cases'][name]:
+            c['limit_s'] = MATRIX['cases'][name]['limit_s']
+    return c
 
 
 def model(name, box):

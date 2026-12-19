@@ -1,4 +1,4 @@
-"""Check the real launch's opt-in reaches the existing route executor."""
+"""Check the real launch's early bypass setting reaches the existing route executor."""
 
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
@@ -35,7 +35,7 @@ def test_early_bypass_is_an_explicit_boolean_forwarded_to_executor(selected, mon
         declarations = [item for item in description.entities
                         if isinstance(item, DeclareLaunchArgument) and item.name == ARG]
         assert len(declarations) == 1
-        assert perform_substitutions(LaunchContext(), declarations[0].default_value) == 'false'
+        assert perform_substitutions(LaunchContext(), declarations[0].default_value) == 'true'
         forwards = [dict(item.launch_arguments)[ARG] for item in description.entities
                     if isinstance(item, IncludeLaunchDescription)
                     and ARG in dict(item.launch_arguments)]
@@ -48,14 +48,16 @@ def test_early_bypass_is_an_explicit_boolean_forwarded_to_executor(selected, mon
     declarations = [item for item in description.entities
                     if isinstance(item, DeclareLaunchArgument) and item.name == ARG]
     assert len(declarations) == 1
-    assert perform_substitutions(LaunchContext(), declarations[0].default_value) == 'false'
+    assert perform_substitutions(LaunchContext(), declarations[0].default_value) == 'true'
     parameters = node.call_args.kwargs['parameters'][0]
     assert parameters[ARG].evaluate(context) is (selected == 'true')
 
 
-def test_service_environment_enables_top_level_opt_in(monkeypatch):
-    monkeypatch.setenv('SALUS_EARLY_OCCUPIED_BYPASS', 'true')
-    description = load(LAUNCHES[0]).generate_launch_description()
-    declaration = next(item for item in description.entities
-                       if isinstance(item, DeclareLaunchArgument) and item.name == ARG)
-    assert perform_substitutions(LaunchContext(), declaration.default_value) == 'true'
+@pytest.mark.parametrize('selected', ['false', 'true'])
+def test_real_profile_respects_service_environment(selected, monkeypatch):
+    monkeypatch.setenv('SALUS_EARLY_OCCUPIED_BYPASS', selected)
+    for path in LAUNCHES:
+        description = load(path).generate_launch_description()
+        declaration = next(item for item in description.entities
+                           if isinstance(item, DeclareLaunchArgument) and item.name == ARG)
+        assert perform_substitutions(LaunchContext(), declaration.default_value) == selected

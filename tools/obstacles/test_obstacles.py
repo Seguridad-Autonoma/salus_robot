@@ -124,3 +124,74 @@ class Tests(unittest.TestCase):
         self.assertEqual(check('cierre'), 'inconcluso')
         self.assertEqual(check('cierre',True,True), 'éxito')
         self.assertEqual(check('retirada',True), 'inconcluso')
+
+    def test_reentry_pair(self):
+        a, b = (case('reingreso_wp2_'+k) for k in ('libre', 'camion'))
+        for key in ('start', 'route', 'edges', 'seed', 'finish', 'profile'):
+            self.assertEqual(a[key], b[key])
+        self.assertEqual(b['labels'][2:6], ['Punto 2','Punto 3','Punto 4','Punto 5'])
+        for variant in ('camion', 'retraido', 'cara', 'extremo'):
+            x,y,l,w = case('reingreso_wp2_'+variant)['boxes'][0]
+            self.assertEqual([i for i,(a,b) in enumerate(case('reingreso_wp2_libre')['route'])
+                              if abs(a-x)<l/2 and abs(b-y)<w/2], [2])
+
+    def test_return_barrier(self):
+        c = case('reingreso_wp2_cara_cierre')
+        a = case('reingreso_wp2_cara')
+        self.assertEqual(c['limit_s'], 320)
+        for k in ('route', 'edges', 'boxes', 'seed'):
+            self.assertEqual(a[k], c[k])
+        self.assertEqual(active(c, 1, None), active(a, 1, None))
+        self.assertEqual(active(c, 1, 2), active(a, 1, None))
+        self.assertEqual(active(c, 2, 2), active(a, 1, None)+[c['barrier']])
+        x,y,l,w = c['barrier']
+        self.assertLess(c['route'][5][0], x-l/2)
+        self.assertGreater(min(a[0] for a in c['route'][3:5]), x+l/2+5)
+        self.assertEqual([y-w/2, y+w/2], [-22, 13])
+
+    def test_return_verdict(self):
+        from reentry import verdict
+        c = case('reingreso_wp2_cara_cierre')
+        info = dict(bypass=True, occupied=1, skipped_at=3, wp2=4, wall_created=5,
+                    wall_scan=6, operator_at=8, intervention=True, crossed=False,
+                    chunks=[dict(t=2, indices=[3,4,5])])
+        def score(**changes):
+            return verdict(c, dict(info, **changes), [1,3,4], True, False, [8], True, [2])
+        self.assertEqual(score(), 'éxito')
+        self.assertEqual(score(chunks=[dict(t=2, indices=[3])]), 'inconcluso')
+        self.assertEqual(score(wall_created=2), 'inconcluso')
+        self.assertEqual(score(wall_scan=None), 'instrumentación')
+        self.assertEqual(score(intervention=False), 'inconcluso')
+        self.assertEqual(score(crossed=True), 'fallo de navegación')
+
+    def test_reentry_progress(self):
+        from reentry import verdict
+        c = case('reingreso_wp2_camion')
+        def score(ok, ids, skip, overlap=False):
+            info = dict(bypass=ok, intervention=False)
+            return verdict(c, info, ids, True, overlap, [], False, skip)
+        self.assertEqual(score(False,[1,2,3,4,5],[]),'inconcluso')
+        self.assertEqual(score(True,[1,3],[2]),'inconcluso')
+        self.assertEqual(score(True,[1,3,4,5],[2]),'éxito')
+        self.assertEqual(score(True,[1,3,4,5],[2],True),'fallo de navegación')
+        self.assertEqual(score(False,[1,3,4,5],[3,5]),'fallo de navegación')
+        c = case('reingreso_wp2_cierre')
+        self.assertEqual(score(False,[],[]),'inconcluso')
+        self.assertEqual(verdict(c, {}, [], True, False, [1], True, []),'éxito')
+
+    def test_reentry_orientation_and_causality(self):
+        from reentry import summarize
+        c = case('reingreso_wp2_camion')
+        events = [(t, 'ROUTE_CHECKPOINT_'+k, dict(input_index=i, reason_code='WAYPOINT_OCCUPIED'), t)
+                  for t,k,i in [(1,'OCCUPIED','2'),(2,'SKIPPED','2'),(4,'REACHED','3')]]
+        rows = [(1,0,'notice','bt','SALUS_PLAN reason=PLANNER_U_TURN'),
+                (3,0,'chunk_path',[c['route'][3]]),
+                (4,0,'controller_plan',3.0), (5,0,'wp3',4.5,5.625),
+                (6,0,'notice','bt','SALUS_PLAN reason=PLANNER_U_TURN')]
+        r = summarize(c,events,rows,[1,3],[2],[(4,74.59,-8.73,0,0)],[])
+        self.assertTrue(r['singleton'] and r['bypass'])
+        self.assertEqual(r['rejected_uturn'],1)
+        self.assertFalse(r['plans_wp3'][0]['loaded'])
+        self.assertEqual(r['plans_wp3'][0]['map_deg'],-84.375)
+        self.assertEqual(r['wp2_pose'],[0.,0.,-90.,0])
+        self.assertFalse(summarize(c,events[1:],rows,[1,3],[2],[(4,0,0,0,0)],[])['bypass'])

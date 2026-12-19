@@ -47,6 +47,9 @@ components:
     target: salus_navigation route executor bypass and successor heading
     state: ported
     evidence:
+      - docs/migration-evidence/intent/occupied-suffix.md
+      - docs/migration-evidence/wp2-continuity/README.md
+      - src/salus_bringup/test/test_real_stack_integration.py
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass.md
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-followup.md
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-invalidation-followup-2026-12-14.md
@@ -66,6 +69,10 @@ components:
       - src/salus_navigation/test/test_blocked_waypoint.py
       - tools/test_real_runtime_container_identity.py
     note: >-
+      WP2 continuity after early confirmed occupancy is ported. Gazebo
+      exercised open and blocked exits. Real launches default to early
+      bypass with explicit opt-out. Effective field settings and physical
+      braking with this revision remain unverified.
       Corrected offline V0–V4 comparison (10 repetitions per scenario), audited
       bypass with successor yaw, both incident-pose replays through WP24, one
       full simulated 51-checkpoint circuit and footprint-margin visualization
