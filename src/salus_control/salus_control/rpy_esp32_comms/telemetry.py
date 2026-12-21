@@ -55,6 +55,7 @@ class Telemetry:
             "pi_fresh": self.pi_fresh,
             "control_source": self.control_source.name,
             "overspeed_active": self.overspeed_active,
+            "sensor_alert": bool(self.status_flags & 0x80),
             "speed_mps": self.speed_mps,
             "steer_deg": self.steer_deg,
             "brake_applied_pct": self.brake_applied_pct,

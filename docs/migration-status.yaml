@@ -8,6 +8,14 @@ allowed_states:
   - parity_passed
   - hardware_validated
 components:
+  traction_health:
+    source: ESP32_SALUS passive UART sensor events
+    target: salus_control UART backend and controller telemetry
+    state: ported
+    evidence:
+      - docs/migration-evidence/intent/traction-health.md
+      - src/salus_control/test/test_sensor_history.py
+    note: Host only. Bench, timing and field validation pending.
   steering_observer:
     source: ESP32_SALUS friction protocol v4 prototype
     target: salus_control steering maintenance CLI

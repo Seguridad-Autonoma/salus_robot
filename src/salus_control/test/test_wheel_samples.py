@@ -17,6 +17,8 @@ def sample(rx):
 @pytest.fixture
 def wheel(monkeypatch):
     client = Mock()
+    client.sensor_history.return_value = {"fresh": False, "active": None}
+    client.next_sensor_event.return_value = None
     client.get_command_state.return_value = {'speed_mps': -1.0}
     client.get_latest_telemetry.return_value = None
     client.get_stats.return_value = CommsStats()
@@ -47,12 +49,16 @@ def test_fast_path_does_not_run_general_telemetry_or_command(wheel):
     node._drive_telemetry_pub.publish.assert_not_called()
     node._telemetry_pub.publish.assert_not_called()
     client.get_stats.assert_not_called()
+    client.sensor_history.assert_not_called()
+    client.next_sensor_event.assert_not_called()
     client.apply_command.assert_not_called()
     msg = node._wheel_pub.publish.call_args.args[0]
     assert msg.fresh and msg.speed_valid and msg.steer_valid
     assert msg.reverse_requested and msg.estop and msg.control_source == 'RC'
     assert msg.speed_mps_measured == 1.25 and msg.steer_deg_measured == -3.0
     node._telemetry_tick()
+    client.sensor_history.assert_called_once_with()
+    client.next_sensor_event.assert_called_once_with()
     node._drive_telemetry_pub.publish.assert_called_once()
     node._telemetry_pub.publish.assert_called_once()
     assert node._wheel_pub.publish.call_count == 20

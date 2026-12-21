@@ -26,7 +26,9 @@ BATTERY_FRAME_STATUS_READY = 1 << 0
 BATTERY_FRAME_STATUS_FRESH = 1 << 1
 BATTERY_FRAME_STATUS_SUSPECT = 1 << 2
 BATTERY_FRAME_STATUS_CALIBRATED = 1 << 3
-VALID_RX_HEADERS = (ESP_HEADER, BATTERY_HEADER)
+HEALTH_HEADER = 0xF3
+HEALTH_SIZE = 43
+VALID_RX_HEADERS = (ESP_HEADER, BATTERY_HEADER, HEALTH_HEADER)
 
 
 def crc8_maxim(data: bytes) -> int:
@@ -190,15 +192,16 @@ class EspFrameParser:
             if len(self._buffer) < ESP_FRAME_SIZE:
                 break
 
-            if self._maintenance and self._buffer[0] == 0xF2:
-                if any(byte >> 4 != 6 for byte in self._buffer[1:25]):
+            if self._buffer[0] == HEALTH_HEADER or (self._maintenance and self._buffer[0] == 0xF2):
+                size = HEALTH_SIZE if self._buffer[0] == HEALTH_HEADER else 25
+                if any(byte >> 4 != 6 for byte in self._buffer[1:size]):
                     self.dropped_partial_frames += 1
                     del self._buffer[0]
                     continue
-                if len(self._buffer) < 25:
+                if len(self._buffer) < size:
                     break
-                frames.append(bytes(self._buffer[:25]))
-                del self._buffer[:25]
+                frames.append(bytes(self._buffer[:size]))
+                del self._buffer[:size]
                 continue
 
             candidate = bytes(self._buffer[:ESP_FRAME_SIZE])

@@ -45,6 +45,7 @@ packages:
     may_depend_on: [salus_interfaces, salus_description]
     status: ported_3d_simulation_and_scan_preview_pending_rs16_replay
   salus_control:
+    sensor_history: passive_uart_f3_bounded_replay_and_read_only_trigger_bench_pending
     wheel_samples: uart_real_mvp_only_20hz_drive_telemetry_10hz
     steering_observer: uart_v4_continuous_patrol_default_off_bench_pending
     remote_stop: simulation_only_latched_stop_and_rearm

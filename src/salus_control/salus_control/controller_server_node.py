@@ -378,6 +378,8 @@ class ControllerServerNode(Node):
                 SteeringMaintenance, "/controller/steering_maintenance",
                 self._steering_maintenance_request,
             )
+        self._history_service = self.create_service(
+            Trigger, "/controller/sensor_history", self._get_sensor_history)
         self._client.start()
 
         self.get_logger().info(
@@ -830,6 +832,13 @@ class ControllerServerNode(Node):
             self._battery_estimator.break_continuity()
             self._external_battery = None
 
+    def _get_sensor_history(self, _request, response):
+        reader = getattr(self._client, "sensor_history", None)
+        record = reader(True) if reader else {"fresh": False, "active": None, "events": []}
+        response.success = record["fresh"] or bool(record["events"])
+        response.message = json.dumps(record, separators=(",", ":"))
+        return response
+
     def _telemetry_tick(self) -> None:
         telemetry = self._client.get_latest_telemetry()
         battery_telemetry = (
@@ -1033,6 +1042,14 @@ class ControllerServerNode(Node):
             },
             "timestamp": time.time(),
         }
+        reader = getattr(self._client, "sensor_history", None)
+        health = reader() if reader else {"fresh": False, "active": None}
+        payload["sensor_health"] = health
+        # Drain at most one new event per telemetry tick, outside RX/TX locks.
+        if reader:
+            event = self._client.next_sensor_event()
+            if event:
+                self.get_logger().info("ESP32_SENSOR " + json.dumps(event, separators=(",", ":")))
         msg = String()
         msg.data = json.dumps(payload, ensure_ascii=True)
         self._telemetry_pub.publish(msg)

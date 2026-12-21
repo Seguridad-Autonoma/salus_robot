@@ -11,6 +11,8 @@ import serial
 
 from .controller import CommandState, DEFAULT_MAX_SPEED_MPS, DEFAULT_MAX_REVERSE_MPS
 from .protocol import EspFrameParser, decode_transport_frame, encode_pi_frame
+from .sensor_history import History, decode_health
+from .protocol import HEALTH_HEADER
 from .telemetry import BatteryTelemetry, Telemetry
 from ..steering_observer import CONFIGURE, STATUS, STOP, decode_state
 from .steering_wire import RESPONSE_HEADER, decode_response, encode_request
@@ -62,6 +64,9 @@ class CommsClient:
             max_reverse_mps=float(max_reverse_mps),
         )
         self._state_lock = threading.Lock()
+        self._producer_at = None
+        self._history = History()
+        self._history_lock = threading.Lock()
 
         self._latest_telemetry: Optional[Telemetry] = None
         self._telemetry_lock = threading.Lock()
@@ -94,6 +99,8 @@ class CommsClient:
             return
 
         self._set_safe_state(preserve_estop=preserve_estop)
+        with self._history_lock:
+            self._history.received = None
 
         ser = serial.Serial(
             port=self.port,
@@ -171,6 +178,14 @@ class CommsClient:
     def set_log_enabled(self, enabled: bool) -> None:
         self._log_enabled = bool(enabled)
 
+    def next_sensor_event(self):
+        with self._history_lock:
+            return self._history.pending.popleft() if self._history.pending else None
+
+    def sensor_history(self, detail=False):
+        with self._history_lock:
+            return self._history.snapshot(time.monotonic(), detail)
+
     def get_latest_telemetry(self) -> Optional[Telemetry]:
         with self._telemetry_lock:
             return self._latest_telemetry
@@ -205,17 +220,26 @@ class CommsClient:
             self._state.set_speed_mps(speed_mps)
             self._state.set_steer_pct(steer_pct)
             self._state.set_brake_pct(brake_pct)
+            self._producer_at = time.monotonic()
 
     def _set_safe_state(self, *, preserve_estop: bool = False) -> None:
         with self._state_lock:
             estop = preserve_estop and self._state.estop
             self._state.safe_reset()
+            self._producer_at = None
             if estop:
                 self._state.set_estop(True)
                 self._state.set_brake_pct(100)
 
     def _state_snapshot(self) -> CommandState:
         with self._state_lock:
+            # Only atomic producer updates renew the lease. Never silently
+            # release an existing stop or brake when the ROS callback stalls.
+            if (self._producer_at is not None
+                    and time.monotonic() - self._producer_at >= 0.7):
+                self._state.set_speed_mps(0.0)
+                self._state.set_drive_enabled(False)
+                self._state.set_steer_pct(0)
             return CommandState(**self._state.to_dict())
 
     def _serial_write(self, payload: bytes) -> None:
@@ -433,6 +457,15 @@ class CommsClient:
                 self._stats.rx_crc_errors = parser.crc_error_frames
 
             for frame in frames:
+                if frame[0] == HEALTH_HEADER:
+                    try:
+                        packet = decode_health(frame)
+                    except ValueError:
+                        parser.crc_error_frames += 1
+                        continue
+                    with self._history_lock:
+                        self._history.receive(packet, time.monotonic(), time.time())
+                    continue
                 if self.steering_maintenance_enabled and frame[0] == RESPONSE_HEADER:
                     self._read_steering_response(frame)
                     continue
