@@ -165,3 +165,72 @@ la cadena completa de arbitraje y freno, latencias, adherencia, diferentes
 anchos y velocidades y la validación de los límites con datos de campo.
 La prueba no garantiza contención con otros sesgos ni ante una pérdida
 de tracción común a los sensores. No se habilita la fusión XY de FLOAT.
+
+## Observador pasivo de continuidad
+
+Refs Seguridad-Autonoma/salus_robot#417. El banco de 398 m sobre 3269633
+motivó llevar el cálculo de compatibilidad entre trayectoria y FLOAT a un
+proceso independiente. Ningún launch lo inicia. No crea un segundo EKF ni
+publica posiciones, TF, autorizaciones, pausas o comandos. El único publicador
+observado fue /parameter_events de rclpy. No hay cliente de servicios,
+servidor de relocalización ni opción para activar navegación.
+
+Con el workspace Humble compilado y cargado, en una sesión de observación
+autorizada, ejecutar en primer plano y terminar con Ctrl+C.
+
+```bash
+ros2 run salus_localization float_observer > observacion.jsonl
+```
+
+No iniciar un segundo guard. El proceso lee los tópicos existentes con QoS
+de sensores. Necesita /salus/imu/data, /controller/drive_telemetry,
+/odometry/local_global, /salus/gps/fix, /salus/hardware/gnss_primary/rtk_status,
+/localization/gnss_guard/status, /localization/gnss_guarded y /odometry/gps.
+Si faltan posiciones no hay una decisión por muestra. Un archivo vacío
+no demuestra que la conducción sea confiable.
+
+La referencia requiere posiciones FIXED ya aceptadas por el guard activo,
+admisión confirmada, residuo hasta 20 cm y tres comparaciones de rumbo
+coherentes con al menos 3 m desde cada inicio hasta el extremo común.
+Se integra la velocidad del intervalo y el giro al final del paso según los
+sellos del sensor. Debe comprobarse esa convención en las capturas físicas.
+Se conservan intervalos de rumbo compatibles con 30.001 sesgos de giro.
+La referencia original vence a los 300 s y se descartan trayectorias por
+discrepancia, huecos, reversa o pérdida de evidencia. La ventana de renovación
+no reinicia la trayectoria. Un salto incompatible con todas las hipótesis
+marca conflicto inmediato. Las diferencias menores se evalúan a varias escalas.
+
+Cada línea contiene tiempo ROS en segundos, motivo, candidate, unverified_m
+y would_pause. candidate indica que se propondría una medición XY. No
+confirma que un EKF la hubiera utilizado. would_pause es el evento hipotético
+de conflicto o agotamiento del límite de 6 m u 8 s, sin arbitraje de misión.
+El observador no reproduce la decisión final de Nav2. No escribe posiciones
+ni identificadores del receptor. La actividad del guard real sigue siendo
+independiente.
+
+### Replay sin grafo ROS
+
+El replay acepta líneas [tiempo de recepción, tópico, mensaje], omite
+duplicados por tópico y sello y usa /imu/data como alias histórico.
+Evalúa los callbacks en orden de entrada sin avanzar el temporizador de
+silencio. No reconstruye temas ausentes ni inventa un anclaje FIXED.
+
+```bash
+cat heading1.jsonl heading2.jsonl heading3.jsonl | python3 tools/replay_float_observer.py
+```
+
+En las capturas privadas del 21/12/2026 hubo 502 posiciones distintas,
+240 sin estado RTK vigente al procesarlas y 262 sin referencia confirmada.
+No hubo candidatos. El replay histórico por sello de muestra de la primera
+sección combina los archivos de otra manera. No se comparan sus recuentos
+de estado ausente con el orden de recepción.
+
+En un contenedor sin red el ejecutable instalado recibió mensajes sintéticos
+por DDS, registró siete candidatos y marcó trace_discrepancy ante un salto
+de 2,391 m. Los tests del adaptador cubren ruido de ±5 cm, vencimiento de la
+referencia original, deriva, reversa, reloj y falta de datos. Las cinco rutas
+de 398 m con más de 250 s en FLOAT corresponden al banco previo con dos EKF.
+No validan el observador en campo. Falta una captura con FIXED confirmado,
+tramo en FLOAT, retorno a FIXED, datos de ruedas e IMU sincronizados y una
+referencia independiente de trayectoria. Evaluar carga y latencias antes de
+considerar cualquier integración con control.

@@ -426,3 +426,12 @@ datos locales o al cambiar de calidad.
 describe el ensayo aislado con dos EKF. Solo el proceso secundario de prueba
 recibe posiciones FLOAT ponderadas. El filtro operativo y los criterios
 de autorización de rutas siguen exigiendo las evidencias originales.
+
+### Observación de continuidad FLOAT
+
+El ejecutable opcional `float_observer` evalúa una posible corrección y el
+límite de marcha por predicción. Se inicia por separado y escribe JSONL a
+stdout. No se incluye en los launches. No tiene salida al EKF, a TF, a la
+admisión de rutas ni a la pausa de navegación. El [procedimiento de replay
+y sus límites](../../docs/migration-evidence/intent/float-position-shadow.md#observador-pasivo-de-continuidad)
+describe las entradas y la evidencia necesaria para interpretar el registro.
