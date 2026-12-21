@@ -44,6 +44,7 @@ from .external_battery import external_battery_sample
 from .remote_stop_rearm import RearmEvidence, SIM_STATIONARY_LIMIT_MPS, rearm_block_reason
 from .remote_stop_store import RemoteStopStore
 from .serial_port_resolver import resolve_serial_port
+from .traction_patterns import HallPatterns
 from .transport_backends import create_transport_backend
 
 
@@ -378,6 +379,8 @@ class ControllerServerNode(Node):
                 SteeringMaintenance, "/controller/steering_maintenance",
                 self._steering_maintenance_request,
             )
+        self._history_service = self.create_service(
+            Trigger, "/controller/sensor_history", self._get_sensor_history)
         self._client.start()
 
         self.get_logger().info(
@@ -400,6 +403,8 @@ class ControllerServerNode(Node):
             )
             command_source_topic = self._canonical_command_topic
         self._status_pub = self.create_publisher(String, "/controller/status", 10)
+        self._hall_patterns = HallPatterns()
+        self._last_patterns = time.monotonic()
         self._telemetry_pub = self.create_publisher(String, "/controller/telemetry", 10)
         self._drive_telemetry_pub = self.create_publisher(
             DriveTelemetry, "/controller/drive_telemetry", 10
@@ -830,6 +835,13 @@ class ControllerServerNode(Node):
             self._battery_estimator.break_continuity()
             self._external_battery = None
 
+    def _get_sensor_history(self, _request, response):
+        reader = getattr(self._client, "sensor_history", None)
+        record = reader(True) if reader else {"fresh": False, "active": None, "events": []}
+        response.success = record["fresh"] or bool(record["events"])
+        response.message = json.dumps(record, separators=(",", ":"))
+        return response
+
     def _telemetry_tick(self) -> None:
         telemetry = self._client.get_latest_telemetry()
         battery_telemetry = (
@@ -1033,6 +1045,36 @@ class ControllerServerNode(Node):
             },
             "timestamp": time.time(),
         }
+        reader = getattr(self._client, "sensor_history", None)
+        health = reader() if reader else {"fresh": False, "active": None}
+        payload["sensor_health"] = health
+        take = getattr(self._client, "take_traction", None)
+        rows = take() if take else []
+        if rows:
+            payload["traction_samples"] = rows
+            for row in rows:
+                self._hall_patterns.add(row)
+                delta = row["delta"]
+                fault = delta and any(delta[k] for k in ("repeat", "zero", "seven", "jump"))
+                now = time.monotonic()
+                if fault:
+                    self._trace_fault = row
+                elapsed = now - getattr(self, "_trace_logged", -30.0)
+                anomaly = getattr(self, "_trace_fault", None)
+                if anomaly and elapsed >= 1:
+                    self.get_logger().info("ESP32_TRACTION " + json.dumps(
+                        anomaly, separators=(",", ":")))
+                    self._trace_logged = now
+                    self._trace_fault = None
+                if now - self._last_patterns >= 30:
+                    self.get_logger().info("HALL_PATTERNS " + json.dumps(
+                        self._hall_patterns.flush(), separators=(",", ":")))
+                    self._last_patterns = now
+        # Drain at most one new event per telemetry tick, outside RX/TX locks.
+        if reader:
+            event = self._client.next_sensor_event()
+            if event:
+                self.get_logger().info("ESP32_SENSOR " + json.dumps(event, separators=(",", ":")))
         msg = String()
         msg.data = json.dumps(payload, ensure_ascii=True)
         self._telemetry_pub.publish(msg)

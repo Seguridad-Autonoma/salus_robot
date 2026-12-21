@@ -50,6 +50,15 @@ class UartTransportBackend:
             brake_pct=int(cmd.brake_pct),
         )
 
+    def take_traction(self):
+        return self._client.take_traction()
+
+    def next_sensor_event(self):
+        return self._client.next_sensor_event()
+
+    def sensor_history(self, detail=False):
+        return self._client.sensor_history(detail)
+
     def get_latest_telemetry(self):
         return self._client.get_latest_telemetry()
 

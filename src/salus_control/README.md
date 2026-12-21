@@ -176,3 +176,51 @@ En Gazebo, el perfil integrado de Ackermann admite `sim_wheel_hz:=20`
 para muestrear las ruedas cada 50 ms de simulación y conservar la
 telemetría general a 10 Hz. La frecuencia predeterminada sigue en 10 Hz.
 Ver [mediciones y relojes](../../docs/migration-evidence/intent/wheel-samples-20hz.md).
+
+## Diagnóstico pasivo ESP32 y vigencia del control UART
+
+La extensión opcional 0xF3 está definida en ESP32_SALUS/ESP32_UART_PROTOCOL.md
+(f16fd14). El consumidor debe actualizarse primero. El proceso de control es
+el único propietario del puerto. Para consultar desde un entorno ROS de la
+Jetson sin abrir otro descriptor ni enviar órdenes al controlador, usar
+
+```bash
+ros2 service call /controller/sensor_history std_srvs/srv/Trigger '{}'
+```
+
+El JSON de `message` contiene `fresh`, `active`, `boot`, `latest_seen`,
+`missing_in_window` y `events`. Cada evento identifica arranque, secuencia,
+tiempo desde arranque en ms, hora Unix estimada en segundos según la recepción,
+fallos activados y despejados, patrón Hall y motivo de bloqueo si existe.
+La hora depende del reloj de la Jetson y de la demora del transporte.
+La edad se calcula módulo 2^32 ms (ambigua tras unos 49,7 días).
+`success` indica datos recientes o historial disponible. Para conocer el
+estado actual verificar siempre `fresh`. En simulación, con firmware anterior
+o tras más de 2 s sin detalle, `active` es null. Una lista vacía indica que
+no se observaron las alertas cubiertas, sin garantizar integridad física.
+El resumen se publica también en `/controller/telemetry` como `sensor_health`.
+
+La ESP32 conserva 32 transiciones en RAM y repite hasta dos registros/s
+(86 B/s) con prioridad para control y mantenimiento. Tras reconexión dejar
+completar una vuelta de unos 16 s en condiciones estables. Los huecos se
+calculan sobre las últimas 32 secuencias del arranque observado hasta la
+mayor recibida. El proceso ROS retiene 64 eventos únicos y registra cada
+novedad como `ESP32_SENSOR` a nivel INFO fuera del hilo serie. El historial
+anterior a un reinicio depende de los eventos ya recibidos y de la retención
+del log. Con firmware previo el bit de alerta por sí solo carece de validez.
+
+La actualización atómica del backend UART de ROS vence a los 700 ms.
+El hilo serie entonces deshabilita la tracción y envía velocidad y dirección
+cero, conservando freno y parada de emergencia. Este plazo local es adicional
+al de arbitraje y al de pérdida de enlace del firmware. No cubre las órdenes
+individuales de la CLI de banco. Pendiente validar temporización y carga en hardware.
+
+## Registro de tracción y Hall
+
+La extensión pasiva 0xF4 de ESP32_SALUS 7b04185 publica lotes de hasta cuatro
+muestras nuevas en `traction_samples` de /controller/telemetry. Con firmware
+anterior se omite ese campo. /controller/sensor_history incluye `traction`
+con frescura propia de 3 s, última muestra, descartes de la cola local y hasta
+32 ventanas con rechazos. Los eventos 0xF3 mantienen su semántica anterior.
+El [procedimiento de medición](../../docs/runbooks/traction-capture.md)
+describe los campos, las limitaciones y la comparación con GNSS.
