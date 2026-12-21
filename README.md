@@ -4,6 +4,8 @@
 
 [Batería de 23 escenarios de obstáculos en Gazebo](tools/obstacles/README.md) · instalación, cola compartida e informes visuales
 
+[Optimización de la Jetson · decisiones, mediciones y validación](docs/OPTIMIZACIONES_JETSON.md)
+
 Monorepo ROS 2 del robot terrestre autónomo SALUS.
 
 > **Estado:** migración incremental. El corte de control/batería funciona en
