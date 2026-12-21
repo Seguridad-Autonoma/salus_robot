@@ -241,6 +241,14 @@ NavSat de Gazebo, perfiles GPS reproducibles, `/gps/odometry_map`,
 `/odometry/gps`, `/odometry/global` y la autoridad `map -> odom`. Usa un datum
 fijo de simulación; no incluye brújula, datum dinámico, LiDAR ni GNSS real.
 
+## Probar un parche
+
+Revisá la rama y el diff, compilá el paquete afectado y ejecutá la prueba
+relacionada. Podés subir la rama de prueba sin abrir un PR ni esperar la
+suite completa. Para preparar una versión en la Jetson, pedí «prepará este
+commit en staging». El servicio sigue activo con su versión actual hasta
+que pidas el cambio. Ver [pruebas rápidas](docs/agent-development-workflow.md#pruebas-rápidas).
+
 ## Flujo de desarrollo
 
 1. Elegir una unidad del [mapa de migración](docs/migration-map.md).
