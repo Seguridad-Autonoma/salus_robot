@@ -17,8 +17,8 @@ from salus_localization.gps_course_heading import GpsCourseHeading
 from salus_localization.orientation_source_selector import OrientationSourceSelectorNode
 
 
-def exercise():
-    guard = GnssInitializationGuard()
+def exercise(*, guard_factory=GnssInitializationGuard, trial=None):
+    guard = guard_factory()
     guard.mode = 'active'
     course = GpsCourseHeading(parameter_overrides=[
         Parameter('rtk_status_wire_type', value='gnss_rtk_status'),
@@ -48,12 +48,15 @@ def exercise():
     results = {}
     reports = []
     guard.status_pub = type('Recorder', (), {'publish': staticmethod(reports.append)})()
-    for step in range(520):
+    restored = 23 if trial else 16
+    for step in range((restored+10)*20):
         t = step/20
         stamp = rclpy.time.Time(nanoseconds=epoch+step*50_000_000).to_msg()
-        fixed = 4 <= t < 13 or t >= 16
-        speed = .92 if 6 <= t < 13 or t >= 18 else 0.
-        x = .92*(min(7., max(0., t-6))+max(0., t-18))
+        fixed = 4 <= t < 13 or t >= restored
+        speed = .92 if 6 <= t < 13 or t >= restored+2 else 0.
+        x = .92*(min(7., max(0., t-6))+max(0., t-restored-2))
+        if trial:
+            speed, x = trial.trajectory(t)
         # Accumulate initial yaw error through local angular velocity only.
         rate = math.radians(41) if 1 <= t < 2 else 0.
         drive = DriveTelemetry()
@@ -70,7 +73,7 @@ def exercise():
         local.header.stamp = stamp
         local.header.frame_id = 'odom'
         local.child_frame_id = 'base_footprint'
-        local.twist.twist.linear.x = speed
+        local.twist.twist.linear.x = speed+trial.drift(t) if trial else speed
         local.twist.twist.angular.z = rate
         for i in (0, 7, 35):
             local.twist.covariance[i] = .001
@@ -80,18 +83,21 @@ def exercise():
             status = GnssRtkStatus()
             status.header.stamp = stamp
             status.fix_quality = status.RTK_FIXED if fixed else status.RTK_FLOAT
+            if trial:
+                trial.status(status, t)
             pubs['/salus/hardware/gnss_primary/rtk_status'].publish(status)
             spin(.005)
             fix = NavSatFix()
             fix.header.stamp = stamp
-            fix.longitude = x/111320
+            measured = x+trial.bias(t) if trial else x
+            fix.longitude = measured/111320
             fix.position_covariance[0] = fix.position_covariance[4] = .01
             pubs['/salus/gps/fix'].publish(fix)
             spin(.005)
             gps = Odometry()
             gps.header.stamp = stamp
             gps.header.frame_id = 'map'
-            gps.pose.pose.position.x = x
+            gps.pose.pose.position.x = measured
             gps.pose.covariance[0] = gps.pose.covariance[7] = .01
             pubs['/odometry/gps'].publish(gps)
         spin(max(0., start+(step+1)/20-time.monotonic()))
@@ -106,11 +112,13 @@ def exercise():
                   if guard.estimate else None, 'position error', p.last_position_error,
                   'headings', p.accepted_headings, p.last_reason)
             previous = state
+        if trial:
+            trial.record(guard, t, x, ready)
         if ready:
             assert fixed and speed > 0
             assert abs(math.degrees(yaw(guard.estimate.pose.pose.orientation))) <= 5
             assert p.last_position_error <= .5
-            results.setdefault(t >= 16, t)
+            results.setdefault(t >= restored, t)
     assert len(results) == 2, results
     print('first admission times', results)
 

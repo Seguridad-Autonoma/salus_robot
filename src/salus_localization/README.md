@@ -419,3 +419,10 @@ La referencia FLOAT puede prolongarse con IMU y odometría local durante
 un máximo de 2 s. El indicador `visual_propagated` distingue esa fase
 después de 0,6 s sin curso nuevo. La referencia visual caduca al perder
 datos locales o al cambiar de calidad.
+
+### Ensayo de posición FLOAT
+
+[Comparación de confianza gradual](../../docs/migration-evidence/intent/float-position-shadow.md)
+describe el ensayo aislado con dos EKF. Solo el proceso secundario de prueba
+recibe posiciones FLOAT ponderadas. El filtro operativo y los criterios
+de autorización de rutas siguen exigiendo las evidencias originales.
