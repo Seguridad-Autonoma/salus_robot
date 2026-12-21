@@ -99,3 +99,22 @@ does not start capture. The existing coordinator records the main, mobile,
 and rear feeds. When all three authorities confirm idle, the existing
 30-second tail applies unless explicit recording remains enabled.
 End-to-end validation on the Jetson is pending.
+
+## Disk maintenance with free space available · 2026-12-18
+
+The worker previously sorted every camera archive on each two-second
+maintenance loop, even with ample capacity. A read-only Jetson measurement
+found 4,805 files and 134.55 GiB free. Repeating the metadata walk consumed
+180–186 ms of thread CPU per pass. The worker now checks capacity after
+ensuring the root exists and returns with `disk_ok` true at or above 20 GiB.
+Below the threshold it still rechecks capacity before each deletion.
+A disk query error during a tick suspends capture without clearing intent.
+
+Local Humble tests cover both sides of the threshold, recent segments,
+recovery from I/O errors and a loopback WebSocket session using the gateway
+recording dispatcher. A separate trial used temporary generated MP4s in
+three camera directories with simulated disk capacity. All nine survived
+with space available. Under pressure the three old clips were removed.
+The six retained clips were byte-identical and decoded successfully.
+These checks do not cover live camera operation or measure total gateway
+CPU on the Jetson after deployment.

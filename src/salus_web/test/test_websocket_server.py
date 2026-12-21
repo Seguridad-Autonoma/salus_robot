@@ -345,3 +345,50 @@ def test_shared_scan_encoding_and_listener_lifetime(monkeypatch):
         assert not server.has_broadcast_listeners()
 
     asyncio.run(exercise())
+
+
+def test_recording_disk_recovery_over_cockpit_websocket(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from salus_web import recordings
+    from salus_web.ros_gateway import CockpitRosGateway
+
+    class RecordingGateway(FakeGateway):
+        _remote_stop_enabled = False
+        dispatch = CockpitRosGateway.dispatch
+
+    gateway = RecordingGateway()
+    manager = recordings.Recordings({"state_file": str(tmp_path / "state.json"),
+                                     "root": str(tmp_path / "videos")})
+    gateway._recordings = manager
+    usage = SimpleNamespace(free=0)
+    monkeypatch.setattr(recordings.shutil, "disk_usage", lambda _: usage)
+
+    async def scenario():
+        guard = OperatorControlGuard(enabled=True, heartbeat_timeout_s=2.5,
+                                     initially_locked=True, clock=asyncio.get_running_loop().time)
+        server = CockpitWebSocketServer(gateway, OperatorLease(guard), host="127.0.0.1", port=0)
+        await server.start()
+        port = server._server.sockets[0].getsockname()[1]
+        try:
+            async with websockets.connect(f"ws://127.0.0.1:{port}") as ws:
+                await ws.recv()
+
+                async def request(op, key, **fields):
+                    await ws.send(json.dumps(dict(op=op, client_req_id=key, **fields)))
+                    return await _receive_until(ws, lambda m: m.get("client_req_id") == key)
+
+                await request("set_control_lock", "unlock", locked=False)
+                manager.maintain_disk()
+                start = await request("recordings_start", "start")
+                assert start["ok"] and start["manual"] and not start["disk_ok"]
+                usage.free = 20 * 1024**3
+                manager.maintain_disk()
+                status = await request("recordings_status", "status")
+                assert status["ok"] and status["disk_ok"] and status["manual"]
+                assert not any(camera["recording"] for camera in status["cameras"])
+                stop = await request("recordings_stop", "stop")
+                assert stop["ok"] and not stop["manual"]
+        finally:
+            await server.stop()
+
+    asyncio.run(asyncio.wait_for(scenario(), 8.0))

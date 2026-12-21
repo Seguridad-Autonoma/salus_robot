@@ -50,6 +50,10 @@ def generate_launch_description() -> LaunchDescription:
     nav2_no_obstacles_params_file = LaunchConfiguration("nav2_no_obstacles_params_file")
     global_ekf_params_file = LaunchConfiguration("global_ekf_params_file")
     vehicle_io_profile = LaunchConfiguration("vehicle_io_profile")
+    fast_wheels = PythonExpression([
+        "'", vehicle_io_profile, "' == 'legacy' and '", LaunchConfiguration("sim_wheel_hz"),
+        "' == '20'",
+    ])
     compare_legacy_odometry = LaunchConfiguration("compare_legacy_odometry")
     command_input_mode = LaunchConfiguration("command_input_mode")
     capability_profile = LaunchConfiguration("capability_profile")
@@ -80,6 +84,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("experimental_collision_hold", default_value="false"),
             DeclareLaunchArgument("incident_recording", default_value="false"),
             DeclareLaunchArgument("recordings_config", default_value=""),
+            DeclareLaunchArgument("incident_active_queries", default_value="false"),
             DeclareLaunchArgument("incident_root", default_value="runtime/incidents"),
             DeclareLaunchArgument("incident_context_json", default_value=""),
             DeclareLaunchArgument("incident_costmap_max_hz", default_value="0.5"),
@@ -89,12 +94,19 @@ def generate_launch_description() -> LaunchDescription:
                 output="screen", prefix="ionice -c 3",
                 parameters=[{
                     "root": LaunchConfiguration("incident_root"),
+                    "active_queries": ParameterValue(
+                        LaunchConfiguration("incident_active_queries"), value_type=bool,
+                    ),
                     "context_json": LaunchConfiguration("incident_context_json"),
                     "use_sim_time": use_sim_time,
                     "costmap_max_hz": ParameterValue(
                         LaunchConfiguration("incident_costmap_max_hz"), value_type=float,
                     ),
                 }],
+            ),
+            DeclareLaunchArgument(
+                "sim_wheel_hz", default_value="10", choices=["10", "20"],
+                description="Wheel sampling for legacy Ackermann simulation only.",
             ),
             DeclareLaunchArgument(
                 "vehicle_io_profile",
@@ -322,6 +334,8 @@ def generate_launch_description() -> LaunchDescription:
                 {
                     **common,
                     "command_input_mode": command_input_mode,
+                    "enable_wheel_samples": PythonExpression([
+                        "'true' if ", fast_wheels, " else 'false'"]),
                     "remote_stop_state_file": LaunchConfiguration("remote_stop_state_file"),
                     "sim_sensor_profile": sim_sensor_profile,
                     "sim_sensor_seed": sim_sensor_seed,
@@ -345,6 +359,9 @@ def generate_launch_description() -> LaunchDescription:
                 {
                     **common,
                     "odometry_backend": vehicle_io_profile,
+                    "wheel_input_topic": PythonExpression([
+                        "'/controller/wheel_samples' if ", fast_wheels,
+                        " else '/controller/drive_telemetry'"]),
                     "compare_legacy_odometry": compare_legacy_odometry,
                     "imu_source": imu_source,
                     "sim_sensor_profile": sim_sensor_profile,
@@ -473,6 +490,7 @@ def generate_launch_description() -> LaunchDescription:
                     "enable_remote_link_resume": LaunchConfiguration("enable_remote_link_monitor"),
                     "history_path": LaunchConfiguration("web_history_path"),
                     "incident_root": LaunchConfiguration("incident_root"),
+                    "incident_recording": LaunchConfiguration("incident_recording"),
                     "recordings_config": LaunchConfiguration("recordings_config"),
                     "waypoints_file": web_waypoints_file,
                     "telemetry_profile": web_telemetry_profile,

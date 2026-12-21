@@ -37,6 +37,12 @@ al avance sostenido, la reentrada del rectángulo, la dirección real frente a l
 solicitada, los obstáculos móviles y el monitor original con todas sus fuentes.
 No sustituir cmd_vel_safe por una orden calculada a partir de cmd_vel.
 
+## Perfil actual y experimentos históricos
+
+Desde el PR 401, build_polo.sh compila el código de la rama sin aplicar
+parches. Ver docs/SIMULACION_PATRULLA_POLO.md. Para reproducir las variantes
+descritas a continuación usar la revisión histórica dddd269.
+
 ## Arranque sostenido en Gazebo
 
 El script build_polo.sh aplica gazebo-only.patch a una copia de las fuentes
@@ -149,3 +155,57 @@ alternativas indicaban path_healthy unos 45–55 ms después del inicio de cada
 planificador. La marca se toma antes de escribir la captura y responder.
 Distinguir en futuros ensayos el tiempo dentro del callback de la demora
 total observada por Nav2. No aumentar el plazo a partir de esta evidencia.
+
+### Primer reintento por separación
+
+Para aislar la espera del ejecutor, compilar en un directorio nuevo con
+`bash tools/experiments/curved_restart/build_polo.sh "$build" --clearance-retry`.
+El marcador `clearance-retry.enabled` distingue este build. En Gazebo el
+primer reintento por rechazo terminal persistente de separación espera
+como máximo 0,5 s de reloj monotónico si no hay parada por colisión.
+Se mantienen la persistencia de 1,5 s, el freno, los controles de datos y
+el reintento independiente antes de evaluar el desvío. El resto de las
+esperas conserva su configuración. Comparar con un build sin la opción
+manteniendo el mismo valor de `SALUS_POLO_SHORT_DIRECT` en ambos.
+
+### Liberación asíncrona y zona curva
+
+Una orden guardada antes de llegar la validación del arco puede haber
+pasado solo por el rectángulo. El temporizador vuelve a contar los retornos
+del barrido actual sobre la curva autorizada antes de usar esa orden.
+Con tres o más retornos, un barrido ausente, vacío, vencido o en otro
+marco, mantiene la retención. Se vuelve a comprobar la edad de la orden
+tras recorrer el barrido. La validación del arco, el permiso de un uso y
+el resto de los controles siguen siendo necesarios. Los casos de
+`check_rearm.py` prueban ambas vías de liberación en el build aislado.
+
+### Interrupción de la salida por pérdida de dos barridos
+
+Para probar la pérdida justo después de la primera liberación, aplicar
+`launch-scan-gap.patch` en la copia privada después de `gazebo-only.patch`,
+sin combinarlo con `scan-gap.patch`. El receptor experimental descarta
+dos barridos una sola vez. El monitor de Nav2 conserva su entrada.
+Comprobar dos líneas `GAP missing`, la edad en `GAP invalid`, las órdenes
+finales, la inmovilidad y el siguiente permiso antes de evaluar WP37.
+
+Si el barrido deja de ser válido en la fase de salida, la retención
+existente exige un plan posterior al bloqueo y una nueva validación del
+arco. El temporizador puede consumir la autorización para esa misma
+meta con una orden reciente y coincidente. Un cambio de meta o una
+cancelación invalida la salida. Esta variante es exclusiva de Gazebo.
+
+### Plan nuevo al entrar en retención de zona lenta
+
+Solo en el montaje desechable de Gazebo con reloj simulado, Polo y
+rearranque experimental. Al trabar el freno, nav_command_server publica
+una vez el instante del bloqueo en /polo/slow_replan (builtin_interfaces/msg/Time,
+QoS fiable, volátil, profundidad 1). PathHealthNode escucha mientras está
+activa la evidencia de rearranque. Ignora tiempos futuros, de un segundo o
+más, duplicados, ausencia de candidato y planes posteriores al bloqueo.
+
+El aviso invalida el candidato anterior y pide REPLAN en la siguiente
+evaluación ACTIVE. Se conserva el ciclo normal del árbol, sin cancelar la
+misión ni liberar el freno. Si falta el aviso sigue disponible la recuperación
+normal. Comparar SLOW_REPLAN requested y accepted, el primer SALUS_PLAN
+posterior, el sello del nuevo plan, SLOW_RESTART released y el movimiento
+físico. Una parada breve sin SLOW_RESTART held no activa este mecanismo.

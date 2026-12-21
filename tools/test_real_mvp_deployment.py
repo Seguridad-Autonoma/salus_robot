@@ -44,6 +44,7 @@ class DeploymentContractTests(unittest.TestCase):
         self.assertIn("--device /dev/ttyUSB0", text)
         self.assertIn("ros2 launch salus_bringup real_mvp.launch.py", text)
         self.assertIn("ntrip_config_path:=${ntrip_config_container}", text)
+        self.assertIn("real_rolling_horizon:=${SALUS_REAL_ROLLING_HORIZON}", text)
         self.assertIn("serial_port:=${SALUS_SERIAL_PORT}", text)
         self.assertIn("patrol_runtime_dir:=${SALUS_PATROL_RUNTIME_DIR}", text)
         self.assertIn(
@@ -55,6 +56,35 @@ class DeploymentContractTests(unittest.TestCase):
         self.assertIn("camera_presets_file:=${SALUS_CAMERA_PRESETS_FILE}", text)
         self.assertNotIn("password", text.lower())
         self.assertNotIn("--privileged", text)
+
+    def test_rolling_default_and_override_with_fake_runtime(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            start = root / "tools" / START.name
+            start.parent.mkdir()
+            start.write_bytes(START.read_bytes())
+            runtime = start.with_name("real_runtime_exec.sh")
+            runtime.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            runtime.chmod(0o755)
+            config = root / "src" / "fixture.yaml"
+            config.parent.mkdir()
+            config.touch()
+            for value, expected in ((None, "true"), ("false", "false"),
+                                    ("true", "true"), ("invalid", None)):
+                with self.subTest(value=value):
+                    env = {"PATH": os.defpath, "SALUS_BATTERY_SERIAL_PORT": "fixture",
+                           "SALUS_NTRIP_CONFIG_PATH": str(config)}
+                    if value is not None:
+                        env["SALUS_REAL_ROLLING_HORIZON"] = value
+                    result = subprocess.run(["bash", str(start)], env=env,
+                                            capture_output=True, text=True)
+                    if expected is None:
+                        self.assertEqual(result.returncode, 2)
+                        self.assertEqual(result.stdout, "")
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertIn(f"real_rolling_horizon:={expected}",
+                                      result.stdout.splitlines())
 
     def test_real_runtime_waits_for_clock_sync_before_launch(self) -> None:
         runtime = ROOT / "tools/real_runtime_exec.sh"

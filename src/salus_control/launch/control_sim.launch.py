@@ -36,6 +36,7 @@ def generate_launch_description() -> LaunchDescription:
     return LaunchDescription(
         [
             DeclareLaunchArgument("use_sim_time", default_value="false"),
+            DeclareLaunchArgument("enable_wheel_samples", default_value="false"),
             DeclareLaunchArgument("remote_stop_state_file", default_value=""),
             DeclareLaunchArgument(
                 "command_input_mode", default_value="legacy_cmd_vel"
@@ -75,6 +76,8 @@ def generate_launch_description() -> LaunchDescription:
                     {
                         "use_sim_time": ParameterValue(use_sim_time, value_type=bool),
                         "transport_backend": "sim_gazebo",
+                        "enable_wheel_samples": ParameterValue(
+                            LaunchConfiguration("enable_wheel_samples"), value_type=bool),
                         "remote_stop_state_file": LaunchConfiguration("remote_stop_state_file"),
                         "command_input_mode": command_input_mode,
                         "serial_port": "/dev/null",

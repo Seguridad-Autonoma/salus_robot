@@ -22,8 +22,13 @@ class Archive:
                  archive_bytes=10 << 30, free_bytes=10 << 30, context=None, required_topics=()):
         self.root = Path(root)
         self.ring = self.root / "ring"
-        self.incidents = self.root / "incidents"
         self.ring.mkdir(parents=True, exist_ok=True)
+        self.active = self.root / "active"
+        self.active.mkdir(exist_ok=True)
+        # A crash between writing the marker and rename leaves a sealed bag.
+        for marker in self.active.glob("*/segment.json"):
+            marker.parent.rename(self.ring / marker.parent.name)
+        self.incidents = self.root / "incidents"
         self.incidents.mkdir(exist_ok=True)
         self.pre, self.post = pre * NS, post * NS
         self.ring_bytes, self.archive_bytes, self.free_bytes = ring_bytes, archive_bytes, free_bytes
@@ -80,6 +85,10 @@ class Archive:
     def add(self, folder, info):
         path = folder / "segment.json"
         write_json(path, info)
+        if folder.parent == self.active:
+            sealed = self.ring / folder.name
+            folder.rename(sealed)
+            path = sealed / path.name
         self.segments.append(path)
         self.preserve()
         self.trim_ring(info["end_ns"])
@@ -127,6 +136,14 @@ class Archive:
             key=lambda span: span["start_ns"],
         )
         coverage, dropped, gaps = {}, {}, []
+        reasons, map_issues = {}, {}
+
+        def accumulate(target, details):
+            for topic, counts in details.items():
+                bucket = target.setdefault(topic, {})
+                for reason, count in counts.items():
+                    bucket[reason] = bucket.get(reason, 0) + count
+
         cursor = info["start_ns"]
         for span in spans:
             if span["start_ns"] > cursor + NS // 4:
@@ -136,13 +153,17 @@ class Archive:
                 old = coverage.setdefault(topic, dict(first_ns=data["first_ns"], last_ns=0, count=0))
                 old["last_ns"] = max(old["last_ns"], data["last_ns"])
                 old["count"] += data["count"]
+            accumulate(reasons, span.get("drop_reasons", {}))
+            accumulate(map_issues, span.get("map_issues", {}))
             for topic, count in span["drops"].items():
+                if topic not in span.get("drop_reasons", {}):
+                    accumulate(reasons, {topic: {"unspecified": count}})
                 dropped[topic] = dropped.get(topic, 0) + count
         if cursor < info["end_ns"] - NS // 4:
             gaps.append([cursor, info["end_ns"]])
         missing = sorted(self.required_topics - coverage.keys())
-        info.update(status="partial" if issue or gaps or dropped or missing else "available",
-                    missing_topics=missing,
+        info.update(status="partial" if issue or gaps or dropped or missing or map_issues else "available",
+                    missing_topics=missing, drop_reasons=reasons, map_issues=map_issues,
                     coverage=coverage, drops=dropped, gaps_ns=gaps,
                     actual_start_ns=spans[0]["start_ns"] if spans else None,
                     actual_end_ns=spans[-1]["end_ns"] if spans else None)

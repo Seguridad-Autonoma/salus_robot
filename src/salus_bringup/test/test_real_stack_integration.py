@@ -16,7 +16,7 @@ import pytest
 
 _DOMAIN_ID = os.environ.get(
     "SALUS_REAL_STACK_INTEGRATION_DOMAIN_ID",
-    str(20 + (os.getpid() % 180)),
+    str(20 + (os.getpid() % 10)),
 )
 
 rclpy = pytest.importorskip("rclpy")
@@ -342,6 +342,7 @@ def _start_launch(
     command: tuple[str, ...], log_path: Path, domain_id: int,
 ) -> tuple[subprocess.Popen, object]:
     environment = os.environ.copy()
+    environment.pop("SALUS_EARLY_OCCUPIED_BYPASS", None)
     environment["ROS_DOMAIN_ID"] = str(domain_id)
     environment["RCUTILS_COLORIZED_OUTPUT"] = "0"
     log_handle = log_path.open("w", encoding="utf-8")
@@ -421,7 +422,8 @@ def _run_integration(log_root: Path, runtime_dir: Path, turn_profile: str) -> No
             "use_keepout:=true",
             f"zones_runtime_dir:={runtime_dir}",
             f"patrol_turn_profile:={turn_profile}",
-            *(("route_preference:=false",) if turn_profile == "standard" else ()),
+            *(("route_preference:=false", "early_occupied_bypass:=false")
+              if turn_profile == "standard" else ()),
         )
         processes.append(_start_launch(navigation_command, log_root / "navigation.log", domain_id))
 
@@ -526,6 +528,9 @@ def _run_integration(log_root: Path, runtime_dir: Path, turn_profile: str) -> No
             ("nav_command_server", "optional_prefix_bt"),
             ("nav_command_server", "experimental_collision_restart"),
             ("path_health", "experimental_restart_evidence"),
+            ("route_executor", "early_occupied_bypass"),
+            ("route_executor", "route_execution_mode"),
+            ("route_executor", "nav_goal_horizon_m"),
             ("route_executor", "preview_patrol_entry"),
             ("route_executor", "require_route_preference_ack"),
             ("global_costmap/global_costmap", "route_preference_layer.enabled"),
@@ -538,9 +543,13 @@ def _run_integration(log_root: Path, runtime_dir: Path, turn_profile: str) -> No
             future = client.call_async(GetParameters.Request(names=[param]))
             harness.wait_for(lambda: future.done(), 5.0, f"{param} response")
             value, = future.result().values
-            if param in ("preview_patrol_entry", "route_preference_layer.enabled",
-                         "require_route_preference_ack"):
+            if param in ("early_occupied_bypass", "preview_patrol_entry",
+                         "route_preference_layer.enabled", "require_route_preference_ack"):
                 assert value.bool_value == (turn_profile == "r3")
+            elif param == "route_execution_mode":
+                assert value.string_value == "adaptive_dense"
+            elif param == "nav_goal_horizon_m":
+                assert value.double_value == 120.0
             elif param == "optional_prefix_bt":
                 assert value.string_value.endswith("/navigation_optional_prefix.xml")
                 assert Path(value.string_value).is_file()
@@ -557,6 +566,16 @@ def _run_integration(log_root: Path, runtime_dir: Path, turn_profile: str) -> No
             else:
                 assert value.double_value == 1.6
 
+        if turn_profile == "r3":
+            # Check discovery without requesting a hold or dispatching a goal.
+            harness.wait_for(
+                lambda: "/nav_command_server/hold_for_early_bypass"
+                in dict(harness.get_service_names_and_types())
+                and _publishers(harness, "/route_executor/bypass_permit") == {"route_executor"}
+                and harness.count_subscribers("/route_executor/bypass_permit") >= 1,
+                5.0,
+                "early occupied bypass hold and permit endpoints",
+            )
         assert harness.count_publishers("/clock") == 0
         assert _publishers(harness, "/cmd_vel_safe") == {"collision_monitor"}
         assert _publishers(harness, "/cmd_vel_final") == {"nav_command_server"}

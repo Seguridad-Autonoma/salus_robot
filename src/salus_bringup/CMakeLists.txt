@@ -10,6 +10,7 @@ if(BUILD_TESTING)
   ament_add_pytest_test(
     test_georeferenced_patrol_tool test/test_georeferenced_patrol_tool.py)
   ament_add_pytest_test(test_sim_operational_launch test/test_sim_operational_launch.py)
+  ament_add_pytest_test(test_polo_renderer test/test_polo_renderer.py)
   ament_add_pytest_test(test_integration_probe test/test_integration_probe.py)
   ament_add_pytest_test(test_lifecycle_readiness_probe test/test_lifecycle_readiness_probe.py)
   ament_add_pytest_test(test_smoke_runtime test/test_smoke_runtime.py)
@@ -26,6 +27,8 @@ if(BUILD_TESTING)
   ament_add_pytest_test(
     test_real_gnss_antenna_native test/test_real_gnss_antenna_native.py TIMEOUT 75)
   ament_add_pytest_test(test_real_mvp_launch test/test_real_mvp_launch.py)
+  ament_add_pytest_test(
+    test_early_occupied_bypass_launch test/test_early_occupied_bypass_launch.py)
   ament_add_pytest_test(
     test_rtk_gnss_observation_launch test/test_rtk_gnss_observation_launch.py)
   ament_add_pytest_test(

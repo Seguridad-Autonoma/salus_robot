@@ -27,3 +27,92 @@ validación inicial corresponde a simulación y reproducción offline.
 - La comparación corresponde a una misión simulada de laboratorio. La carga
   sostenida y la cobertura funcionan como criterios de aceptación para una
   ventana física posterior.
+
+## Continuidad y atribución de pérdidas · 17/12/2026
+
+La reproducción de dos parches en segmentos sucesivos perdía el primero
+porque al rotar se volvía a insertar la cuadrícula original. El control de
+regresión falló para ambos mapas antes de la corrección. La nueva prueba
+SQLite verifica dos rotaciones y la lectura del bag ensamblado. Los tests
+también separan los parches conservados pero inutilizables de los mensajes
+descartados, y agregan segmentos con y sin diagnóstico de causas.
+
+- [Rotación y reproducción](../../../src/salus_incident/test/test_map_continuity.py)
+- [Pérdidas y manifiestos mixtos](../../../src/salus_incident/test/test_losses.py)
+- [Semántica y límites](../../../src/salus_incident/README.md)
+
+La validación local incluye la ventana sintética de 17 minutos y el smoke
+de ruta con y sin grabación en contenedores aislados. No modifica las
+autoridades de movimiento ni acredita la carga sostenida en la Jetson.
+
+### Coste del ejecutor en Humble
+
+Con 45 lectores crudos, dos corridas de 2000 ciclos de espera sin datos
+por variante (orden ABBA, reloj CPU del hilo) dieron 502 y 495 µs antes,
+273 y 299 µs después. El ejecutor pasó de 47 a 7 entidades de espera
+adicionales. Se omite únicamente el aviso automático de QoS incompatible
+para lectores best-effort volátiles con los demás requisitos por defecto.
+Los lectores fiables y transitorios conservan los avisos. Se mantienen
+tópicos, profundidad, políticas de entrega y diagnóstico del archivo.
+
+Este ensayo mide preparación de la espera. No determina por sí solo la
+causa del p99 de comandos ni acredita rendimiento de la misión o del robot.
+
+### Recepción tardía de la grilla global en la Jetson
+
+El 18/12/2026, con el robot detenido, los 11 segmentos que intersectaban
+la ventana de cinco minutos incluyeron 589 parches globales sin base.
+Nav2 ofrecía la grilla con entrega fiable y durabilidad transitoria local.
+El lector volátil podía perder la publicación inicial. Un lector tardío
+fiable con durabilidad transitoria local recuperó la grilla de 1200 × 1200
+con una marca de origen de unos 437 segundos antes. Los parches observados
+tenían marca cero. El perfil estricto nuevo se limita al mapa global
+completo, con profundidad 1. Los resultados anteriores sobre el número de
+entidades del ejecutor corresponden a la revisión previa.
+
+Una copia temporal del grabador, limitada a los dos tópicos globales y sin
+consultas activas, escribió cuatro segmentos en la Jetson con Cyclone DDS.
+Se verificaron las tres bases derivadas contra una reconstrucción independiente
+de las celdas. Se aplicaron 66 parches sin marca. Otro llegó antes de la base
+y se conservó con diagnóstico `missing_base`. Los tópicos no comparten una
+garantía de orden de llegada. El grabador evita reordenar esos mensajes sin
+evidencia de que el parche sea posterior a la grilla.
+
+La copia corrió con prioridad nice 10. Se conserva la llamada del ejecutable
+y se retira el incremento extra de los lanzamientos. Esta prueba no mide
+el consumo del grabador completo ni la cadencia de comandos en movimiento.
+
+## Interrupción de SQLite y aviso al operador
+
+En una patrulla el escritor terminó con SQLITE_BUSY y el proceso ROS
+siguió vivo. El último manifiesto quedó parcial. Un lector de una bolsa
+activa coincidió en el tiempo, sin prueba de qué proceso tenía el bloqueo.
+En Humble, con dos filas ya insertadas y un cursor SQLite de solo lectura
+a medio consumir, la siguiente escritura de rosbag2 produce el mismo error
+5. Tras cerrar el cursor se puede escribir otra vez en la misma bolsa.
+
+Objetivo de regresión. Mantener el escritor y la ventana del incidente,
+aislar los archivos abiertos, contabilizar pérdidas y avisar a Cockpit al
+faltar escrituras. Probar bloqueo breve y sostenido con SQLite real,
+silencio del proceso, vuelta del flujo y reconexión. La confirmación de
+escritura no acredita integridad de sensores ni persistencia ante corte
+de energía. Sin validación física.
+
+### Verificación en PC con Humble
+
+- En la prueba con lector SQLite real, al liberar pronto el cursor quedan
+  las cuatro filas originales una sola vez. Con el cursor retenido se
+  conserva el prefijo, se marca un descarte y se escribe en el nuevo
+  segmento aun antes de liberar el lector antiguo.
+- Registrar un tópico durante la contención tiene una semántica distinta.
+  El escritor de Humble puede recordar el nombre aunque el plugin no haya
+  creado la fila. Hay una prueba que exige la siguiente muestra en una
+  bolsa nueva. También se inyectó una falla al emitir el aviso para
+  comprobar que la grabación sigue.
+- Con grabador y puente conectados por DDS en un contenedor sin red
+  externa se observó la secuencia de fallo y recuperación tanto por
+  contención como al interrumpir y reanudar la entrada de mensajes.
+  El servicio de telemetría de Cockpit procesó los eventos y la alerta de
+  estado al reconectar. Se verificó el contrato de datos, sin prueba visual.
+- El ensayo sintético de 17 minutos completó captura y replay. El smoke
+  web validó la composición con la grabación opcional desactivada.

@@ -116,7 +116,9 @@ class BlockedRecoveryPolicy:
     """Classify observations and own the single retry budget for a mission."""
 
     def __init__(self, *, persistence_s: float = 1.5,
-                 retry_wait_s: float = 5.0, max_attempts: int = 3) -> None:
+                 retry_wait_s: float = 5.0, max_attempts: int = 3,
+                 short_clearance_retry: bool = False) -> None:
+        self.short_clearance_retry = short_clearance_retry
         self.persistence_s = max(0.0, float(persistence_s))
         self.retry_wait_s = max(0.0, float(retry_wait_s))
         self.max_attempts = max(0, int(max_attempts))
@@ -204,7 +206,12 @@ class BlockedRecoveryPolicy:
             self.state = RecoveryState.NEEDS_OPERATOR
             return self._decision(now, RecoveryAction.CANCEL_AND_BRAKE)
         self.state = RecoveryState.WAITING_RETRY
-        self._retry_at = now + self.retry_wait_s
+        # Gazebo experiment: keep the separate retry and its admission checks.
+        delay = self.retry_wait_s
+        if (self.short_clearance_retry and self.attempt == 0 and not observation.collision_stop
+                and reason == "candidate_invalid:clearance_degraded"):
+            delay = min(delay, 0.5)
+        self._retry_at = now + delay
         return self._decision(now, RecoveryAction.CANCEL_AND_BRAKE)
 
     def defer_retry_for_data(self, *, now_s: float, reason: str) -> RecoveryDecision:

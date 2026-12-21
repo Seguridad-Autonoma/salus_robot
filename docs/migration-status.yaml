@@ -36,12 +36,20 @@ components:
     evidence:
       - docs/migration-evidence/intent/navigation-incidents.md
       - tools/incident_sim_fixture.py
+      - src/salus_incident/test/test_map_continuity.py
+      - src/salus_incident/test/test_losses.py
+      - src/salus_incident/test/test_contention.py
+      - src/salus_incident/test/test_archive.py
+      - src/salus_web/test/test_incident_watch.py
     note: Optional. Real deployment and Jetson resource acceptance remain pending.
   early_occupied_waypoint_bypass:
     source: PatrullaSencillaPolo incident 2026-12-13, occupied checkpoint 22
     target: salus_navigation route executor bypass and successor heading
     state: ported
     evidence:
+      - docs/migration-evidence/intent/occupied-suffix.md
+      - docs/migration-evidence/wp2-continuity/README.md
+      - src/salus_bringup/test/test_real_stack_integration.py
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass.md
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-followup.md
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-invalidation-followup-2026-12-14.md
@@ -61,6 +69,10 @@ components:
       - src/salus_navigation/test/test_blocked_waypoint.py
       - tools/test_real_runtime_container_identity.py
     note: >-
+      WP2 continuity after early confirmed occupancy is ported. Gazebo
+      exercised open and blocked exits. Real launches default to early
+      bypass with explicit opt-out. Effective field settings and physical
+      braking with this revision remain unverified.
       Corrected offline V0–V4 comparison (10 repetitions per scenario), audited
       bypass with successor yaw, both incident-pose replays through WP24, one
       full simulated 51-checkpoint circuit and footprint-margin visualization
@@ -554,6 +566,7 @@ components:
     evidence:
       - src/salus_simulation/launch/motion_sim.launch.py
       - tools/smoke_motion_sim.sh
+      - docs/migration-evidence/intent/gpu-simulation-guard.md
     note: Ackermann motion plus reduced GPS/LiDAR simulation are ported. Legacy A/B characterization remains pending.
   localization:
     source: navegacion_gps
@@ -572,6 +585,8 @@ components:
       - docs/migration-evidence/intent/heading-innovation-investigation-2026-10-14.md
       - docs/migration-evidence/intent/gnss-recapture-initialization.md
       - docs/migration-evidence/intent/gnss-field-heading-readiness.md
+      - docs/migration-evidence/intent/gnss-auto-release.md
+      - docs/migration-evidence/intent/manual-gnss-alignment.md
       - src/salus_localization/salus_localization/sim_geodesy.py
       - tools/gnss_initialization/check_distant_gps.py
     note: Local and global simulation localization are ported, including deterministic GPS profiles, fixed datum, /fromLL, map-to-odom EKF, RTK/course-heading gates and stationary gates. Simulation explicitly selects one local IMU and one global orientation source without fallback; only imu_primary is produced, while external_heading uses a ground-truth fixture. The global EKF and navsat_transform share the selected heading, and stationary local yaw is diagnostic rather than a second absolute source. Simulation can select legacy or canonical vehicle odometry while preserving one main authority. Strong-turn course GPS gating and timestamp/window regressions are ported; heading gating alone did not improve global yaw. Simulation GNSS position now compensates the TF antenna mount using timestamp-aligned map heading and propagated uncertainty, with clean and independent_nominal turn comparisons. Physical mounts, Pixhawk/PCB adapters, dual-GNSS semantics, real-bag parity and calibration remain pending.
@@ -645,8 +660,12 @@ components:
       - docs/migration-evidence/intent/radial-throughput-320-2026-10-14.md
       - docs/migration-evidence/radial-throughput-320-2026-10-14.md
       - src/salus_perception/test/test_cloud_xyz_points.py
+      - docs/migration-evidence/lidar-wp36-2026-12-18.md
+      - src/salus_perception/test/test_scan_ground_filter_adapter.py
     note: >-
       Reduced 8-channel Gazebo model and 3D local pipeline are ported.
+      Gazebo and the real launch use the native radial classifier. The WP36
+      simulation compares processing time and obstacle output on the PC.
       Historical radial ground policy is wired into the real perception launch.
       Issue 320 stationary Jetson measurements showed approximately 7 Hz output
       for 10 Hz input with 13k-point clouds; direct structured XYZ conversion
@@ -690,6 +709,15 @@ components:
     state: ported
     evidence:
       - docs/migration-evidence/intent/navigation-cancel-arbitration.md
+      - docs/migration-evidence/intent/straight-route-pairs.md
+      - docs/migration-evidence/intent/rolling-horizon-sim.md
+      - src/salus_navigation/test/test_rolling_horizon.py
+      - src/salus_navigation/test/test_rolling_protection.py
+      - src/salus_navigation/test/test_real_rolling_horizon.py
+      - src/salus_bringup/test/test_real_mvp_launch.py
+      - tools/test_real_mvp_deployment.py
+      - src/salus_navigation_bt/test/test_rolling_clock.cpp
+      - src/salus_navigation/test/test_straight_windows.py
       - src/salus_navigation/test/test_nav_goal_cancellation.py
       - docs/migration-evidence/intent/issue-315-loop-anchor-direction.md
       - docs/migration-evidence/intent/polo-navigation-defaults.md
@@ -835,6 +863,12 @@ components:
       - src/salus_bringup/launch/sim_operational.launch.py
       - docs/migration-evidence/intent/canonical-command-motion-composition.md
       - docs/migration-evidence/intent/sim-operational-bringup.md
+      - docs/migration-evidence/intent/polo-renderer.md
+      - tools/polo/renderer.sh
+      - src/salus_perception/test/test_classifier_defaults.py
+      - src/salus_navigation/test/test_polo_replan.py
+      - src/salus_navigation/test/test_polo_retry.py
+      - src/salus_navigation/test/test_shared_patrol_recovery.py
       - tools/smoke_integration_sim.sh
       - tools/smoke_sim_operational.sh
       - tools/smoke_operational_persistence.sh

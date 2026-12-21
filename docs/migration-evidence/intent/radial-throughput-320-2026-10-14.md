@@ -49,3 +49,13 @@ deployment. Preserve private configuration and runtime state, retain original
 image/manifest/source for rollback, and inspect effective versions/config after
 restart. Record the resulting stationary metrics in the companion evidence;
 do not claim >=10 Hz from disconnected profiling alone.
+
+## Gazebo WP36 follow-up, 2026-12-18
+
+Measure each stage under autonomous patrol before enabling the existing
+native classifier in lidar_sim.launch.py. Use the same persistent obstacle,
+wheel odometry at 20 Hz and five-scan consumer history without intentional
+loss. Preserve timestamps, frame, ordering, NaN handling and obstacle
+coordinates. Require byte equality for serialized obstacle clouds and record
+the full navigation result separately from filter timing. Keep the standalone
+node default and hardware profiles unchanged.

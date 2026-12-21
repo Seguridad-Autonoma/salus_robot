@@ -22,6 +22,8 @@ config = yaml.safe_load(Path(sys.argv[1]).read_text())
 use_sim_time(config)
 params = config["global_costmap"]["global_costmap"]["ros__parameters"]
 if os.environ.get("SALUS_POLO_CONSOLIDATED") == "true":
+    if os.environ.get("SALUS_POLO_SHORT_DIRECT") == "true":
+        config["planner_server"]["ros__parameters"]["DirectCandidate"] = {"max_planning_time": 0.5}
     config["local_costmap"]["local_costmap"]["ros__parameters"]["publish_frequency"] = 5.0
     config["planner_server"]["ros__parameters"]["GridBased"]["cost_penalty"] = 3.5
     config["controller_server"]["ros__parameters"]["FollowPath"]["desired_linear_vel"] = 1.333
@@ -37,6 +39,11 @@ while IFS= read -r arg || [[ -n "$arg" ]]; do
     *) args+=("$arg") ;;
   esac
 done < "$args_file"
+# RViz has already started with its own display. Gazebo uses EGL offscreen.
+if [[ ${SALUS_POLO_RENDERER:-} == nvidia ]]; then
+    unset DISPLAY LIBGL_ALWAYS_SOFTWARE
+    export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
+fi
 export SALUS_DIRECT_PATH_PROBE=true
 exec ros2 launch salus_bringup sim_operational.launch.py "${args[@]}" \
   headless:=true rviz:=false runtime_dir:="$runtime" nav2_params_file:="$profile" \

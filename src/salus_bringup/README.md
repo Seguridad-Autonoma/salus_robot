@@ -159,6 +159,19 @@ Con Gazebo y RViz visibles:
 El helper también carga automáticamente ROS dentro del contenedor. Para CI o
 depuración sin ventanas se puede usar `./tools/sim.sh --headless`.
 
+En Linux x86_64, los lanzadores `sim.sh`, `sim_operational.sh` y Polo prefieren
+NVIDIA si la imagen abre un contexto OpenGL mediante EGL. Si la comprobación
+falla, usan llvmpipe con dos hilos. Para comparar, anteponer
+`SALUS_POLO_RENDERER=cpu` o `SALUS_POLO_RENDERER=nvidia` al comando. Esta última
+opción exige que la comprobación tenga éxito. Con ventana también se requiere
+un servidor X compatible con NVIDIA. Confirmar el dispositivo efectivo en
+`GL_RENDERER` del registro de OGRE. Los comandos directos de ROS no montan
+dispositivos del host.
+
+El clasificador radial de suelo usa C++ en ambos perfiles de renderizado,
+igual que en el lanzamiento real del RS16. En Gazebo la GPU genera la nube
+simulada. En el robot la nube viene del sensor.
+
 Para control manual desde el host: `./tools/cmd_vel_sim.sh straight`, `left`,
 `right` o `brake`. La shell de diagnóstico `./tools/shell.sh` usa el mismo
 contenedor que la simulación.

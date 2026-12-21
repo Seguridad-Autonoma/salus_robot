@@ -143,6 +143,44 @@ def _clean_paths(paths: Iterable[str]) -> tuple[str, ...]:
     return tuple(sorted(set(cleaned)))
 
 
+def essential_path(path: str) -> bool:
+    """Only known non-structural changes can bypass the Humble build."""
+    file = Path(path)
+    if path in FAST_ONLY_FILES or (file.parent == Path("docs") and file.suffix == ".md"):
+        return True
+    if path == "docs/migration-status.yaml" or (
+        path.startswith("docs/migration-evidence/") and file.suffix == ".md"
+    ):
+        # This contract is read by a bringup test.
+        return not path.endswith("/camera-ptz-real-runtime-20260907.md")
+    if path.startswith("src/salus_") and file.name == "README.md":
+        return True
+    if path.startswith("docs/migration-evidence/") and file.suffix in {".png", ".jpg"}:
+        return True
+    if path in {"tools/benchmark_web_bridge.py", "tools/probe_waypoint_bypass.py"}:
+        return True
+    if file.suffix != ".py":
+        return False
+    if path.startswith(("tools/experiments/", "tools/obstacles/", "tools/polo/")):
+        return True
+    if path.startswith((
+        "src/salus_web/salus_web/", "src/salus_incident/salus_incident/",
+        "src/salus_evaluation/salus_evaluation/",
+    )):
+        return True
+    if file.parent == Path("src/salus_navigation/salus_navigation"):
+        return file.stem in {
+            "navigation_profiles", "patrol_domain", "patrol_store", "plan_regression",
+            "planner_failure", "route_geometry", "route_model", "route_progress",
+            "nav_snapshot_server", "route_executor_node", "route_chunker",
+            "route_anchor", "route_preparation", "snapshot_renderer",
+        }
+    return path.startswith((
+        "src/salus_web/test/", "src/salus_incident/test/",
+        "src/salus_evaluation/test/", "src/salus_navigation/test/",
+    )) and file.name.startswith("test_")
+
+
 def classify(
     paths: Iterable[str],
     *,
@@ -173,6 +211,17 @@ def classify(
             changed_files=changed,
             reasons=("no changed files were available; conservative FULL CI fallback",),
             context=context,
+        )
+
+    if context == "pr":
+        protected = [path for path in changed if not essential_path(path)]
+        if not protected:
+            return Selection("ESSENTIAL", False, frozenset(), changed,
+                             ("Standalone PR checks selected for these paths",), context)
+        return Selection(
+            "FULL", True, universe, changed,
+            tuple(f"{path}: protected or unclassified path requires Humble" for path in protected),
+            context,
         )
 
     selected: set[str] = set()
@@ -254,9 +303,27 @@ def classify(
     )
 
 
+def smoke_groups(selection: Selection) -> list[dict[str, str]]:
+    selected, _ = _smoke_lists(selection)
+    if selection.context == "pr":
+        return [{"id": "essential-ros", "scenarios": " ".join(selected)}] if selected else []
+    if selection.context == "full":
+        return [{"id": name, "scenarios": name} for name in selected]
+    # Alternate in registry order to separate integration and navigation.
+    return [
+        {"id": f"group-{i + 1}", "scenarios": " ".join(selected[i::2])}
+        for i in range(min(2, len(selected)))
+    ]
+
+
 def outputs(selection: Selection) -> dict[str, str]:
     selected, _ = _smoke_lists(selection)
+    if selection.context == "pr" and selection.full_ci and not selected:
+        raise ValueError("A protected PR must run the Humble job")
     data = {
+        "run_build": str(selection.context != "pr" or selection.full_ci).lower(),
+        "run_build_unit": str(selection.context != "pr").lower(),
+        "group_matrix": json.dumps({"include": smoke_groups(selection)}, separators=(",", ":")),
         "classification": selection.classification,
         "full_ci": str(selection.full_ci).lower(),
         "run_simulation_core": str(selection.run_simulation_core).lower(),
@@ -286,11 +353,9 @@ def _write_summary(path: str, selection: Selection) -> None:
         handle.write("## Change-aware CI selection\n\n")
         handle.write(f"- Classification: {selection.classification}\n")
         handle.write(f"- FULL CI fallback: {str(selection.full_ci).lower()}\n")
-        handle.write(
-            "- Jobs: build-unit always; "
-            + (f"{len(selected)} smoke matrix job(s)" if selected else "smoke matrix skipped")
-            + "\n"
-        )
+        handle.write(f"- Build required: {outputs(selection)['run_build']}\n")
+        for group in smoke_groups(selection):
+            handle.write(f"- {group['id']}: {group['scenarios']}\n")
         handle.write("- Selected smokes: " + (", ".join(selected) or "_none_") + "\n")
         handle.write("- Skipped smokes: " + (", ".join(skipped) or "_none_") + "\n\n")
         handle.write("### Changed files\n\n")

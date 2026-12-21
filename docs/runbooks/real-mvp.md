@@ -172,10 +172,12 @@ frenado físico son tres observaciones distintas.
 
 ## Salto supervisado de un checkpoint ocupado
 
-`SALUS_EARLY_OCCUPIED_BYPASS` habilita el salto anticipado y por defecto es
-`false`. Para conservar una habilitación de campo, establecerla explícitamente
-en la configuración persistente del servicio y verificar ambos parámetros en
-`/route_executor` después del reinicio autorizado.
+El servicio real y los lanzadores reales usan
+`SALUS_EARLY_OCCUPIED_BYPASS=true` por defecto. Al actualizar una instalación
+que no define la variable, el próximo arranque autorizado habilitará el
+salto anticipado y la continuidad de la ventana. Un valor persistente
+`false` conserva la desactivación. Revisar la configuración antes del
+cambio y verificar los parámetros efectivos después del arranque.
 
 `SALUS_WAYPOINT_OCCUPANCY_BYPASS` acepta `true` o `false` y por defecto
 es `true`. El cambio se aplica en un reinicio autorizado con Rover detenido,
@@ -188,6 +190,74 @@ ocupación confirmada y un plan alternativo admitido mientras el Rover sigue
 retenido. El historial identifica una omisión completada con
 `ROUTE_CHECKPOINT_SKIPPED` y motivo `WAYPOINT_OCCUPIED`. Para revertir,
 configurar `false` y reiniciar el servicio con las mismas condiciones.
+
+### Continuidad D en el robot
+
+El mismo ejecutor de rutas implementa la continuidad en simulación y
+en el perfil real. No hay un parámetro D. El salto anticipado incluye la
+continuidad cuando se confirma la ocupación y quedan sucesores elegibles.
+También se requiere evidencia de ocupación habilitada. El perfil de giro R3
+es independiente. Para desactivar el salto completo antes del despliegue,
+configurar `SALUS_EARLY_OCCUPIED_BYPASS=false` en el entorno persistente
+o pasar `early_occupied_bypass:=false` en un lanzamiento manual.
+Conservar los ajustes de campo al actualizar.
+
+**Antes de habilitar movimiento.** Registrar el SHA, la imagen, el
+workspace y los valores efectivos previos. Preparar un staging separado
+con el procedimiento de este runbook. Con autorización para la prueba,
+usar `SALUS_EARLY_OCCUPIED_BYPASS=true`,
+`SALUS_WAYPOINT_OCCUPANCY_BYPASS=true` y `SALUS_ROUTE_PREFERENCE=true`
+en el entorno persistente. Después del reinicio autorizado, con el rover
+inmovilizado y sin misión, consultar desde el contenedor del servicio.
+
+```bash
+ros2 param get /route_executor early_occupied_bypass
+ros2 param get /route_executor experimental_waypoint_occupancy_evidence
+ros2 param get /route_executor require_route_preference_ack
+ros2 param get /route_executor route_execution_mode
+ros2 param get /route_executor nav_goal_horizon_m
+ros2 param get /route_executor use_sim_time
+ros2 param get /nav_command_server experimental_collision_hold
+ros2 service type /nav_command_server/hold_for_early_bypass
+ros2 topic info /route_executor/bypass_permit --verbose
+```
+
+Para reproducir el perfil se esperan tres booleanos verdaderos,
+`adaptive_dense`, 120 m, reloj simulado desactivado y retención activada.
+Comprobar servicio `std_srvs/srv/Trigger`, publicador `route_executor` y
+suscriptor `nav_command_server`. No invocar el servicio para comprobarlo.
+El permiso se publica durante la maniobra. Verificar la preferencia del
+costmap según la sección correspondiente, localización, cadena TF,
+LiDAR, vigencia de odometría y disponibilidad de los registros de
+plan, eventos, barridos y costmaps. Si hay discrepancias, detener la
+preparación y revisar el perfil efectivo. Las opciones de recuperación
+adicionales de Polo tienen guardas independientes en `navigation_real`.
+No habilitarlas automáticamente para este cambio.
+
+**Aceptación pendiente en campo.** Requiere autorización específica para
+movimiento, operador con E-stop accesible, zona aislada y obstáculos de
+prueba controlados. Verificar primero el frenado bajo supervisión. En una
+patrulla en bucle con sucesores intermedios dentro de la misma ventana,
+registrar `ROUTE_CHECKPOINT_OCCUPIED`, `WAYPOINT_BYPASS_PREVIEW_STARTED`,
+`ROUTE_CHUNK_DISPATCHED` desde el sucesor y la liberación del hold. Exigir
+una única omisión `WAYPOINT_OCCUPIED`, progreso por odometría y créditos
+ordenados, sin retorno hacia el punto omitido. Correlacionar las órdenes
+con telemetría y movimiento físico. Una ventana inicial distinta puede
+producir un objetivo único. En ese caso la prueba no acredita D.
+
+Con salida cerrada, exigir detención sin cruce, sin crédito del destino
+inaccesible y con pedido de intervención. El cierre dinámico de Gazebo
+es sintético. No colocar obstáculos frente al vehículo en marcha.
+Abortar ante pérdida de localización, retención o frenado dudosos,
+omisión no justificada o trayectoria insegura. Preservar registros y
+no reanudar automáticamente.
+
+**Reversión.** Con la misión cancelada, el vehículo asegurado y autorización
+para reiniciar, restaurar el workspace y el entorno previos para recuperar
+exactamente el comportamiento anterior. Desactivar
+`SALUS_EARLY_OCCUPIED_BYPASS` deshabilita todo el salto anticipado,
+incluida la continuidad. Verificar nuevamente SHA y parámetros.
+Ver [resultados, límites y reproducción](../migration-evidence/wp2-continuity/README.md).
 
 ## Perfil de giro R3 para una prueba supervisada
 
@@ -278,3 +348,20 @@ habitual de operación real. La primera pasada queda pendiente de validación
 supervisada en hardware. El ejecutor, el servicio de metas geográficas y
 sus consumidores deben usar el mismo overlay de `salus_interfaces`, ya
 que el servicio admite coordenadas de mapa preparadas.
+
+## Horizonte deslizante de patrulla
+
+El servicio activa el horizonte en rutas compatibles si se omite
+`SALUS_REAL_ROLLING_HORIZON` o vale `true`. Una configuración de campo
+que ya indique `false` conserva el modo por tramos al actualizar. El
+lanzamiento directo también lo activa por defecto y permite desactivarlo
+con `real_rolling_horizon:=false`. El ajuste de Gazebo es independiente. Requiere actualizar
+juntos el ejecutor, el árbitro, el árbol y el plugin de Nav2.
+
+La opción está pendiente de validación en hardware. Antes de una prueba de
+movimiento, verificar en reposo los datos de localización, odometría y obstáculos,
+la prioridad manual y la disponibilidad del E-stop. En una ventana de operación
+autorizada, con el vehículo detenido y la patrulla cancelada, volver a `false`
+en el siguiente arranque recupera el perfil por tramos. La unión de rectas
+cortas pertenece al ejecutor común y se conserva.
+Ver [alcance y evidencia](../migration-evidence/intent/rolling-horizon-sim.md).

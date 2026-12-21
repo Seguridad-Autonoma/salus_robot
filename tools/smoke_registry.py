@@ -70,12 +70,18 @@ def nightly_scripts() -> tuple[str, ...]:
     )
 
 
-def nightly_matrix(repetitions_override: int | None = None) -> dict[str, list[dict[str, int | str]]]:
+def nightly_matrix(
+    repetitions_override: int | None = None, scenario_id: str | None = None
+) -> dict[str, list[dict[str, int | str]]]:
     if repetitions_override is not None and repetitions_override <= 0:
         raise ValueError("nightly repetitions override must be positive")
+    if scenario_id is not None and scenario_id not in ids(participation="nightly"):
+        raise ValueError(f"not a nightly scenario: {scenario_id}")
     include = []
     for scenario in SCENARIOS:
         if not scenario["participation"]["nightly"]:
+            continue
+        if scenario_id is not None and scenario["id"] != scenario_id:
             continue
         repetitions = (
             int(scenario["nightly_repetitions"])
@@ -112,6 +118,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--nightly-scripts", action="store_true")
     parser.add_argument("--nightly-repetitions", action="store_true")
+    parser.add_argument("--nightly-scenario")
     parser.add_argument("--nightly-matrix", action="store_true")
     parser.add_argument("--nightly-repetitions-override", type=int)
     parser.add_argument("--ids", choices=("pr", "full", "main", "nightly"))
@@ -119,7 +126,8 @@ def main() -> int:
     if args.nightly_scripts:
         print("\n".join(nightly_scripts()))
     elif args.nightly_matrix:
-        print(json.dumps(nightly_matrix(args.nightly_repetitions_override), separators=(",", ":")))
+        matrix = nightly_matrix(args.nightly_repetitions_override, args.nightly_scenario)
+        print(json.dumps(matrix, separators=(",", ":")))
     elif args.nightly_repetitions:
         print(default_nightly_repetitions())
     elif args.ids:

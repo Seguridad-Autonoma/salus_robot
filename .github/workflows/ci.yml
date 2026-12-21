@@ -11,6 +11,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  COMPOSE_FILE: compose.yaml:.github/compose.ci.yaml
   DOCKER_BUILDKIT: "1"
   COMPOSE_DOCKER_CLI_BUILD: "1"
 
@@ -19,33 +20,26 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     outputs:
-      classification: ${{ steps.scope.outputs.classification }}
-      full_ci: ${{ steps.scope.outputs.full_ci }}
-      run_simulation_core: ${{ steps.scope.outputs.run_simulation_core }}
-      run_navigation_missions: ${{ steps.scope.outputs.run_navigation_missions }}
+      run_build_unit: ${{ steps.scope.outputs.run_build_unit }}
       run_smokes: ${{ steps.scope.outputs.run_smokes }}
-      smoke_matrix: ${{ steps.scope.outputs.smoke_matrix }}
-      smoke_control: ${{ steps.scope.outputs.smoke_control }}
-      smoke_motion: ${{ steps.scope.outputs.smoke_motion }}
-      smoke_localization: ${{ steps.scope.outputs.smoke_localization }}
-      smoke_localization_canonical: ${{ steps.scope.outputs.smoke_localization_canonical }}
-      smoke_sensor_selection: ${{ steps.scope.outputs.smoke_sensor_selection }}
-      smoke_lidar: ${{ steps.scope.outputs.smoke_lidar }}
-      smoke_safety: ${{ steps.scope.outputs.smoke_safety }}
-      smoke_integration: ${{ steps.scope.outputs.smoke_integration }}
-      smoke_navigation: ${{ steps.scope.outputs.smoke_navigation }}
-      smoke_navigation_canonical: ${{ steps.scope.outputs.smoke_navigation_canonical }}
-      smoke_navigation_no_obstacles: ${{ steps.scope.outputs.smoke_navigation_no_obstacles }}
-      smoke_zones: ${{ steps.scope.outputs.smoke_zones }}
-      smoke_routes: ${{ steps.scope.outputs.smoke_routes }}
-      smoke_patrol_battery: ${{ steps.scope.outputs.smoke_patrol_battery }}
-      smoke_snapshot: ${{ steps.scope.outputs.smoke_snapshot }}
+      group_matrix: ${{ steps.scope.outputs.group_matrix }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Test change classifier
-        run: python3 -m unittest tools/test_ci_smoke_selection.py tools/test_smoke_registry.py
+        run: |
+          python3 tools/validate_repository.py
+          python3 -m unittest tools/test_ci_smoke_selection.py tools/test_smoke_registry.py tools/test_ci_jobs.py
+      - uses: actions/setup-python@v5
+        if: github.event_name == 'pull_request'
+        with:
+          python-version: '3.10'
+      - name: Check Python and run standalone domain tests
+        if: github.event_name == 'pull_request'
+        run: |
+          python3 -m pip install --disable-pip-version-check pytest==8.4.2 PyYAML==6.0.3
+          bash tools/ci_essential.sh
       - name: Classify changed boundaries
         id: scope
         env:
@@ -72,31 +66,28 @@ jobs:
           fi
 
   build-unit:
+    if: needs.classify-changes.outputs.run_build_unit == 'true'
     needs: classify-changes
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - name: Match container user to runner workspace
-        run: |
-          echo "SALUS_UID=$(id -u)" >> "$GITHUB_ENV"
-          echo "SALUS_GID=$(id -g)" >> "$GITHUB_ENV"
-      - name: Build development image with BuildKit cache
-        uses: docker/build-push-action@v6
+      - uses: ./.github/actions/prepare
+        id: prepare
         with:
-          context: .
-          load: true
-          tags: salus-robot:humble-dev
-          build-args: |
-            USER_UID=${{ env.SALUS_UID }}
-            USER_GID=${{ env.SALUS_GID }}
-          cache-from: type=gha,scope=salus-humble
-          cache-to: type=gha,mode=max,scope=salus-humble
-      - name: Import pinned RS16 sources and SDK submodule
-        run: ./tools/import_dependencies.sh
+          publish: "true"
+      - name: Reset compiler counters for this build
+        run: docker compose run --rm ros2 ccache --zero-stats
       - name: Validate, build, lint and run unit tests
         run: ./tools/test.sh
+      - name: Report compiler cache
+        run: docker compose run --rm ros2 ccache --show-stats
+      - name: Publish compiled objects from successful main builds
+        if: github.event_name == 'push' && steps.prepare.outputs.hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/ccache
+          key: ${{ steps.prepare.outputs.key }}
 
   smoke:
     name: smoke / ${{ matrix.id }}
@@ -104,34 +95,24 @@ jobs:
     if: needs.classify-changes.outputs.run_smokes == 'true'
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.classify-changes.outputs.smoke_matrix) }}
+      matrix: ${{ fromJSON(needs.classify-changes.outputs.group_matrix) }}
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - name: Match container user to runner workspace
-        run: |
-          echo "SALUS_UID=$(id -u)" >> "$GITHUB_ENV"
-          echo "SALUS_GID=$(id -g)" >> "$GITHUB_ENV"
-      - name: Restore cached development image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          load: true
-          tags: salus-robot:humble-dev
-          build-args: |
-            USER_UID=${{ env.SALUS_UID }}
-            USER_GID=${{ env.SALUS_GID }}
-          cache-from: type=gha,scope=salus-humble
-      - name: Import pinned RS16 sources and SDK submodule
-        run: ./tools/import_dependencies.sh
+      - uses: ./.github/actions/prepare
       - name: Build workspace for this runner
         run: ./tools/build.sh
-      - name: Run registered smoke
+      - name: Check compiled packages and command arbitration
+        if: github.event_name == 'pull_request'
+        run: bash tools/ci_ros.sh
+      - name: Run registered scenarios
         env:
+          SCENARIOS: ${{ matrix.scenarios }}
           SMOKE_RUN_CONTEXT: ${{ github.event_name == 'workflow_dispatch' && 'manual' || 'ci' }}
-        run: python3 tools/run_registered_smoke.py "${{ matrix.id }}" --context "${SMOKE_RUN_CONTEXT}"
+        run: |
+          read -ra scenarios <<< "$SCENARIOS"
+          python3 tools/run_ci_group.py --context "$SMOKE_RUN_CONTEXT" "${scenarios[@]}"
       - name: Upload smoke diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -140,3 +121,19 @@ jobs:
           path: artifacts/smokes
           if-no-files-found: warn
           retention-days: 7
+
+  ci-gate:
+    if: always()
+    needs: [classify-changes, build-unit, smoke]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify all selected jobs
+        env:
+          CLASSIFY_RESULT: ${{ needs.classify-changes.result }}
+          RUN_BUILD: ${{ needs.classify-changes.outputs.run_build_unit }}
+          BUILD_RESULT: ${{ needs.build-unit.result }}
+          RUN_SMOKES: ${{ needs.classify-changes.outputs.run_smokes }}
+          SMOKE_RESULT: ${{ needs.smoke.result }}
+        run: bash tools/ci_gate.sh

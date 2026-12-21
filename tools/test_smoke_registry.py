@@ -25,7 +25,7 @@ class SmokeRegistryTest(unittest.TestCase):
     def test_selector_only_references_registered_ids(self):
         registered = set(BY_ID)
         self.assertEqual(set(ALL_SMOKES), set(ids(participation="pr")))
-        self.assertEqual(set(ids(participation="pr")), FAST_GATE)
+        self.assertEqual(set(ids(participation="pr")), {"safety", "integration"})
         self.assertEqual(set(ids(participation="main")), FAST_GATE)
         for prefix, selected in PACKAGE_SMOKES.items():
             with self.subTest(prefix=prefix):
@@ -33,12 +33,12 @@ class SmokeRegistryTest(unittest.TestCase):
 
     def test_pr_workflow_is_registry_matrix_driven(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        self.assertIn("fromJSON(needs.classify-changes.outputs.smoke_matrix)", workflow)
+        self.assertIn("fromJSON(needs.classify-changes.outputs.group_matrix)", workflow)
         self.assertIn("--context pr", workflow)
         self.assertIn("--context main", workflow)
         self.assertIn("--context full", workflow)
         self.assertIn(
-            'run_registered_smoke.py "${{ matrix.id }}" --context "${SMOKE_RUN_CONTEXT}"',
+            'run_ci_group.py --context "$SMOKE_RUN_CONTEXT" "${scenarios[@]}"',
             workflow,
         )
         self.assertNotIn("run_smoke.sh ./tools/smoke_", workflow)

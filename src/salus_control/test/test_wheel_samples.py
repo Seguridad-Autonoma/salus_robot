@@ -90,3 +90,35 @@ def test_invalid_rx_clocks_do_not_publish_and_age_is_preserved(wheel, monkeypatc
     after = node.get_clock().now().nanoseconds
     stamp = node._wheel_pub.publish.call_args.args[0].stamp
     assert before <= stamp.sec * 10**9 + stamp.nanosec + 125_000_000 <= after
+
+
+def test_gazebo_samples_new_odometry_once_using_sim_clock(monkeypatch):
+    from nav_msgs.msg import Odometry
+    from rclpy.time import Time
+
+    rclpy.init(args=['--ros-args', '-p', 'transport_backend:=sim_gazebo',
+                     '-p', 'serial_port:=/dev/null',
+                     '-p', 'enable_wheel_samples:=true', '-p', 'use_sim_time:=true'])
+    node = controller.ControllerServerNode()
+    try:
+        assert node._wheel_pub.topic_name == '/controller/wheel_samples'
+        node._wheel_pub = Mock()
+        node._drive_telemetry_pub = Mock()
+        node._wheel_tick()
+        node._wheel_pub.publish.assert_not_called()
+        msg = Odometry()
+        msg.twist.twist.linear.x = 1.2
+        node._client._on_odom(msg)
+        clock = Mock()
+        clock.now.return_value = Time(seconds=42)
+        monkeypatch.setattr(node, 'get_clock', lambda: clock)
+        node._wheel_tick()
+        node._wheel_tick()
+        node._wheel_pub.publish.assert_called_once()
+        sample_msg = node._wheel_pub.publish.call_args.args[0]
+        assert sample_msg.stamp == Time(seconds=42).to_msg()
+        assert sample_msg.fresh and sample_msg.speed_mps_measured == pytest.approx(1.2)
+        node._drive_telemetry_pub.publish.assert_not_called()
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()

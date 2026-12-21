@@ -13,5 +13,6 @@ setup(
     entry_points={"console_scripts": [
         "incident_recorder = salus_incident.recorder:main",
         "incident_replay = salus_incident.replay:main",
+        "incident_export = salus_incident.export:main",
     ]},
 )

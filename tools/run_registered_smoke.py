@@ -26,7 +26,7 @@ def main() -> int:
         parser.error(f"unknown smoke scenario: {args.scenario_id}")
 
     participation = scenario["participation"]
-    if args.context == "ci" and not participation["pr"]:
+    if args.context == "ci" and not (participation["pr"] or participation["main"]):
         parser.error(f"{args.scenario_id} does not participate in PR/main CI")
     if args.context == "nightly" and not participation["nightly"]:
         parser.error(f"{args.scenario_id} does not participate in nightly")

@@ -39,8 +39,13 @@ def generate_launch_description() -> LaunchDescription:
     camera_presets_file = LaunchConfiguration("camera_presets_file")
 
     return LaunchDescription([
+        DeclareLaunchArgument("real_rolling_horizon", default_value="true",
+                              choices=["false", "true"]),
+        DeclareLaunchArgument("patrol_recovery", default_value="false",
+                              choices=["false", "true"]),
         DeclareLaunchArgument("incident_recording", default_value="false"),
         DeclareLaunchArgument("gnss_guard_mode", default_value="off"),
+        DeclareLaunchArgument("incident_active_queries", default_value="false"),
         DeclareLaunchArgument("incident_root", default_value="runtime/incidents"),
         DeclareLaunchArgument("incident_context_json", default_value=""),
         DeclareLaunchArgument("incident_costmap_max_hz", default_value="0.5"),
@@ -50,6 +55,9 @@ def generate_launch_description() -> LaunchDescription:
             output="screen", prefix="ionice -c 3",
             parameters=[{
                 "root": LaunchConfiguration("incident_root"),
+                "active_queries": ParameterValue(
+                    LaunchConfiguration("incident_active_queries"), value_type=bool,
+                ),
                 "context_json": LaunchConfiguration("incident_context_json"),
                 "costmap_max_hz": ParameterValue(
                     LaunchConfiguration("incident_costmap_max_hz"), value_type=float,
@@ -83,7 +91,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument(
             "early_occupied_bypass",
             default_value=EnvironmentVariable(
-                "SALUS_EARLY_OCCUPIED_BYPASS", default_value="false"),
+                "SALUS_EARLY_OCCUPIED_BYPASS", default_value="true"),
             choices=["false", "true"]),
         DeclareLaunchArgument(
             "experimental_waypoint_occupancy_evidence",
@@ -212,6 +220,8 @@ def generate_launch_description() -> LaunchDescription:
             {
                 "gnss_guard_mode": LaunchConfiguration("gnss_guard_mode"),
                 "experimental_collision_hold": LaunchConfiguration("experimental_collision_hold"),
+                "real_rolling_horizon": LaunchConfiguration("real_rolling_horizon"),
+                "patrol_recovery": LaunchConfiguration("patrol_recovery"),
                 "early_occupied_bypass": LaunchConfiguration("early_occupied_bypass"),
                 "experimental_waypoint_occupancy_evidence": LaunchConfiguration(
                     "experimental_waypoint_occupancy_evidence"),
@@ -235,6 +245,7 @@ def generate_launch_description() -> LaunchDescription:
                 "enable_remote_link_resume": LaunchConfiguration("enable_remote_link_monitor"),
                 "history_path": LaunchConfiguration("web_history_path"),
                 "incident_root": LaunchConfiguration("incident_root"),
+                "incident_recording": LaunchConfiguration("incident_recording"),
                 "routes_file": LaunchConfiguration("web_routes_file"),
                 "gps_fix_topic": web_gps_fix_topic,
                 "heading_odometry_topic": web_heading_odometry_topic,

@@ -12,7 +12,8 @@ tolerancia interrumpe las confirmaciones. Diez rechazos angulares consecutivos
 con intervalos de hasta un segundo enclavan FAULT. La pérdida de detención o
 calidad durante la corrección de posición autorizada cancela el intento.
 Después de confirmar posición se admite obtener rumbo por desplazamiento.
-La pausa automática sigue enclavada en navegación hasta liberación explícita.
+La versión inicial exigía liberación explícita. Ver el cambio de
+[recuperación automática](gnss-auto-release.md) tras confirmar la detención.
 La pausa impide consumir un permiso de reinicio de waypoint.
 
 El servicio set_pose podía responder antes de que el EKF incorporara la pose.

@@ -40,7 +40,21 @@ def generate_launch_description() -> LaunchDescription:
     snapshot_launch = PathJoinSubstitution([
         package_share, "launch", "navigation_snapshot_real.launch.py",
     ])
+    # Require every guard before enabling the shared recovery profile.
+    guards = [
+        "patrol_recovery", "route_preference", "early_occupied_bypass",
+        "experimental_waypoint_occupancy_evidence", "direct_path_probe",
+        "experimental_collision_hold", "experimental_collision_restart",
+    ]
+    conditions = ["'", LaunchConfiguration("gnss_guard_mode"), "' == 'active'"]
+    for guard in guards:
+        conditions.extend([" and '", LaunchConfiguration(guard), "' == 'true'"])
+    recovery = PythonExpression(["'true' if ", *conditions, " else 'false'"])
     return LaunchDescription([
+        DeclareLaunchArgument("real_rolling_horizon", default_value="true",
+                              choices=["false", "true"]),
+        DeclareLaunchArgument("patrol_recovery", default_value="false",
+                              choices=["false", "true"]),
         DeclareLaunchArgument("gnss_guard_mode", default_value="off", choices=["off", "shadow", "active"]),
         DeclareLaunchArgument("use_keepout", default_value="true"),
         DeclareLaunchArgument("patrol_turn_profile", default_value="r3",
@@ -53,7 +67,9 @@ def generate_launch_description() -> LaunchDescription:
             choices=["false", "true"],
         ),
         DeclareLaunchArgument(
-            "early_occupied_bypass", default_value="false", choices=["false", "true"]),
+            "early_occupied_bypass",
+            default_value=EnvironmentVariable("SALUS_EARLY_OCCUPIED_BYPASS", default_value="true"),
+            choices=["false", "true"]),
         DeclareLaunchArgument(
             "experimental_waypoint_occupancy_evidence",
             default_value=EnvironmentVariable("SALUS_WAYPOINT_OCCUPANCY_BYPASS", default_value="true"),
@@ -92,6 +108,7 @@ def generate_launch_description() -> LaunchDescription:
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(core_launch),
             launch_arguments={
+                "patrol_recovery": recovery,
                 "use_keepout": use_keepout,
                 "experimental_collision_hold": collision_hold,
                 "direct_path_probe": LaunchConfiguration("direct_path_probe"),
@@ -103,7 +120,9 @@ def generate_launch_description() -> LaunchDescription:
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(route_launch),
             launch_arguments={
+                "patrol_recovery": recovery,
                 "use_sim_time": "false",
+                "real_rolling_horizon": LaunchConfiguration("real_rolling_horizon"),
                 "route_execution_mode": route_execution_mode,
                 "early_occupied_bypass": LaunchConfiguration("early_occupied_bypass"),
                 "require_gnss_route_ready": PythonExpression([
@@ -140,10 +159,13 @@ def generate_launch_description() -> LaunchDescription:
             output="screen",
             parameters=[{
                 "use_sim_time": False,
+                "real_rolling_horizon": ParameterValue(
+                    LaunchConfiguration("real_rolling_horizon"), value_type=bool),
                 "optional_prefix_bt": ParameterValue(PythonExpression([
                     repr(package_share + "/config/navigation_optional_prefix.xml"),
                     " if '", LaunchConfiguration("direct_path_probe"), "' == 'true' else ''",
                 ]), value_type=str),
+                "polo_replan": ParameterValue(recovery, value_type=bool),
                 "cmd_vel_safe_topic": "/cmd_vel_safe",
                 "cmd_vel_final_topic": "/cmd_vel_final",
                 "safety_scan_topic": "/scan_clean",

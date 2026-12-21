@@ -9,7 +9,16 @@ d=$(mktemp -d /tmp/salus-full-XXXXXXXX)
 probe=tools/experiments/smac_hybrid_api_probe
 image=salus-robot:humble-dev
 consolidated=false
-if [[ ${3:-} == --consolidated ]]; then
+if [[ ${3:-} == --obstacles ]]; then
+    consolidated=true
+    image=$(cat "$trial/polo.image")
+    # Reuse the Release build only for an identical committed source tree.
+    test "$(git rev-parse HEAD:src)" = "$(git rev-parse "$(cat "$trial/polo.commit"):src")"
+    git diff --quiet HEAD -- src tools
+    git rev-parse HEAD > "$profile/launch.sha"
+    cp "$profile"/{launch.txt,waypoints_private.yaml,patrol_mission_private.json,replay.world,case.json} "$d/"
+    printf '\nsim_wheel_hz:=20\n' >> "$d/launch.txt"
+elif [[ ${3:-} == --consolidated ]]; then
     consolidated=true
     image=$(cat "$trial/polo.image")
     test "$(git rev-parse HEAD)" = "$(cat "$trial/polo.commit")" || {
@@ -19,6 +28,7 @@ if [[ ${3:-} == --consolidated ]]; then
     git diff --quiet HEAD -- src tools || { echo "Cambios locales en src o tools" >&2; exit 1; }
     cp "$profile"/{launch.txt,waypoints_private.yaml,patrol_mission_private.json,replay.world} "$d/"
     (cd "$d" && sha256sum --check -) < tools/experiments/curved_restart/polo.sha256
+    printf '\nsim_wheel_hz:=20\n' >> "$d/launch.txt"
 else
     test ! -e "$trial/polo.commit" || { echo "Usar --consolidated" >&2; exit 1; }
     replay=$(realpath "${3:?directory with val.json}")
@@ -29,17 +39,24 @@ fi
 polo_set_trial_speed "$d/replay.world" "${4:-}"
 # Physical box centered at the transformed goal in the Polo world.
 sed '/^polo_c /a polo_wp22 319.96 -180.87' tools/polo/obstacles.sh > "$d/obstacles.sh"
+if [[ ${3:-} == --obstacles ]]; then
+    # Fixtures are already in SDF. Wait for the same Gazebo readiness service.
+    sed '/^geometry=/,$d' tools/polo/obstacles.sh > "$d/obstacles.sh"
+fi
 cat > "$d/full.sh" <<'EOF'
 set -e
 source /opt/ros/humble/setup.bash
 source /trial/install/setup.bash
 mission=()
 if [[ "$SALUS_POLO_CONSOLIDATED" == true ]]; then
-    export PYTHONPATH=/ros2_ws/tools/experiments/curved_restart:$PYTHONPATH
+    export SALUS_SIM_ADOPT_SUCCESSOR=true SALUS_SIM_SUCCESSOR_PROBE=true SALUS_SIM_KEEP_SUCCESSOR=true
     mission=(--sim-patrol)
 fi
 cd /ros2_ws
 probe=tools/experiments/smac_hybrid_api_probe
+if [[ -f /trial/case.json ]]; then
+    python3 tools/obstacles/observe.py --ros-args -p use_sim_time:=true >/trial/signals.jsonl 2>/trial/signals.err &
+fi
 python3 tools/polo/paths.py >/trial/paths.log 2>&1 &
 python3 $probe/observe_sim.py >/trial/observer.log 2>&1 &
 python3 $probe/record_paths.py >/trial/trace.jsonl 2>/trial/trace.err &
@@ -56,11 +73,14 @@ if [[ ${SALUS_TRIAL_RVIZ:-true} == true ]]; then
   viewer=(-e DISPLAY="${DISPLAY:?}" -e XAUTHORITY=/viewer.xauth
           -v "${XAUTHORITY:?}:/viewer.xauth:ro" -v /tmp/.X11-unix:/tmp/.X11-unix:ro)
 fi
+source tools/polo/renderer.sh
+polo_select_renderer "$image"
 docker run "${viewer[@]}" -d --name "$(basename "$d")" --network none --shm-size=1g \
   -e SALUS_TRIAL_RVIZ="${SALUS_TRIAL_RVIZ:-true}" \
+  -e SALUS_POLO_SHORT_DIRECT="${SALUS_POLO_SHORT_DIRECT:-$consolidated}" \
   -e SALUS_POLO_CONSOLIDATED="$consolidated" -e SALUS_SIM_CONTINUITY=true -e SALUS_PLANNER_CLEARANCE=true \
   "${polo_dds_args[@]}" \
-  -e ROS_DOMAIN_ID=118 -e ROS_LOCALHOST_ONLY=0 -e LIBGL_ALWAYS_SOFTWARE=1 \
+  -e ROS_DOMAIN_ID=118 -e ROS_LOCALHOST_ONLY=0 "${polo_render_args[@]}" \
   -v "$PWD:/ros2_ws:ro" \
   -v "$d:/polo:ro" -v "$d:/trial" -v "$trial/install:/trial/install:ro" \
   -v "$trial/build:/trial/build:ro" "$image" bash /trial/full.sh

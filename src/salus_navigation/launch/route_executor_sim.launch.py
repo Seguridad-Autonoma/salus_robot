@@ -1,7 +1,7 @@
 """Optional route executor over the already-running navigation stack."""
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -38,12 +38,27 @@ def generate_launch_description():
             parameters=[{
                 "use_sim_time": ParameterValue(use_sim_time, value_type=bool),
                 "route_execution_mode": route_execution_mode,
+                "sim_rolling_horizon": ParameterValue(
+                    EnvironmentVariable("SALUS_SIM_ROLLING_HORIZON", default_value="false"),
+                    value_type=bool),
                 "require_fresh_route_start_pose": ParameterValue(
                     LaunchConfiguration("require_fresh_route_start_pose"), value_type=bool),
                 "require_route_preference_ack": ParameterValue(
                     LaunchConfiguration("require_route_preference_ack"), value_type=bool),
                 "preview_patrol_entry": ParameterValue(
                     LaunchConfiguration("preview_patrol_entry"), value_type=bool),
+                "short_clearance_retry": ParameterValue(
+                    EnvironmentVariable("SALUS_POLO_CONSOLIDATED", default_value="false"),
+                    value_type=bool),
+                "experimental_adopt_successor": ParameterValue(
+                    EnvironmentVariable("SALUS_SIM_ADOPT_SUCCESSOR", default_value="false"),
+                    value_type=bool),
+                "experimental_successor_probe": ParameterValue(
+                    EnvironmentVariable("SALUS_SIM_SUCCESSOR_PROBE", default_value="false"),
+                    value_type=bool),
+                "experimental_keep_validated_successor": ParameterValue(
+                    EnvironmentVariable("SALUS_SIM_KEEP_SUCCESSOR", default_value="false"),
+                    value_type=bool),
                 "early_occupied_bypass": ParameterValue(
                     LaunchConfiguration("early_occupied_bypass"), value_type=bool),
                 "experimental_waypoint_occupancy_evidence": ParameterValue(

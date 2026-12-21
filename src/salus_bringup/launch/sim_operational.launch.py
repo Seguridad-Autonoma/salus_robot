@@ -1,5 +1,6 @@
 """Canonical full-system simulation profile for remote Cockpit operation."""
 
+import os
 from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
@@ -21,8 +22,11 @@ def generate_launch_description() -> LaunchDescription:
         / "launch"
         / "integration_sim.launch.py"
     )
+    server_args = "-r -s"
+    if os.environ.get("SALUS_POLO_RENDERER") == "nvidia":
+        server_args += " --headless-rendering"
     gz_args = PythonExpression([
-        "'-r -s' if '", headless, "'.lower() == 'true' else '-r'",
+        f"'{server_args}' if '", headless, "'.lower() == 'true' else '-r'",
     ])
 
     return LaunchDescription([
@@ -30,9 +34,14 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument(
             "patrol_turn_profile", default_value="standard", choices=["standard", "r3"],
         ),
+        DeclareLaunchArgument("incident_active_queries", default_value="false"),
         DeclareLaunchArgument("incident_recording", default_value="false"),
         DeclareLaunchArgument("incident_costmap_max_hz", default_value="0.5"),
         DeclareLaunchArgument("recordings_config", default_value=""),
+        DeclareLaunchArgument(
+            "sim_wheel_hz", default_value="10", choices=["10", "20"],
+            description="Wheel sampling for legacy Ackermann simulation only.",
+        ),
         DeclareLaunchArgument(
             "vehicle_io_profile", default_value="legacy",
             description="Vehicle measurement/odometry profile: legacy or canonical.",
@@ -136,6 +145,7 @@ def generate_launch_description() -> LaunchDescription:
                 "use_sim_time": LaunchConfiguration("use_sim_time"),
                 "patrol_turn_profile": LaunchConfiguration("patrol_turn_profile"),
                 "vehicle_io_profile": LaunchConfiguration("vehicle_io_profile"),
+                "sim_wheel_hz": LaunchConfiguration("sim_wheel_hz"),
                 "compare_legacy_odometry": LaunchConfiguration("compare_legacy_odometry"),
                 "command_input_mode": LaunchConfiguration("command_input_mode"),
                 "capability_profile": LaunchConfiguration("capability_profile"),
@@ -173,6 +183,7 @@ def generate_launch_description() -> LaunchDescription:
                 "launch_camera": LaunchConfiguration("launch_camera"),
                 "web_ws_port": LaunchConfiguration("web_ws_port"),
                 "web_waypoints_file": LaunchConfiguration("web_waypoints_file"),
+                "incident_active_queries": LaunchConfiguration("incident_active_queries"),
                 "incident_recording": LaunchConfiguration("incident_recording"),
                 "incident_costmap_max_hz": LaunchConfiguration("incident_costmap_max_hz"),
                 "recordings_config": LaunchConfiguration("recordings_config"),

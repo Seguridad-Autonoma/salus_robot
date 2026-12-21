@@ -238,15 +238,13 @@ Un componente sólo pasa a:
 
 ## 9. CI y diagnóstico de fallos
 
-Cada PR ejecuta siempre `classify-changes` y `build-unit`. El clasificador
-selecciona los escenarios de `simulation-core` y `navigation-missions` según
-las fronteras modificadas; los jobs no aplicables quedan `skipped`. Cambios
-estructurales/compartidos o rutas desconocidas fuerzan la suite completa.
-
-La matriz y el fallback conservador están documentados en
-[`ci-change-aware.md`](ci-change-aware.md). `push` a `main` y
-`workflow_dispatch` ejecutan siempre la suite completa. El nightly mantiene sus
-repeticiones independientes.
+Cada PR ejecuta `classify-changes` y `ci-gate`. Las [reglas de CI](ci-change-aware.md)
+añaden una compilación Humble con pruebas focalizadas y smokes de seguridad e
+integración para cambios protegidos o desconocidos. Los PR de rutas permitidas
+ejecutan la selección de pruebas sin ROS. Registrar la suite local y los
+smokes afectados en el PR. La suite completa de paquetes y seis escenarios
+funcionales se ejecutan en main. El disparo manual conserva la matriz ampliada
+y el nightly es independiente.
 
 No fusionar con **gates funcionales requeridos** rojos. Los escenarios
 explícitamente clasificados como stress/reliability no son gates de merge por
@@ -288,7 +286,7 @@ Un PR está terminado cuando:
 - lógica sensible tiene tests puros;
 - fallos y datos stale degradan de manera explícita;
 - build, tests y smokes relevantes pasan;
-- `classify-changes`, `build-unit` y los gates funcionales de smoke seleccionados están verdes;
+- `ci-gate` y todos los jobs seleccionados están verdes;
 - README, inventario y `migration-status.yaml` están actualizados;
 - no se modificó ningún repositorio fuera del alcance;
 - la evidencia pendiente de hardware queda declarada.

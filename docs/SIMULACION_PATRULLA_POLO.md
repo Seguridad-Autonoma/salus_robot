@@ -42,15 +42,16 @@ confirmación predeterminada de Humble (20 ms) y el verificador de 500 ms.
 Quedan fuera la variante de 100 ms, el búfer UDP ampliado, la inyección de
 pérdidas, las trazas con LD_PRELOAD y las copias de mapas por solicitud.
 
-La base incluye main 7cfe1aa con el temporizador bajo demanda de #395,
-la odometría separada de #384 y la cancelación de #394. El parche de Gazebo
-usa la lectura de odometría protegida y respeta el bloqueo por cancelación
-antes de procesar el rearranque. Solo en esa copia, la zona lenta normal
-se evalúa en el receptor de la orden segura. Nav2 conserva la huella,
-la parada y la reducción crítica. El modelo de resistencia estática y la
-zona curva siguen siendo experimentales. No instalar este directorio en
-el rover. La reproducción fija los insumos y la configuración. Los tiempos
-y los resultados dinámicos pueden variar.
+El perfil consolidado compila el commit sin parches ni sustituciones de módulos.
+Usa odometría de ruedas a 20 Hz, DirectCandidate con 0,5 s y GridBased con 6 s.
+Habilita búsqueda, adopción y retención del desvío validado. Solo el primer
+reintento por separación degradada sin colisión reduce su espera a 0,5 s.
+Cuando una orden segura resulta insuficiente para arrancar, la transición
+al estado de espera solicita un plan nuevo sin levantar el freno.
+Nav2 mantiene las cuatro zonas, incluida la zona lenta rectangular. La zona
+curva y el aumento temporal de velocidad del ensayo anterior quedan fuera.
+El modelo de resistencia de 0,35 s solo se usa en el backend de Gazebo de
+este perfil. No instalar la compilación de pruebas en el rover.
 
 ## Qué corregimos y cómo detectar una regresión
 
@@ -361,6 +362,50 @@ de Gazebo y permanecen fijas. Los tramos más próximos a sus centros siguen
 siendo 39→40, 17→18 y 18→19. La separación lateral cambia, por lo que
 hay que repetir la prueba de obstáculos para evaluar su comportamiento.
 
+### Renderizado de Gazebo en Polo
+
+Los lanzadores start.sh, run_polo.sh y run_directed.sh usan
+`SALUS_POLO_RENDERER=auto`. En Linux x86_64 se comprueba NVIDIA EGL con
+la imagen de la prueba y las bibliotecas del controlador local montadas
+para lectura. La detección actual usa nvidia0 y el primer nodo de renderizado
+NVIDIA. Con un contexto NVIDIA válido se activa el renderizado sin pantalla
+en Gazebo. Cuando se encuentran los dispositivos y las bibliotecas NVIDIA,
+el selector exige `power/runtime_status` igual a `active` antes y después
+de la prueba EGL. Si la placa está suspendida, en transición o no se puede
+verificar su estado, cancela con código 75. También cancela si la prueba
+agota su tiempo o termina con código 137 o 143. En otros fallos ordinarios
+de detección, `auto` usa llvmpipe con dos hilos.
+
+Tras un fallo de reactivación, no encadenar reintentos. Revisar los mensajes
+del kernel con `journalctl -k -b -1 -g 'after resume|NVRM: Xid'` si hubo un
+reinicio. La comprobación limita intentos de apertura sobre una placa dormida.
+No bloquea las transiciones posteriores ni protege otros programas.
+Los lanzadores de Polo, la batería de obstáculos, sim.sh, sim_operational.sh
+y smoke_sim_operational.sh usan el selector compartido. Mantener el checkout
+actualizado antes de iniciar nuevos trabajos. El factor de Polo sigue en 2×.
+El selector no cambia la configuración del sistema ni reinicia una misión
+si Gazebo falla después de la comprobación. Usar un build actualizado de
+salus_bringup. RViz conserva la sesión gráfica habitual.
+
+Para exigir GPU y detener el lanzamiento si falla la comprobación, usar
+`SALUS_POLO_RENDERER=nvidia`. Para forzar el respaldo usar
+`SALUS_POLO_RENDERER=cpu`. Verificar GL_RENDERER en
+`$HOME/.ignition/rendering/ogre2.log` dentro del contenedor.
+
+El 18/12/2026 los tres perfiles con ocho CPU disponibles llegaron a WP37.
+Entre 25 y 125 segundos de simulación se emparejaron 1.000 nubes por perfil.
+Se excluyeron 4, 11 y 5 muestras respectivamente por orden temporal ambiguo.
+Los tiempos de pared abarcan desde el paso físico hasta el árbitro.
+
+| Renderizado | Mediana (ms) | P95 (ms) | Factor de tiempo real |
+|---|---:|---:|---:|
+| llvmpipe automático | 26,84 | 75,72 | 0,44 |
+| llvmpipe con dos hilos | 24,93 | 38,29 | 0,58 |
+| NVIDIA RTX 4060 Laptop | 20,87 | 30,15 | 0,70 |
+
+Una corrida por condición con obstáculo persistente. No se midió una vuelta
+completa ni el rendimiento con GPU y todos los procesadores disponibles.
+
 ### Transporte en el contenedor aislado de Polo
 
 Polo y sus pruebas dirigidas arrancan con **Cyclone DDS y velocidad ×2**.
@@ -439,3 +484,14 @@ En esa serie histórica se usó Fast DDS con UDP original como control. El búfe
 pero no se demostró una mejora de latencia ni de continuidad en movimiento.
 El p95 corresponde al servicio RESET completo, incluida la espera de ejecución
 en los nodos. No mide directamente la latencia del LiDAR o de los frenos.
+
+### Presupuesto de búsqueda directa en Gazebo
+
+En el ensayo consolidado, `SALUS_POLO_SHORT_DIRECT=true` limita el presupuesto
+de búsqueda de DirectCandidate a 0,5 s. Por defecto es `false` y conserva
+los 6 s de GridBased. El launch simulado acepta el parámetro opcional
+`DirectCandidate.max_planning_time` en segundos, numérico positivo y finito,
+hasta el valor de GridBased inclusive. Smac comprueba el tiempo durante
+la búsqueda, por lo que la duración observada de la acción puede superar
+el presupuesto. La confirmación de acción, GridBased y el verificador
+conservan sus tiempos. El servicio real queda fuera del ensayo.

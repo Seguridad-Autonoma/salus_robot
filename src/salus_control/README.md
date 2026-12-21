@@ -171,3 +171,8 @@ toma la última recepción nueva. Una lectura repetida no renueva el movimiento.
 Al vencer la frescura sigue enviando el indicador `fresh=false` para que el
 adaptador publique velocidad cero. La telemetría general continúa a 10 Hz.
 Ver [pruebas y límites](../../docs/migration-evidence/intent/wheel-samples-20hz.md).
+
+En Gazebo, el perfil integrado de Ackermann admite `sim_wheel_hz:=20`
+para muestrear las ruedas cada 50 ms de simulación y conservar la
+telemetría general a 10 Hz. La frecuencia predeterminada sigue en 10 Hz.
+Ver [mediciones y relojes](../../docs/migration-evidence/intent/wheel-samples-20hz.md).

@@ -8,6 +8,11 @@ SALUS_NTRIP_CONFIG_PATH="${SALUS_NTRIP_CONFIG_PATH:-${repo_dir}/src/salus_hardwa
 SALUS_FCU_URL="${SALUS_FCU_URL:-/dev/ttyACM0:921600}"
 SALUS_SERIAL_PORT="${SALUS_SERIAL_PORT:-/dev/ttyUSB0}"
 SALUS_BATTERY_SERIAL_PORT="${SALUS_BATTERY_SERIAL_PORT:?Set an explicit battery device path}"
+SALUS_REAL_ROLLING_HORIZON="${SALUS_REAL_ROLLING_HORIZON:-true}"
+case "${SALUS_REAL_ROLLING_HORIZON}" in
+  true|false) ;;
+  *) echo "SALUS_REAL_ROLLING_HORIZON must be true or false" >&2; exit 2 ;;
+esac
 SALUS_USE_KEEPOUT="${SALUS_USE_KEEPOUT:-true}"
 SALUS_PATROL_TURN_PROFILE="${SALUS_PATROL_TURN_PROFILE:-r3}"
 case "${SALUS_PATROL_TURN_PROFILE}" in
@@ -68,6 +73,7 @@ exec "${runtime_exec}" "${runtime_args[@]}" -- \
     camera_channel:=${SALUS_CAMERA_CHANNEL} \
     camera_presets_file:=${SALUS_CAMERA_PRESETS_FILE} \
     \"\$@\"" salus-real-launch \
+    "real_rolling_horizon:=${SALUS_REAL_ROLLING_HORIZON}" \
     "enable_remote_link_monitor:=${SALUS_ENABLE_REMOTE_LINK_MONITOR}" \
     "operator_health_url:=${SALUS_OPERATOR_HEALTH_URL}" \
     "enable_uart_remote_stop:=${SALUS_ENABLE_UART_REMOTE_STOP}" \

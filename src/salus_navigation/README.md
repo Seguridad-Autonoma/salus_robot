@@ -103,6 +103,23 @@ autoridad de velocidad.
   `NavigateThroughPoses`. Sólo los checkpoints originales incrementan el
   progreso de misión o ejecutan acciones; un sintético terminal no acredita
   un checkpoint.
+- En `adaptive_dense` con tangentes automáticas, dos tramos consecutivos
+  que empiezan con guías y terminan en un único checkpoint normal pueden
+  viajar en una misma acción. La recta debe avanzar sin retroceso y con
+  desviación lateral de hasta 5 cm desde el predecesor. La unión respeta
+  `chunk_span_m`, `chunk_max_waypoints` y el horizonte radial completo.
+  Se conserva el final del segundo tramo. La odometría debe confirmar
+  el primero. Se excluyen acciones, roles especiales, yaw obligatorio y
+  cruces del cierre de vuelta. Ver [pruebas y límites](../../docs/migration-evidence/intent/straight-route-pairs.md).
+- En simulación, `SALUS_SIM_ROLLING_HORIZON=true` permite que una acción
+  atraviese curvas y el cierre de vuelta. Cada solicitud deslizante incluye
+  hasta cinco poses dentro de 120 m. El modo está desactivado por defecto.
+  La protección de odometría de simulación queda activa con ambos modos.
+  El perfil real selecciona por defecto el mismo árbol con reloj de sistema
+  y servicio independiente. Se desactiva con `SALUS_REAL_ROLLING_HORIZON=false`
+  en el servicio o `real_rolling_horizon:=false` en el lanzamiento directo.
+  Su uso en hardware queda pendiente de validación.
+  Ver [condiciones, seguridad y evidencia](../../docs/migration-evidence/intent/rolling-horizon-sim.md).
 - La capa de preferencia del costmap usa el chunk activo y su predecesor
   inmediato como referencia. Así distingue los tramos de ida y vuelta aun
   cuando sean paralelos. El costo favorece el corredor y permite rodeos
@@ -138,16 +155,32 @@ autoridad de velocidad.
   como `ROUTE_CHECKPOINT_SKIPPED` con motivo `PLANNER_FORWARD_REJOIN`.
 - Con `early_occupied_bypass` y `experimental_waypoint_occupancy_evidence` activos, una ocupación letal
   confirmada durante al menos 1 s en un checkpoint normal puede iniciar el
-  bypass antes de que Nav2 agote sus reintentos. El ejecutor cancela el objetivo
-  activo, solicita la retención de colisión y envía el siguiente checkpoint por
-  la validación habitual. Si la ocupación se despeja mientras valida ese
+  bypass antes de que Nav2 agote sus reintentos. Si la confirmación depende
+  de una sola celda letal, la cancelación espera otra observación confirmada
+  con sello posterior. El aviso de ocupación es inmediato al confirmar.
+  El ejecutor cancela el objetivo activo, solicita la retención de colisión
+  y valida el tramo desde el siguiente checkpoint. Ante ocupación anticipada
+  confirmada, conserva los objetivos posteriores de la misma ventana dentro
+  del horizonte actual. El sucesor normal pasa a verificarse por odometría
+  cuando queda en el interior. Si el tramo ya terminaba o hay un sucesor
+  protegido, se mantiene el objetivo único. La recuperación por tránsito
+  conserva su alcance anterior. Si la ocupación se despeja mientras valida ese
   sucesor, cancela el objetivo provisional, rearma el hold y revalida el
-  checkpoint original antes de liberar el movimiento. No acredita el waypoint
-  ocupado por el bypass y conserva el yaw ya resuelto del sucesor. La función
-  sigue siendo experimental y está desactivada por defecto. El launch real
-  expone `early_occupied_bypass:=true` como opción explícita, junto con
-  `experimental_waypoint_occupancy_evidence:=true`; ver la
-  [ficha de intención](../../docs/migration-evidence/intent/early-occupied-waypoint-bypass.md).
+  checkpoint original antes de liberar el movimiento. Al restaurar el tramo
+  conserva los créditos de la misma misión y vuelta. Omite las guías ya
+  superadas solo si la pose reciente y la proyección lo permiten.
+  En el ensayo de simulación con `SALUS_SIM_KEEP_SUCCESSOR=true`, el
+  ejecutor conserva el sucesor si el controlador ya adoptó el plan admitido
+  para ese destino y la evaluación sigue vigente y favorable. La opción
+  está desactivada por defecto. El paso por el punto de tránsito requiere
+  evidencia de odometría.
+  No acredita el waypoint
+  ocupado por el bypass y conserva el yaw ya resuelto del sucesor.
+  El servicio real usa por defecto `early_occupied_bypass:=true` junto con
+  `experimental_waypoint_occupancy_evidence:=true`. Un valor explícito
+  `SALUS_EARLY_OCCUPIED_BYPASS=false` desactiva el salto anticipado.
+  El nodo aislado y la simulación mantienen sus valores previos. Ver la
+  [guía de campo](../../docs/runbooks/real-mvp.md#continuidad-d-en-el-robot).
 - Con ambos parámetros activos, antes de enviar un checkpoint elegible a
   distancia de marcado del LiDAR (`checkpoint_refresh_range_m`, 15 m por
   defecto), se espera un mapa tomado después de la transición de tramo
@@ -459,3 +492,45 @@ reintenta automáticamente. También aplica a rutas abiertas y nuevas fases
 delegadas por patrulla. No cancela una ruta en curso al envejecer el rumbo.
 El control manual y las pausas por fallo conservan sus reglas. Los modos
 off y shadow y el perfil simulado no exigen este permiso.
+
+Tras un fallo, el servidor y el ejecutor esperan que `pause_due` pase a
+`false` y que llegue un diagnóstico posterior (reliable, volatile, profundidad
+1 en recepción) de hasta 0,5 s en modo activo con `TRACKING`, `route_ready=True`,
+`pause_latched=False` y `stationary=True`. El servidor espera además el fin
+del objetivo anterior y del control manual. El ejecutor espera que no haya
+misión activa ni en preparación. Cada uno libera solo su pausa GNSS. La
+misión previa sigue pausada y la marcha automática exige un objetivo nuevo
+aceptado. Cockpit puede solicitar otra salida sin desbloqueo manual.
+
+### Recuperación compartida de patrulla
+
+El argumento booleano de lanzamiento `patrol_recovery` de real_mvp acepta
+`true` o `false` y por defecto vale `false`. Solo se activa con guarda GNSS
+activa, preferencia de ruta, evidencia y evasión temprana de ocupación,
+consulta directa, retención y verificación de rearranque habilitadas.
+El perfil de campo se selecciona explícitamente con `patrol_recovery:=true`.
+No cambia el reloj ni habilita movimiento. Los perfiles usan los mismos
+parámetros booleanos del ejecutor para consultar, adoptar y conservar la
+referencia, y `short_clearance_retry` para limitar a 0,5 s solo la primera
+espera tras rechazo por separación degradada sin colisión. El parámetro
+`polo_replan` en el árbitro y en path_health permite invalidar el plan
+anterior al bloqueo, una vez al entrar en espera de salida. Ambos parámetros
+aceptan true o false y por defecto son false. El árbitro publica la hora ROS
+en /polo/slow_replan (builtin_interfaces/Time, fiable, volátil, profundidad
+1) durante su ejecución. PathHealth descarta avisos de un segundo o más,
+futuros, duplicados o anteriores al plan. No libera el freno.
+La física de arranque pertenece únicamente a Gazebo.
+
+En Gazebo, `SALUS_SIM_SUCCESSOR_PROBE=true` habilita una consulta de
+diagnóstico al recibir `far_obstacle_persistent` en la aproximación a un
+punto de tránsito normal de patrulla. Busca dos alternativas geométricas
+hacia el sucesor en tramos largos y registra `SUCCESSOR_PROBE` con el lado,
+radio, causa y costo. La consulta aislada está desactivada por defecto. No cancela objetivos ni concede permisos de movimiento.
+
+Con el ensayo anterior y `SALUS_SIM_ADOPT_SUCCESSOR=true` en el launch
+simulado, una respuesta favorable reciente puede iniciar el desvío de
+tránsito si sigue bloqueada la aproximación final. La curva sirve como
+referencia de costo para Nav2. El objetivo sigue siendo el sucesor con
+su orientación original. La referencia requiere confirmación del mapa
+y el controlador solo recibe el plan de Nav2 por el circuito habitual.
+Sin esta segunda opción la consulta sigue siendo de diagnóstico.

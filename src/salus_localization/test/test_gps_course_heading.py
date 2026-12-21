@@ -182,13 +182,16 @@ def test_pending_heading_is_dropped_after_existing_fix_freshness_window() -> Non
         rclpy.shutdown()
 
 
+def rtk_subscription_types(node: GpsCourseHeading) -> list:
+    # DDS graph discovery can lag behind creation of the node's own subscriptions.
+    return [sub.msg_type for sub in node.subscriptions if sub.topic_name == TEST_RTK_TOPIC]
+
+
 def test_typed_wire_creates_only_the_canonical_rtk_subscription() -> None:
     rclpy.init()
     node = typed_node()
     try:
-        subscriptions = node.get_subscriptions_info_by_topic(TEST_RTK_TOPIC)
-        assert len(subscriptions) == 1
-        assert subscriptions[0].topic_type == "salus_interfaces/msg/GnssRtkStatus"
+        assert rtk_subscription_types(node) == [GnssRtkStatus]
         assert node._rtk_message_type is GnssRtkStatus
     finally:
         node.destroy_node()
@@ -199,9 +202,7 @@ def test_legacy_wire_remains_the_default_and_creates_only_string_subscription() 
     rclpy.init()
     node = legacy_node()
     try:
-        subscriptions = node.get_subscriptions_info_by_topic(TEST_RTK_TOPIC)
-        assert len(subscriptions) == 1
-        assert subscriptions[0].topic_type == "std_msgs/msg/String"
+        assert rtk_subscription_types(node) == [String]
         assert node._rtk_message_type is String
     finally:
         node.destroy_node()

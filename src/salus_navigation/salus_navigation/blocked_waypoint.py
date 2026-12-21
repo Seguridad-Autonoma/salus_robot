@@ -4,6 +4,7 @@ import math
 
 from .restart_clearance import footprint_cells
 from .route_checkpoint_tracker import CheckpointOccurrence, IntermediateCheckpointTracker
+from .route_chunker import limit_chunk_to_horizon
 from .route_model import RouteChunk
 
 
@@ -38,6 +39,7 @@ class WaypointOccupancy:
 
     def __init__(self):
         self._clear = False
+        self._preview_ready = False
         self._key = None
         self._first_stamp = None
         self._last_stamp = None
@@ -55,6 +57,7 @@ class WaypointOccupancy:
             return
         if self._last_stamp is not None and grid.stamp_s <= self._last_stamp:
             return
+        previously_confirmed = self.confirmed(key, now=received_at)
         if self._received_at is not None and received_at - self._received_at > 2.0:
             self._first_stamp = None
         self._last_stamp = grid.stamp_s
@@ -73,6 +76,13 @@ class WaypointOccupancy:
         elif self._first_stamp is None:
             self._first_stamp = grid.stamp_s
 
+        # A single boundary cell can disappear on the next map. Delay only
+        # the decision to cancel the active goal, never obstacle reporting.
+        self._preview_ready = previously_confirmed or bool(cells and cells.count(254) > 1)
+
+    def ready_for_preview(self, key, *, now):
+        return self._preview_ready and self.confirmed(key, now=now)
+
     def cleared(self, key, *, now, after_stamp=None):
         """Only a recent, known free footprint can undo a pending bypass."""
         return (self._clear and self._key == key
@@ -89,8 +99,8 @@ class WaypointOccupancy:
                 and 0 <= now - self._received_at < 1.0)
 
 
-def bypass_checkpoint(route, chunk, occurrence, *, robot_xy, horizon_m):
-    """Build a provisional Nav2 goal at the next real checkpoint.
+def bypass_checkpoint(route, chunk, occurrence, *, robot_xy, horizon_m, retain_suffix=False):
+    """Start a provisional Nav2 request at the next real checkpoint.
 
     Leave the prepared route and the current chunk intact until the
     replacement is authorized. Indices here refer to the expanded route.
@@ -119,6 +129,15 @@ def bypass_checkpoint(route, chunk, occurrence, *, robot_xy, horizon_m):
             return None
         # A hard successor remains a terminal goal and keeps its action.
         next_iteration = iteration + absolute // total
+        cut = offset + advance
+        if (retain_suffix and eligible_checkpoint(successor)
+                and cut < len(chunk.waypoints) - 1 and chunk.waypoints[cut] == successor):
+            # The original window already enforces action and density boundaries.
+            # Skip the incoming guides, keeping each remaining visit on its lap.
+            laps = tuple(lap for pos, _, lap in chunk.checkpoint_occurrences if pos >= cut)
+            suffix = RouteChunk(chunk.waypoints[cut:], index, chunk.end, next_iteration, laps)
+            return limit_chunk_to_horizon(
+                route, suffix, robot_xy=robot_xy, max_goal_distance_m=horizon_m)
         return RouteChunk((successor,), index, index, next_iteration, (next_iteration,))
     return None
 

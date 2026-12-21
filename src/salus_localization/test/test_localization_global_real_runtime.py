@@ -7,7 +7,7 @@ import os
 
 # This must be set before rclpy.init(); the launch child inherits the same DDS
 # domain and cannot observe or affect another test/runtime.
-os.environ["ROS_DOMAIN_ID"] = str(190 + (os.getpid() % 40))
+os.environ["ROS_DOMAIN_ID"] = str(30 + (os.getpid() % 10))
 
 import signal
 import subprocess

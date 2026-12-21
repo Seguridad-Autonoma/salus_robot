@@ -1,5 +1,6 @@
 import json
 import time
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
@@ -167,6 +168,11 @@ def test_incident_download_validates_signature_and_expiry(tmp_path, monkeypatch)
     folder = tmp_path / "incidents" / capture
     folder.mkdir(parents=True)
     (folder / "manifest.json").write_text('{"status":"partial"}')
+    for name in ("closed", "open", "copy.pending"):
+        (folder / name).mkdir()
+        (folder / name / "test.db3").write_bytes(b"test")
+        if name != "open":
+            (folder / name / "segment.json").write_text("{}")
     m = manager(tmp_path)
     m.config.update(bind="127.0.0.1", port=0)
     monkeypatch.setattr(m, "tick", lambda: None)
@@ -177,7 +183,10 @@ def test_incident_download_validates_signature_and_expiry(tmp_path, monkeypatch)
         assert response["status"] == "partial"
         with urlopen(response["url"], timeout=2) as downloaded:
             with tarfile.open(fileobj=io.BytesIO(downloaded.read())) as archive:
-                assert archive.getnames() == [f"{capture}/manifest.json"]
+                assert set(archive.getnames()) == {
+                    f"{capture}/manifest.json", f"{capture}/closed/segment.json",
+                    f"{capture}/closed/test.db3",
+                }
         clock = time.time()
         monkeypatch.setattr(recordings.time, "time", lambda: clock + 301)
         with pytest.raises(HTTPError) as error:
@@ -189,3 +198,64 @@ def test_incident_download_validates_signature_and_expiry(tmp_path, monkeypatch)
             m.incident_link(tmp_path, "../outside")
     finally:
         m.close()
+
+
+@pytest.mark.parametrize("free", [20 * 1024**3, 135 * 1024**3])
+def test_enough_space_skips_camera_scan_and_recovers_status(tmp_path, monkeypatch, free):
+    m = manager(tmp_path)
+    m.disk_ok = False
+
+    def usage(root):
+        assert root == m.root and root.is_dir()
+        return SimpleNamespace(free=free)
+
+    monkeypatch.setattr(recordings.shutil, "disk_usage", usage)
+    monkeypatch.setattr(Path, "glob", lambda *_: pytest.fail("unexpected recording scan"))
+    m.maintain_disk()
+    assert m.status()["disk_ok"]
+
+
+def test_cleanup_stops_at_threshold_and_preserves_recent_segments(tmp_path, monkeypatch):
+    import os
+
+    m = manager(tmp_path)
+    folder = m.root / "rec_cam3"
+    folder.mkdir(parents=True)
+    paths = [folder / f"{i}.mp4" for i in range(4)]
+    now = time.time()
+    for path, stamp in zip(paths, (1, 2, now - 30, now)):
+        path.touch()
+        os.utime(path, (stamp, stamp))
+    limit = 20 * 1024**3
+    monkeypatch.setattr(recordings.shutil, "disk_usage",
+                        lambda _: SimpleNamespace(free=limit - int(paths[0].exists())))
+    m.maintain_disk()
+    assert [p.exists() for p in paths] == [False, True, True, True]
+    assert m.status()["disk_ok"]
+    monkeypatch.setattr(recordings.shutil, "disk_usage", lambda _: SimpleNamespace(free=0))
+    m.maintain_disk()
+    assert [p.exists() for p in paths] == [False, False, True, True]
+    assert not m.status()["disk_ok"]
+
+
+def test_disk_error_and_recovery_keep_manual_request_and_camera_status(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    m = manager(tmp_path)
+    m.manual(True)
+    usage = Mock(side_effect=[OSError("unavailable"), SimpleNamespace(free=25 * 1024**3)])
+    monkeypatch.setattr(recordings.shutil, "disk_usage", usage)
+    monkeypatch.setattr(recordings, "http_json", lambda *_: {"ready": True})
+    launch = Mock()
+    monkeypatch.setattr(recordings.subprocess, "Popen", launch)
+    m.tick()
+    assert not m.status()["disk_ok"] and m.status()["requested"]
+    launch.assert_not_called()
+    m.tick()
+    assert launch.call_count == len(recordings.CAMERAS)
+    assert m.status()["disk_ok"] and m.status()["manual"]
+    assert not any(c["recording"] for c in m.status()["cameras"])
+    for camera in recordings.CAMERAS.values():
+        (m.root / camera).mkdir()
+        (m.root / camera / "active.mp4").write_bytes(b"video")
+    assert all(c["recording"] for c in m.status()["cameras"])

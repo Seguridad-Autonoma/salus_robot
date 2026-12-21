@@ -2,7 +2,7 @@
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -17,6 +17,10 @@ def generate_launch_description() -> LaunchDescription:
     route_progress_pose_max_age_s = LaunchConfiguration(
         "route_progress_pose_max_age_s")
     return LaunchDescription([
+        DeclareLaunchArgument("real_rolling_horizon", default_value="true",
+                              choices=["false", "true"]),
+        DeclareLaunchArgument("patrol_recovery", default_value="false",
+                              choices=["false", "true"]),
         DeclareLaunchArgument("require_gnss_route_ready", default_value="false"),
         DeclareLaunchArgument("use_sim_time", default_value="false"),
         DeclareLaunchArgument(
@@ -32,7 +36,9 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("require_route_preference_ack", default_value="false"),
         DeclareLaunchArgument("preview_patrol_entry", default_value="false"),
         DeclareLaunchArgument(
-            "early_occupied_bypass", default_value="false", choices=["false", "true"]),
+            "early_occupied_bypass",
+            default_value=EnvironmentVariable("SALUS_EARLY_OCCUPIED_BYPASS", default_value="true"),
+            choices=["false", "true"]),
         DeclareLaunchArgument(
             "experimental_waypoint_occupancy_evidence", default_value="false", choices=["false", "true"]),
         Node(
@@ -44,6 +50,16 @@ def generate_launch_description() -> LaunchDescription:
                 "use_sim_time": ParameterValue(use_sim_time, value_type=bool),
                 "route_execution_mode": route_execution_mode,
                 "require_fresh_route_start_pose": True,
+                "real_rolling_horizon": ParameterValue(
+                    LaunchConfiguration("real_rolling_horizon"), value_type=bool),
+                "experimental_successor_probe": ParameterValue(
+                    LaunchConfiguration("patrol_recovery"), value_type=bool),
+                "experimental_adopt_successor": ParameterValue(
+                    LaunchConfiguration("patrol_recovery"), value_type=bool),
+                "experimental_keep_validated_successor": ParameterValue(
+                    LaunchConfiguration("patrol_recovery"), value_type=bool),
+                "short_clearance_retry": ParameterValue(
+                    LaunchConfiguration("patrol_recovery"), value_type=bool),
                 "require_gnss_route_ready": ParameterValue(
                     LaunchConfiguration("require_gnss_route_ready"), value_type=bool),
                 "require_route_preference_ack": ParameterValue(
