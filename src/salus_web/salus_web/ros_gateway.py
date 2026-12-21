@@ -299,6 +299,8 @@ def gnss_guard_payload(message: DiagnosticArray, now: float) -> dict[str, Any] |
                                   and fields["state"] == "TRACKING" and not floating and not reverse),
             "visual_course_deg": (course if floating and not reverse and course is not None
                                   and abs(course) <= 180 else None),
+            "visual_propagated": (floating and not reverse and course is not None
+                                  and abs(course) <= 180 and fields.get("visual_propagated") == "True"),
             "rtk_float": floating,
             "state": fields["state"],
             "route_ready": fields["route_ready"] == "True",

@@ -119,7 +119,7 @@ class GnssInitializationGuard(Node):
     def on_fix(self, msg):
         self.fix = msg
         now = self.now()
-        if not self.visual_allowed(now):
+        if msg.status.status < NavSatStatus.STATUS_FIX or not self.visual_allowed(now):
             self.visual.clear()
             return
         d = self.drive
@@ -133,12 +133,35 @@ class GnssInitializationGuard(Node):
         return (self.mode == 'active' and self.rtk_wire == 'gnss_rtk_status'
                 and self.rtk is not None and self.rtk.fix_quality == GnssRtkStatus.RTK_FLOAT
                 and self.fresh(stamp_s(self.rtk), now, 2.5)
-                and self.fix is not None and self.fix.status.status >= NavSatStatus.STATUS_FIX
-                and self.fresh(stamp_s(self.fix), now, .75) and self.manual_straight(now))
+                and self.idle_navigation(now) and self.drive is not None
+                and self.drive.fresh and self.drive.speed_valid and self.drive.steer_valid
+                and not self.drive.reverse_requested and not self.reverse_coasting
+                and (self.drive.control_source == 'RC'
+                     or (self.drive.control_source == 'PI' and self.nav.manual_enabled))
+                and self.fresh(self.drive.stamp.sec+self.drive.stamp.nanosec/1e9, now, .5)
+                and self.imu_stamp is not None and self.fresh(self.imu_stamp, now, .5)
+                and math.isfinite(self.drive.steer_deg_measured)
+                and abs(self.drive.steer_deg_measured) <= 8
+                and abs(self.yaw_rate) <= .18
+                and math.isfinite(self.drive.speed_mps_measured)
+                and self.drive.speed_mps_measured >= 0.)
 
     def check_visual(self, now):
-        if self.visual.samples and not self.visual_allowed(now):
+        if self.visual.last_motion and (
+                not self.visual_allowed(now)
+                or not self.fresh(self.visual.last_motion[0], now, .5)
+                or (self.visual.anchor is not None and now-self.visual.anchor > 2.)):
             self.visual.clear()
+
+    def visual_motion(self, msg, now):
+        stamp = stamp_s(msg)
+        twist = msg.twist.twist
+        if (not self.visual_allowed(now) or not self.fresh(stamp, now, .5)
+                or msg.header.frame_id != 'odom' or msg.child_frame_id != 'base_footprint'
+                or abs(twist.linear.x-self.drive.speed_mps_measured) > .4):
+            self.visual.clear()
+            return
+        self.visual.motion(stamp, twist.linear.x, self.yaw_rate, twist.angular.z)
 
     def on_rtk(self, msg):
         self.rtk = msg
@@ -204,9 +227,10 @@ class GnssInitializationGuard(Node):
 
     def on_local(self, msg):
         """Propagate heading without treating wheel/IMU turns as GNSS evidence."""
+        now = self.now()
+        self.visual_motion(msg, now)
         if self.reverse is None:
             return
-        now = self.now()
         stamp = stamp_s(msg)
         drive = self.drive
         if (drive is None or not drive.fresh or not drive.reverse_requested
@@ -412,8 +436,8 @@ class GnssInitializationGuard(Node):
             self.pause_pub.publish(Bool(data=self.pause_latched))
         self.check_visual(now)
         values = {
-            'visual_course_deg': (self.visual.degrees if self.fix is not None
-                                  and self.fresh(stamp_s(self.fix), now, .5) else None),
+            'visual_course_deg': self.visual.degrees,
+            'visual_propagated': self.visual.anchor is not None and now-self.visual.anchor > .6,
             'heading_confirmed': (p.route_ready(now) and self.quality(now, now)
                                   and self.prediction(now, now) is not None
                                   and self.imu_stamp is not None and self.fresh(self.imu_stamp, now, .5)

@@ -417,12 +417,34 @@ def test_float_course_is_visual_only_and_expires_before_next_fixed():
                                    control_source='PI', speed_mps_measured=1.1)
             drive.stamp = imu.header.stamp
             node.on_drive(drive)
+            local = Odometry()
+            stamp(local, t)
+            local.header.frame_id = 'odom'
+            local.child_frame_id = 'base_footprint'
+            local.twist.twist.linear.x = 1.1
+            node.on_local(local)
             fix = NavSatFix(longitude=i*.55/111320)
             stamp(fix, t)
             node.on_fix(fix)
         values = diagnostic(t)
         assert float(values['visual_course_deg']) == pytest.approx(0.)
         assert values['route_ready'] == values['heading_confirmed'] == 'False'
+        assert not node.heading_pub.messages and not node.position_pub.messages
+        for j in range(1, 4):
+            t = 3.5+j*.25
+            node.on_nav(NavTelemetry(manual_enabled=True))
+            stamp(imu, t)
+            imu.angular_velocity.z = .03
+            node.on_imu(imu)
+            drive.stamp = imu.header.stamp
+            node.on_drive(drive)
+            stamp(local, t)
+            local.twist.twist.angular.z = .03
+            node.on_local(local)
+        projected = diagnostic(t)
+        assert projected['visual_propagated'] == 'True'
+        assert 0.9 < float(projected['visual_course_deg']) < 1.2
+        assert projected['route_ready'] == projected['heading_confirmed'] == 'False'
         assert not node.heading_pub.messages and not node.position_pub.messages
         assert diagnostic(t+.6)['visual_course_deg'] == 'None'
         rtk.fix_quality = GnssRtkStatus.RTK_FIXED

@@ -415,3 +415,7 @@ El curso para fusión reconstruye la ventana tras perder FIXED. El guard
 activo puede informar `visual_course_deg` (grados ENU) en FLOAT manual y
 `heading_confirmed` en el diagnóstico existente. El curso visual carece
 de salida hacia el selector y el EKF. Ver [pruebas y límites](../../docs/migration-evidence/intent/rtk-course-recovery.md).
+La referencia FLOAT puede prolongarse con IMU y odometría local durante
+un máximo de 2 s. El indicador `visual_propagated` distingue esa fase
+después de 0,6 s sin curso nuevo. La referencia visual caduca al perder
+datos locales o al cambiar de calidad.
