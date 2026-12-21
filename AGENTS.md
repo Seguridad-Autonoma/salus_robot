@@ -22,6 +22,25 @@ references. Do not edit them from work scoped to this repository. Do not copy
 legacy code unless the migration map classifies it and an ADR records any
 architectural compromise.
 
+## Iteraciones de prueba
+
+Para una prueba puntual, revisar rama y cambios locales, conservar el trabajo
+ajeno y verificar solo lo afectado. Si se pide un push a una rama de prueba,
+revisar el diff y los commits a publicar, informar qué se probó y subir sin
+esperar al CI. No exigir issue nuevo, PR ni suite completa para cada intento.
+Mantener el seguimiento del trabajo acordado y los controles de integración.
+
+Un pedido explícito cubre la operación indicada. Reutilizar los datos vigentes
+de la sesión para el mismo equipo y alcance. Si falta información, preguntar
+una sola vez por los puntos pendientes. Distinguir push, preparación en
+staging, activación y flasheo. Ninguno autoriza movimiento.
+
+Para parches puntuales seguir la sección de pruebas rápidas de la
+[guía de desarrollo](docs/agent-development-workflow.md). La definición de
+terminado y la validación completa se aplican al integrar. En la Jetson usar
+`tools/prepare_real_runtime.sh` en staging independiente y conservar el
+servicio activo hasta que se solicite activar la versión.
+
 ## Required workflow
 
 Read [`docs/agent-development-workflow.md`](docs/agent-development-workflow.md)
