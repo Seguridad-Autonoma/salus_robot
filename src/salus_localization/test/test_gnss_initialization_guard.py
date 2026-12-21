@@ -453,3 +453,39 @@ def test_float_course_is_visual_only_and_expires_before_next_fixed():
     finally:
         node.destroy_node()
         rclpy.shutdown()
+
+
+@pytest.mark.parametrize('change', ['none', 'motion', 'turn', 'jump', 'stale', 'timeout', 'reverse'])
+def test_stopped_float_preserves_only_continuous_heading(change):
+    rclpy.init()
+    node = GnssInitializationGuard()
+    try:
+        node.mode = 'active'
+        node.status_pub = Capture()
+        for i in range(80):
+            t = 1+i/10
+            node.now = lambda: t
+            imu = Imu()
+            stamp(imu, t)
+            if change == 'turn' and i == 32:
+                imu.angular_velocity.z = .1
+            if change != 'stale' or not 30 <= i <= 37:
+                node.on_imu(imu)
+            fixed = i < 25 or i >= (70 if change == 'timeout' else 45)
+            feed(node, t, rtk_fixed=fixed, measured_heading=0. if i < 20 else None,
+                 stationary=not (i == 32 and change == 'motion'),
+                 x=.3 if i == 45 and change == 'jump' else 0.)
+            if change == 'reverse' and i == 32:
+                node.drive.reverse_requested = True
+                node.on_drive(node.drive)
+            node.tick()
+            fields = {v.key: v.value for v in node.status_pub.messages[-1].status[0].values}
+            if i == 24:
+                assert fields['route_ready'] == 'True'
+            if 25 <= i < 47:
+                assert fields['route_ready'] == 'False'
+        assert (fields['route_ready'] == 'True') == (change == 'none')
+        assert not node.pause_latched
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()

@@ -16,6 +16,7 @@ from .gnss_initialization_policy import GnssInitializationPolicy, State, POSITIO
 from .gnss_recapture_guard import stamp_s, yaw
 from .gnss_recapture_policy import good_fix
 from .reverse_heading import ReverseHeading
+from .gnss_continuity import Continuity
 from .visual_course import VisualCourse
 from .manual_alignment import StoppedFixes, straight_manual
 
@@ -32,6 +33,7 @@ class GnssInitializationGuard(Node):
         if self.rtk_wire not in ('gnss_rtk_status', 'legacy_string'):
             raise ValueError('invalid RTK status wire type')
         self.policy = GnssInitializationPolicy()
+        self.continuity = Continuity()
         self.visual = VisualCourse()
         self.estimate = self.fix = self.rtk = self.drive = None
         self.rtk_received_at = None
@@ -77,6 +79,7 @@ class GnssInitializationGuard(Node):
             established = self.policy.position_established and self.policy.heading_established
             self.visual.clear()
             self.policy.reset()
+            self.continuity = Continuity()
             self.stopped_fixes.samples.clear()
             self.nav = self.nav_at = None
             self.auto_alignment = self.retry_alignment = False
@@ -107,6 +110,7 @@ class GnssInitializationGuard(Node):
                  and all(math.isfinite(covariance[i]) and covariance[i] >= 0 for i in (0, 7, 35))
                  and abs(sum(v*v for v in (q.x, q.y, q.z, q.w))-1) <= 1e-3)
         if not valid:
+            self.continuity.anchor = None
             self.estimate = None
             return
         if self.last_estimate_stamp is not None and stamp <= self.last_estimate_stamp:
@@ -115,6 +119,7 @@ class GnssInitializationGuard(Node):
             return
         self.last_estimate_stamp = stamp
         self.estimate = message
+        self.check_stop(now)
 
     def on_fix(self, msg):
         self.fix = msg
@@ -163,14 +168,39 @@ class GnssInitializationGuard(Node):
             return
         self.visual.motion(stamp, twist.linear.x, self.yaw_rate, twist.angular.z)
 
+    def check_stop(self, now):
+        if self.continuity.anchor is None:
+            return
+        pose = self.prediction(now, now)
+        xyh = (pose.position.x, pose.position.y, yaw(pose.orientation)) if pose else None
+        velocity = self.estimate.twist.twist.linear if pose else None
+        quiet = (velocity is not None and math.hypot(velocity.x, velocity.y) <= .03
+                 and self.stationary(now) and not self.drive.reverse_requested
+                 and not self.reverse_coasting and self.imu_stamp is not None
+                 and self.fresh(self.imu_stamp, now, .5) and abs(self.yaw_rate) <= .02)
+        self.continuity.check_stop(now, xyh, quiet)
+
     def on_rtk(self, msg):
+        prior = self.rtk
         self.rtk = msg
         self.rtk_received_at = self.now()
         self.check_visual(self.rtk_received_at)
         if self.rtk_wire == 'gnss_rtk_status' and (
                 msg.fix_quality != GnssRtkStatus.RTK_FIXED
                 or not self.fresh(stamp_s(msg), self.rtk_received_at, 2.5)):
-            self.policy.lose_heading_confirmation()
+            now = self.rtk_received_at
+            pose = self.prediction(now, now)
+            if msg.fix_quality != GnssRtkStatus.RTK_FLOAT or not self.fresh(stamp_s(msg), now, .6):
+                self.continuity.anchor = None
+            elif (self.policy.route_ready(now) and pose is not None and prior is not None
+                  and prior.fix_quality == GnssRtkStatus.RTK_FIXED
+                  and self.fresh(stamp_s(prior), now, 2.5) and stamp_s(msg) > stamp_s(prior)):
+                self.continuity.anchor = (now, pose.position.x, pose.position.y, yaw(pose.orientation))
+                self.check_stop(now)
+            if self.policy.state in (State.TRACKING, State.RECOVERING):
+                self.policy.invalidate('invalid_quality')
+            else:
+                self.policy.lose_heading_confirmation()
 
     def on_nav(self, msg):
         self.nav_at = self.now()
@@ -209,20 +239,25 @@ class GnssInitializationGuard(Node):
         if not stopped or msg.reverse_requested:
             self.stopped_fixes.samples.clear()
         self.policy.check_standstill(stopped)
+        self.check_stop(now)
 
     def on_imu(self, msg):
         now, stamp = self.now(), stamp_s(msg)
         if not self.fresh(stamp, now, .5) or (self.imu_stamp is not None and stamp <= self.imu_stamp):
             return
+        if self.imu_stamp is None or stamp - self.imu_stamp > .5:
+            self.continuity.anchor = None
         if self.imu_stamp is None or stamp - self.imu_stamp > 1.:
             self.policy.lose_heading_confirmation()
         if not (math.isfinite(msg.angular_velocity.z) and msg.angular_velocity_covariance[0] >= 0):
             self.policy.lose_heading_confirmation()
             self.visual.clear()
             self.imu_stamp = None
+            self.continuity.anchor = None
             return
         self.imu_stamp = stamp
         self.yaw_rate = msg.angular_velocity.z
+        self.check_stop(now)
         self.check_visual(now)
 
     def on_local(self, msg):
@@ -297,7 +332,7 @@ class GnssInitializationGuard(Node):
         p = self.policy
         eligible = (self.mode == 'active' and self.pause_latched and p.state == State.FAULT
                     and (self.retry_alignment or p.fault_reason in (
-                        'persistent_discrepancy', 'persistent_heading_discrepancy'))
+                        'persistent_discrepancy', 'persistent_heading_discrepancy', 'dead_reckoning_limit'))
                     and self.rtk_wire == 'gnss_rtk_status' and valid and p.last_fix is not None
                     and p.last_fix[0] == stamp and self.stationary(now) and not self.reverse_coasting
                     and not self.drive.reverse_requested and self.idle_navigation(now)
@@ -339,6 +374,14 @@ class GnssInitializationGuard(Node):
             self.check_auto_position(now, p.x, p.y, predicted, quality and good_fix(c[0], c[7]))
         result = self.policy.position(stamp, p.x, p.y, predicted, c[0], c[7],
                                       quality=quality, stationary=self.stationary(now))
+        self.check_stop(now)
+        if self.continuity.anchor is not None:
+            _, x, y, _ = self.continuity.anchor
+            if quality and (not good_fix(c[0], c[7]) or not math.hypot(p.x-x, p.y-y) <= .15):
+                self.continuity.anchor = None
+            elif result.accepted and self.policy.state == State.TRACKING:
+                self.policy.route_heading_count = 3
+                self.continuity.anchor = None
         self.try_auto_alignment(now, stamp, p, quality and predicted is not None)
         if result.accepted:
             out = deepcopy(message)
@@ -401,6 +444,26 @@ class GnssInitializationGuard(Node):
         self.policy.observe_health(now, stationary=self.stationary(now),
                                    quality=self.quality(now, now, watchdog=not self.policy.relocalizing),
                                    estimate_fresh=estimate_fresh)
+        self.check_stop(now)
+        d = self.drive
+        speed = None
+        if (d and d.fresh and d.speed_valid and math.isfinite(d.speed_mps_measured)
+                and self.fresh(d.stamp.sec+d.stamp.nanosec/1e9, now, .5)):
+            speed = d.speed_mps_measured
+        if speed is not None and self.estimate is not None:
+            twist = self.estimate.twist.twist.linear
+            predicted_speed = math.hypot(twist.x, twist.y)
+            speed = max(abs(speed), predicted_speed) if math.isfinite(predicted_speed) else None
+        # Count motion during silent loss before the slower quality watchdog trips.
+        stamp = self.policy.last_position_stamp
+        trusted = (self.policy.state == State.TRACKING and stamp is not None
+                   and self.fresh(stamp, now, .6))
+        exhausted = self.continuity.advance(now, speed, trusted)
+        if (exhausted and self.policy.heading_established
+                and self.policy.state in (State.DEGRADED, State.RECOVERING)
+                and not self.idle_navigation(now)
+                and not (self.nav is None and d and d.control_source == 'RC' and speed is not None)):
+            self.policy.fault('dead_reckoning_limit')
         if not estimate_fresh:
             self.estimate = None
         if self.auto_alignment and (not estimate_fresh or not self.idle_navigation(now)
@@ -443,6 +506,8 @@ class GnssInitializationGuard(Node):
                                   and self.imu_stamp is not None and self.fresh(self.imu_stamp, now, .5)
                                   and not self.reverse_coasting),
             'mode': self.mode, 'state': p.state.value,
+            'unverified_distance_m': self.continuity.distance,
+            'unverified_motion_s': self.continuity.moving,
             'stationary': self.stationary(now),
             'auto_alignment': self.auto_alignment,
             'route_ready': (p.route_ready(now) and self.quality(now, now)

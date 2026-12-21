@@ -97,3 +97,71 @@ FIXED → FLOAT → FIXED con referencia externa, variación de velocidad,
 giros, deslizamiento y obstrucciones. Medir máximos y percentiles además
 de medianas, y compararlos con los márgenes reales de las rutas antes de
 considerar cualquier promoción.
+
+## Continuidad del guard en ruta · 21/12/2026 · #417
+
+Este ensayo del guard usa el EKF de producción con entradas protegidas.
+La asistencia XY experimental anterior queda desconectada. El guard conserva
+la admisión cerrada durante FLOAT. Solo recupera una confirmación anterior
+si observa el paso de FIXED a FLOAT fresco con admisión vigente, sin reversa,
+con EKF e IMU vigentes, velocidades de ruedas y EKF hasta 0,03 m/s, giro hasta
+0,02 rad/s, variación de pose hasta 10 cm y 2°. La ventana completa dura
+hasta 4 s, incluyendo la recuperación. Requiere tres posiciones FIXED
+coherentes a 15 cm o menos de la referencia y el regreso a TRACKING.
+La prueba de arranque parte de un rumbo ya confirmado. El arranque en frío
+sigue requiriendo evidencia de orientación.
+
+En DEGRADED o RECOVERING se solicita pausa por dead_reckoning_limit tras
+6 m o 8 s de movimiento acumulado sin posición confiable. Se toma la mayor
+velocidad entre ruedas y EKF y se imputan 5 m/s si falta la medida válida.
+Se integran muestras del reloj del guard cada 200 ms. El contador puede
+superar el límite por un intervalo de muestreo, más la distancia de frenado.
+Una parada conserva el saldo. TRACKING con posición reciente lo restablece.
+La navegación inactiva confirmada y el RC fresco sin telemetría de navegación
+quedan fuera de esta orden de pausa. Una pausa por límite utiliza el circuito
+de realineación existente con vehículo detenido, navegación inactiva, diez
+posiciones estables y confirmación posterior del curso en recta manual.
+La misión queda pausada.
+
+### Reproducción aislada
+
+Desde la raíz compilada, ejecutar en contenedores independientes sin red.
+
+```bash
+for case in normal brief gap long silent reference; do
+  docker run --rm --network none --cpus 3 -v "$PWD:/ros2_ws:ro" -w /ros2_ws \
+    -e ROS_LOCALHOST_ONLY=1 -e ROS_DOMAIN_ID=71 salus-robot:humble-dev bash -c \
+    "source /opt/ros/humble/setup.bash && source install/setup.bash && python3 -u tools/check_gnss_route.py $case" || exit 1
+done
+```
+
+Se ejecutan controller_server de Nav2, FollowPath con Regulated Pure Pursuit
+del perfil sin obstáculos y robot_localization de Humble. El ensayo inyecta
+sensores sintéticos en los callbacks del guard, usa la salida EKF en TF
+map a base_footprint y convierte pause_due en cancelación y frenado. Se
+usa un costmap local sin obstáculos en map y SimpleGoalChecker a 0,65 m.
+La ruta mide 20 m en X y cambia 3 m en Y con perfil cosenoidal. El modelo
+cinemático a 20 Hz limita curvatura a 0,45 por metro y aceleración y frenado
+a 1 m/s², con consigna de crucero de 1,6 m/s. Durante la pérdida se añade
+0,018 rad/s de sesgo al giro odométrico. La medida de rumbo absoluta se
+suprime durante la curva. Las posiciones llegan a 2 Hz.
+
+El margen es el mínimo vertical entre las cuatro esquinas de la huella con
+5 cm de relleno y los bordes en Y a ±1 m del eje, usando la trayectoria del
+modelo independiente del EKF. Incluye el frenado. Una corrida local dio
+
+| Caso | Resultado | Margen |
+| --- | --- | --- |
+| FIXED continuo | Meta sin pausa | 50 cm |
+| FLOAT 2 s detenido y 2 s en curva, primer FIXED con salto lateral de 2,391 m | Arranque recuperado al tercer FIXED en reposo, salto rechazado y meta sin pausa | 32 cm |
+| Silencio GNSS 2 s en curva | Meta sin pausa | 36 cm |
+| FLOAT sostenido | Solicitud de pausa a los 3,7 s de pérdida y detención | 24 cm |
+| Silencio GNSS sostenido | Solicitud de pausa a los 3,9 s y detención | 22 cm |
+| Mismo silencio sin el nuevo límite, solo en el ensayo | Cruce del borde a los 5,55 s de pérdida | Fuera |
+
+Los tiempos y márgenes varían con DDS y la carga. Es una prueba de ruta
+cerrada con controlador y estimador reales en software. Quedan pendientes
+la cadena completa de arbitraje y freno, latencias, adherencia, diferentes
+anchos y velocidades y la validación de los límites con datos de campo.
+La prueba no garantiza contención con otros sesgos ni ante una pérdida
+de tracción común a los sensores. No se habilita la fusión XY de FLOAT.
