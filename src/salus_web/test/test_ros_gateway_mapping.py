@@ -443,8 +443,14 @@ def test_guard_projection_excludes_stale_shadow_and_incomplete_reports():
             assert gnss_guard_payload(report, 10.1) is None
     assert gnss_guard_payload(report, 10.1) == {
         "state": "WAIT_HEADING", "route_ready": False, "pause_latched": False,
-        "reverse_pending": False,
+        "reverse_pending": False, "heading_confirmed": False,
+        "visual_course_deg": None, "rtk_float": False,
     }
+    entry.values.extend([KeyValue(key="rtk_quality", value="4"),
+                         KeyValue(key="visual_course_deg", value="1.4")])
+    assert gnss_guard_payload(report, 10.1)["visual_course_deg"] == 1.4
+    entry.values.append(KeyValue(key="reverse_requested", value="True"))
+    assert gnss_guard_payload(report, 10.1)["visual_course_deg"] is None
     assert gnss_guard_payload(report, 10.51) is None
     assert gnss_guard_payload(report, 9.) is None
     entry.values = entry.values[:2]

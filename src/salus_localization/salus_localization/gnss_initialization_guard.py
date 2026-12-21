@@ -16,6 +16,7 @@ from .gnss_initialization_policy import GnssInitializationPolicy, State, POSITIO
 from .gnss_recapture_guard import stamp_s, yaw
 from .gnss_recapture_policy import good_fix
 from .reverse_heading import ReverseHeading
+from .visual_course import VisualCourse
 from .manual_alignment import StoppedFixes, straight_manual
 
 
@@ -31,6 +32,7 @@ class GnssInitializationGuard(Node):
         if self.rtk_wire not in ('gnss_rtk_status', 'legacy_string'):
             raise ValueError('invalid RTK status wire type')
         self.policy = GnssInitializationPolicy()
+        self.visual = VisualCourse()
         self.estimate = self.fix = self.rtk = self.drive = None
         self.rtk_received_at = None
         self.last_clock = None
@@ -73,6 +75,7 @@ class GnssInitializationGuard(Node):
         now = self.get_clock().now().nanoseconds / 1e9
         if self.last_clock is not None and now < self.last_clock - 0.05:
             established = self.policy.position_established and self.policy.heading_established
+            self.visual.clear()
             self.policy.reset()
             self.stopped_fixes.samples.clear()
             self.nav = self.nav_at = None
@@ -115,14 +118,41 @@ class GnssInitializationGuard(Node):
 
     def on_fix(self, msg):
         self.fix = msg
+        now = self.now()
+        if not self.visual_allowed(now):
+            self.visual.clear()
+            return
+        d = self.drive
+        self.visual.observe(stamp_s(msg), msg.latitude, msg.longitude,
+                            speed=d.speed_mps_measured, steer=d.steer_deg_measured,
+                            yaw_rate=self.yaw_rate, manual=self.nav.manual_enabled,
+                            source=d.control_source, reverse=d.reverse_requested,
+                            age=now-stamp_s(msg))
+
+    def visual_allowed(self, now):
+        return (self.mode == 'active' and self.rtk_wire == 'gnss_rtk_status'
+                and self.rtk is not None and self.rtk.fix_quality == GnssRtkStatus.RTK_FLOAT
+                and self.fresh(stamp_s(self.rtk), now, 2.5)
+                and self.fix is not None and self.fix.status.status >= NavSatStatus.STATUS_FIX
+                and self.fresh(stamp_s(self.fix), now, .75) and self.manual_straight(now))
+
+    def check_visual(self, now):
+        if self.visual.samples and not self.visual_allowed(now):
+            self.visual.clear()
 
     def on_rtk(self, msg):
         self.rtk = msg
         self.rtk_received_at = self.now()
+        self.check_visual(self.rtk_received_at)
+        if self.rtk_wire == 'gnss_rtk_status' and (
+                msg.fix_quality != GnssRtkStatus.RTK_FIXED
+                or not self.fresh(stamp_s(msg), self.rtk_received_at, 2.5)):
+            self.policy.lose_heading_confirmation()
 
     def on_nav(self, msg):
         self.nav_at = self.now()
         self.nav = msg
+        self.check_visual(self.nav_at)
 
     def idle_navigation(self, now):
         return (self.nav is not None and not self.nav.goal_active
@@ -141,6 +171,7 @@ class GnssInitializationGuard(Node):
     def on_drive(self, msg):
         now = self.now()
         self.drive = msg
+        self.check_visual(now)
         stamp = msg.stamp.sec + msg.stamp.nanosec / 1e9
         if msg.fresh and msg.reverse_requested and self.fresh(stamp, now, .5):
             self.policy.observe_reverse(stamp)
@@ -164,10 +195,12 @@ class GnssInitializationGuard(Node):
             self.policy.lose_heading_confirmation()
         if not (math.isfinite(msg.angular_velocity.z) and msg.angular_velocity_covariance[0] >= 0):
             self.policy.lose_heading_confirmation()
+            self.visual.clear()
             self.imu_stamp = None
             return
         self.imu_stamp = stamp
         self.yaw_rate = msg.angular_velocity.z
+        self.check_visual(now)
 
     def on_local(self, msg):
         """Propagate heading without treating wheel/IMU turns as GNSS evidence."""
@@ -377,7 +410,14 @@ class GnssInitializationGuard(Node):
             self.relocalization_in_progress = False
         if self.mode == 'active' and (self.pause_latched or p.state == State.TRACKING):
             self.pause_pub.publish(Bool(data=self.pause_latched))
+        self.check_visual(now)
         values = {
+            'visual_course_deg': (self.visual.degrees if self.fix is not None
+                                  and self.fresh(stamp_s(self.fix), now, .5) else None),
+            'heading_confirmed': (p.route_ready(now) and self.quality(now, now)
+                                  and self.prediction(now, now) is not None
+                                  and self.imu_stamp is not None and self.fresh(self.imu_stamp, now, .5)
+                                  and not self.reverse_coasting),
             'mode': self.mode, 'state': p.state.value,
             'stationary': self.stationary(now),
             'auto_alignment': self.auto_alignment,

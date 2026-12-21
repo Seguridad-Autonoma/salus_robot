@@ -389,3 +389,45 @@ def test_auto_alignment_after_discrepancy_requires_stop_then_manual_course(inter
     finally:
         node.destroy_node()
         rclpy.shutdown()
+
+
+def test_float_course_is_visual_only_and_expires_before_next_fixed():
+    from salus_interfaces.msg import NavTelemetry
+    rclpy.init()
+    node = GnssInitializationGuard()
+    try:
+        node.mode = 'active'
+        node.position_pub, node.heading_pub, node.status_pub, node.pause_pub = (Capture() for _ in range(4))
+
+        def diagnostic(t):
+            node.publish_state(t)
+            return {v.key: v.value for v in node.status_pub.messages[-1].status[0].values}
+
+        for i in range(6):
+            t = 1+i*.5
+            node.now = lambda: t
+            node.on_nav(NavTelemetry(manual_enabled=True))
+            imu = Imu()
+            stamp(imu, t)
+            node.on_imu(imu)
+            rtk = GnssRtkStatus(fix_quality=GnssRtkStatus.RTK_FLOAT)
+            stamp(rtk, t)
+            node.on_rtk(rtk)
+            drive = DriveTelemetry(fresh=True, speed_valid=True, steer_valid=True,
+                                   control_source='PI', speed_mps_measured=1.1)
+            drive.stamp = imu.header.stamp
+            node.on_drive(drive)
+            fix = NavSatFix(longitude=i*.55/111320)
+            stamp(fix, t)
+            node.on_fix(fix)
+        values = diagnostic(t)
+        assert float(values['visual_course_deg']) == pytest.approx(0.)
+        assert values['route_ready'] == values['heading_confirmed'] == 'False'
+        assert not node.heading_pub.messages and not node.position_pub.messages
+        assert diagnostic(t+.6)['visual_course_deg'] == 'None'
+        rtk.fix_quality = GnssRtkStatus.RTK_FIXED
+        node.on_rtk(rtk)
+        assert not node.visual.samples
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()

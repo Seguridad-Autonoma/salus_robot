@@ -408,3 +408,10 @@ En el perfil integrado de Gazebo con `vehicle_io_profile:=legacy`,
 `sim_wheel_hz:=20` conecta Ackermann exclusivamente a
 `/controller/wheel_samples`. El valor predeterminado de 10 Hz usa
 `/controller/drive_telemetry`. El perfil canónico y los EKF no cambian.
+
+### Rumbo tras pérdida de RTK
+
+El curso para fusión reconstruye la ventana tras perder FIXED. El guard
+activo puede informar `visual_course_deg` (grados ENU) en FLOAT manual y
+`heading_confirmed` en el diagnóstico existente. El curso visual carece
+de salida hacia el selector y el EKF. Ver [pruebas y límites](../../docs/migration-evidence/intent/rtk-course-recovery.md).

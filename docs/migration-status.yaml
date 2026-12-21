@@ -587,6 +587,7 @@ components:
       - docs/migration-evidence/intent/gnss-field-heading-readiness.md
       - docs/migration-evidence/intent/gnss-auto-release.md
       - docs/migration-evidence/intent/manual-gnss-alignment.md
+      - docs/migration-evidence/intent/rtk-course-recovery.md
       - src/salus_localization/salus_localization/sim_geodesy.py
       - tools/gnss_initialization/check_distant_gps.py
     note: Local and global simulation localization are ported, including deterministic GPS profiles, fixed datum, /fromLL, map-to-odom EKF, RTK/course-heading gates and stationary gates. Simulation explicitly selects one local IMU and one global orientation source without fallback; only imu_primary is produced, while external_heading uses a ground-truth fixture. The global EKF and navsat_transform share the selected heading, and stationary local yaw is diagnostic rather than a second absolute source. Simulation can select legacy or canonical vehicle odometry while preserving one main authority. Strong-turn course GPS gating and timestamp/window regressions are ported; heading gating alone did not improve global yaw. Simulation GNSS position now compensates the TF antenna mount using timestamp-aligned map heading and propagated uncertainty, with clean and independent_nominal turn comparisons. Physical mounts, Pixhawk/PCB adapters, dual-GNSS semantics, real-bag parity and calibration remain pending.

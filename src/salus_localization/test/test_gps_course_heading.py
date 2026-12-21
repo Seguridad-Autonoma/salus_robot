@@ -54,6 +54,7 @@ def receive_fix(node, message, receive_s=None):
 
 def typed_status(fix_quality: int) -> GnssRtkStatus:
     message = GnssRtkStatus()
+    message.header.stamp.sec = 1
     message.fix_quality = fix_quality
     message.acquisition_state = message.ACQUISITION_RECEIVING
     message.delivery_state = message.DELIVERY_DELIVERING
@@ -358,3 +359,37 @@ def test_reverse_course_preserves_body_heading_and_discards_mixed_window():
     assert result.valid and result.yaw_rad == pytest.approx(0.)
     assert not sample(7.5, 0., -1., False).valid
     assert not sample(8., .5, 1., False).valid
+
+
+@pytest.mark.parametrize("loss", ["float", "intermittent", "timeout", "buffered"])
+def test_recovery_requires_new_fixed_baseline(loss):
+    rclpy.init()
+    node = typed_node()
+    try:
+        prepare_for_heading(node)
+        node.on_gnss_rtk_status(typed_status(GnssRtkStatus.RTK_FIXED))
+        receive_fix(node, fix(1, 0))
+        if loss == "buffered":
+            node.output.subscription_count = 0
+            receive_fix(node, fix(2, 3))
+            assert node._pending_output is not None
+        if loss == "timeout":
+            node.rtk_at_monotonic -= 3
+        else:
+            node.on_gnss_rtk_status(typed_status(GnssRtkStatus.RTK_FLOAT))
+            if loss == "float":
+                receive_fix(node, fix(2, 1))
+        restored = typed_status(GnssRtkStatus.RTK_FIXED)
+        restored.header.stamp.sec = 3
+        node.now = lambda: 3.
+        node.on_gnss_rtk_status(restored)
+        node.output.subscription_count = 1
+        node._flush_pending_output()
+        receive_fix(node, fix(3, 6))
+        assert not node.output.messages
+        receive_fix(node, fix(4, 7.1))
+        receive_fix(node, fix(5, 8.2))
+        assert len(node.output.messages) == 1
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
