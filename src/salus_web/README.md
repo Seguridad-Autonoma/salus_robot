@@ -131,6 +131,11 @@ el campo se omite o se envía null. El temporizador de telemetría borra el
 Los cambios se publican de inmediato. El ejecutor de rutas conserva la
 decisión de admitir o rechazar una misión.
 
+El campo gnss_guard también incluye heading_confirmed, rtk_float y
+visual_course_deg (grados ENU o null). El último solo orienta el marcador en
+manual con FLOAT. La pose conserva el yaw del EKF, que requiere confirmación
+para mostrarse como fiable. Ningún campo visual concede autorización.
+
 ## Medición local de telemetría y LiDAR
 
 Con ROS Humble y el workspace compilado, ejecutar desde la raíz del
@@ -166,3 +171,7 @@ Cockpit recibe un `nav_event` por transición con `event.level`, `text`,
 de error y el evento de recuperación. `state.alerts` incluye el fallo
 vigente al reconectar. Si hay historial se registran ambas transiciones.
 No depende de abrir una sesión de control ni modifica la misión.
+
+En el diagnóstico de rumbo, `gnss_guard.visual_propagated` distingue el
+curso manual prolongado con IMU y odometría tras 0,6 s sin renovar el curso
+FLOAT. Es falso sin referencia visual. No modifica `route_ready`.

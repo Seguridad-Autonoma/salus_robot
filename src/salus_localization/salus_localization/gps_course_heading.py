@@ -196,6 +196,7 @@ class GpsCourseHeading(Node):
         self.steer_valid = False
         self.drive_stamp_s = None
         self.odom_stamp_s = None
+        self.rtk_stamp = self.fixed_since = None
         self.rtk_status = ""
         self.rtk_fix_quality: Optional[int] = None
         self.rtk_at_monotonic: Optional[float] = None
@@ -265,17 +266,29 @@ class GpsCourseHeading(Node):
     def on_rtk(self, msg: String) -> None:
         if self._rtk_status_wire_type != "legacy_string":
             return
+        if not self._rtk_gate(self.now())[0]:
+            self._discard_course()
         self.rtk_status = msg.data
         self.rtk_at_monotonic = time.monotonic()
+        if not self._rtk_gate(self.now())[0]:
+            self._discard_course()
 
     def on_gnss_rtk_status(self, msg: GnssRtkStatus) -> None:
         if self._rtk_status_wire_type != "gnss_rtk_status":
             return
+        stamp = msg.header.stamp.sec + msg.header.stamp.nanosec / 1e9
+        if not self._rtk_gate(self.now())[0] or msg.fix_quality != GnssRtkStatus.RTK_FIXED:
+            self._discard_course()
+            self.fixed_since = stamp
+        self.rtk_stamp = stamp
         self.rtk_fix_quality = int(msg.fix_quality)
         self.rtk_at_monotonic = time.monotonic()
 
-    def publish(self, *, now_s: Optional[float] = None, output_stamp=None) -> None:
-        now = self.now() if now_s is None else float(now_s)
+    def _discard_course(self):
+        self.estimator.fixes.clear()
+        self._pending_output = self._pending_output_stamp_s = None
+
+    def _rtk_gate(self, now):
         p = lambda n: self.get_parameter(n).value
         rtk_age_s = (
             None
@@ -290,6 +303,18 @@ class GpsCourseHeading(Node):
             age_s=rtk_age_s,
             max_age_s=float(p("rtk_status_max_age_s")),
         )
+        if self._rtk_status_wire_type == "gnss_rtk_status":
+            rtk_valid = (rtk_valid and self.rtk_stamp is not None and self.rtk_stamp > 0
+                         and -.05 <= now-self.rtk_stamp <= float(p("rtk_status_max_age_s")))
+        return rtk_valid, rtk_age_s
+
+    def publish(self, *, now_s: Optional[float] = None, output_stamp=None) -> None:
+        now = self.now() if now_s is None else float(now_s)
+        p = lambda n: self.get_parameter(n).value
+        rtk_valid, rtk_age_s = self._rtk_gate(now)
+        if not rtk_valid or (self.fixed_since is not None and self.estimator.fixes
+                             and self.estimator.fixes[-1][2] < self.fixed_since):
+            self._discard_course()
         estimate = (
             self.estimator.estimate(
                 now_s=now,
@@ -357,6 +382,9 @@ class GpsCourseHeading(Node):
         self._pending_output_stamp_s = message.header.stamp.sec + message.header.stamp.nanosec / 1e9
 
     def _flush_pending_output(self) -> None:
+        if not self._rtk_gate(self.now())[0]:
+            self._discard_course()
+            return
         if self.estimator.turn.state == 'STRONG_TURN' or self.estimator.turn.reason == 'motion_invalid_or_stale' or self.estimator.turn.last_stamp is None or not 0 <= self.now()-self.estimator.turn.last_stamp <= self.estimator.turn.config.max_motion_age_s:
             self._pending_output = None
             self._pending_output_stamp_s = None

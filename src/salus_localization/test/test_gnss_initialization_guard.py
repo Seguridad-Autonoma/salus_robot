@@ -389,3 +389,103 @@ def test_auto_alignment_after_discrepancy_requires_stop_then_manual_course(inter
     finally:
         node.destroy_node()
         rclpy.shutdown()
+
+
+def test_float_course_is_visual_only_and_expires_before_next_fixed():
+    from salus_interfaces.msg import NavTelemetry
+    rclpy.init()
+    node = GnssInitializationGuard()
+    try:
+        node.mode = 'active'
+        node.position_pub, node.heading_pub, node.status_pub, node.pause_pub = (Capture() for _ in range(4))
+
+        def diagnostic(t):
+            node.publish_state(t)
+            return {v.key: v.value for v in node.status_pub.messages[-1].status[0].values}
+
+        for i in range(6):
+            t = 1+i*.5
+            node.now = lambda: t
+            node.on_nav(NavTelemetry(manual_enabled=True))
+            imu = Imu()
+            stamp(imu, t)
+            node.on_imu(imu)
+            rtk = GnssRtkStatus(fix_quality=GnssRtkStatus.RTK_FLOAT)
+            stamp(rtk, t)
+            node.on_rtk(rtk)
+            drive = DriveTelemetry(fresh=True, speed_valid=True, steer_valid=True,
+                                   control_source='PI', speed_mps_measured=1.1)
+            drive.stamp = imu.header.stamp
+            node.on_drive(drive)
+            local = Odometry()
+            stamp(local, t)
+            local.header.frame_id = 'odom'
+            local.child_frame_id = 'base_footprint'
+            local.twist.twist.linear.x = 1.1
+            node.on_local(local)
+            fix = NavSatFix(longitude=i*.55/111320)
+            stamp(fix, t)
+            node.on_fix(fix)
+        values = diagnostic(t)
+        assert float(values['visual_course_deg']) == pytest.approx(0.)
+        assert values['route_ready'] == values['heading_confirmed'] == 'False'
+        assert not node.heading_pub.messages and not node.position_pub.messages
+        for j in range(1, 4):
+            t = 3.5+j*.25
+            node.on_nav(NavTelemetry(manual_enabled=True))
+            stamp(imu, t)
+            imu.angular_velocity.z = .03
+            node.on_imu(imu)
+            drive.stamp = imu.header.stamp
+            node.on_drive(drive)
+            stamp(local, t)
+            local.twist.twist.angular.z = .03
+            node.on_local(local)
+        projected = diagnostic(t)
+        assert projected['visual_propagated'] == 'True'
+        assert 0.9 < float(projected['visual_course_deg']) < 1.2
+        assert projected['route_ready'] == projected['heading_confirmed'] == 'False'
+        assert not node.heading_pub.messages and not node.position_pub.messages
+        assert diagnostic(t+.6)['visual_course_deg'] == 'None'
+        rtk.fix_quality = GnssRtkStatus.RTK_FIXED
+        node.on_rtk(rtk)
+        assert not node.visual.samples
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+@pytest.mark.parametrize('change', ['none', 'motion', 'turn', 'jump', 'stale', 'timeout', 'reverse'])
+def test_stopped_float_preserves_only_continuous_heading(change):
+    rclpy.init()
+    node = GnssInitializationGuard()
+    try:
+        node.mode = 'active'
+        node.status_pub = Capture()
+        for i in range(80):
+            t = 1+i/10
+            node.now = lambda: t
+            imu = Imu()
+            stamp(imu, t)
+            if change == 'turn' and i == 32:
+                imu.angular_velocity.z = .1
+            if change != 'stale' or not 30 <= i <= 37:
+                node.on_imu(imu)
+            fixed = i < 25 or i >= (70 if change == 'timeout' else 45)
+            feed(node, t, rtk_fixed=fixed, measured_heading=0. if i < 20 else None,
+                 stationary=not (i == 32 and change == 'motion'),
+                 x=.3 if i == 45 and change == 'jump' else 0.)
+            if change == 'reverse' and i == 32:
+                node.drive.reverse_requested = True
+                node.on_drive(node.drive)
+            node.tick()
+            fields = {v.key: v.value for v in node.status_pub.messages[-1].status[0].values}
+            if i == 24:
+                assert fields['route_ready'] == 'True'
+            if 25 <= i < 47:
+                assert fields['route_ready'] == 'False'
+        assert (fields['route_ready'] == 'True') == (change == 'none')
+        assert not node.pause_latched
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()

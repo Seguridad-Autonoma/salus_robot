@@ -35,6 +35,7 @@ setup(
             "global_stationary_gates = salus_localization.global_stationary_gates:main",
             "gnss_recapture_guard = salus_localization.gnss_recapture_guard:main",
             "gnss_initialization_guard = salus_localization.gnss_initialization_guard:main",
+            "float_observer = salus_localization.float_observer:main",
             "map_gps_absolute_measurement = salus_localization.map_gps_absolute_measurement:main",
         ],
     },

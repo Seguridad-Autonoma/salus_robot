@@ -290,12 +290,22 @@ def gnss_guard_payload(message: DiagnosticArray, now: float) -> dict[str, Any] |
                 or fields.get("route_ready") not in ("True", "False")
                 or fields.get("pause_latched") not in ("True", "False")):
             return None
+        course = _finite_or_none(fields.get("visual_course_deg"))
+        floating = fields.get("rtk_quality") == "4"
+        reverse = (fields.get("reverse_requested") == "True"
+                   or fields.get("waiting_for_reverse_stop") == "True")
         return {
+            "heading_confirmed": (fields.get("heading_confirmed") == "True"
+                                  and fields["state"] == "TRACKING" and not floating and not reverse),
+            "visual_course_deg": (course if floating and not reverse and course is not None
+                                  and abs(course) <= 180 else None),
+            "visual_propagated": (floating and not reverse and course is not None
+                                  and abs(course) <= 180 and fields.get("visual_propagated") == "True"),
+            "rtk_float": floating,
             "state": fields["state"],
             "route_ready": fields["route_ready"] == "True",
             "pause_latched": fields["pause_latched"] == "True",
-            "reverse_pending": (fields.get("reverse_requested") == "True"
-                                or fields.get("waiting_for_reverse_stop") == "True"),
+            "reverse_pending": reverse,
         }
     return None
 
