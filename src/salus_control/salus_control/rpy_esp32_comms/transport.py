@@ -12,7 +12,8 @@ import serial
 from .controller import CommandState, DEFAULT_MAX_SPEED_MPS, DEFAULT_MAX_REVERSE_MPS
 from .protocol import EspFrameParser, decode_transport_frame, encode_pi_frame
 from .sensor_history import History, decode_health
-from .protocol import HEALTH_HEADER
+from .protocol import HEALTH_HEADER, TRACE_HEADER
+from .traction_trace import TraceHistory, decode_trace
 from .telemetry import BatteryTelemetry, Telemetry
 from ..steering_observer import CONFIGURE, STATUS, STOP, decode_state
 from .steering_wire import RESPONSE_HEADER, decode_response, encode_request
@@ -66,6 +67,7 @@ class CommsClient:
         self._state_lock = threading.Lock()
         self._producer_at = None
         self._history = History()
+        self._trace = TraceHistory()
         self._history_lock = threading.Lock()
 
         self._latest_telemetry: Optional[Telemetry] = None
@@ -101,6 +103,7 @@ class CommsClient:
         self._set_safe_state(preserve_estop=preserve_estop)
         with self._history_lock:
             self._history.received = None
+            self._trace = TraceHistory()
 
         ser = serial.Serial(
             port=self.port,
@@ -184,7 +187,14 @@ class CommsClient:
 
     def sensor_history(self, detail=False):
         with self._history_lock:
-            return self._history.snapshot(time.monotonic(), detail)
+            result = self._history.snapshot(time.monotonic(), detail)
+            if detail:
+                result['traction'] = self._trace.snapshot(time.monotonic())
+            return result
+
+    def take_traction(self):
+        with self._history_lock:
+            return self._trace.take(time.monotonic())
 
     def get_latest_telemetry(self) -> Optional[Telemetry]:
         with self._telemetry_lock:
@@ -457,6 +467,17 @@ class CommsClient:
                 self._stats.rx_crc_errors = parser.crc_error_frames
 
             for frame in frames:
+                if frame[0] == TRACE_HEADER:
+                    try:
+                        row = decode_trace(frame, time.time())
+                    except ValueError:
+                        parser.crc_error_frames += 1
+                        with self._stats_lock:
+                            self._stats.rx_crc_errors = parser.crc_error_frames
+                        continue
+                    with self._history_lock:
+                        self._trace.receive(row, time.monotonic())
+                    continue
                 if frame[0] == HEALTH_HEADER:
                     try:
                         packet = decode_health(frame)

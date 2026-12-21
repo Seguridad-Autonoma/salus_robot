@@ -17,6 +17,7 @@ def sample(rx):
 @pytest.fixture
 def wheel(monkeypatch):
     client = Mock()
+    client.take_traction.return_value = []
     client.sensor_history.return_value = {"fresh": False, "active": None}
     client.next_sensor_event.return_value = None
     client.get_command_state.return_value = {'speed_mps': -1.0}

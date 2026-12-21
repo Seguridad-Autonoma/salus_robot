@@ -214,3 +214,13 @@ El hilo serie entonces deshabilita la tracción y envía velocidad y dirección
 cero, conservando freno y parada de emergencia. Este plazo local es adicional
 al de arbitraje y al de pérdida de enlace del firmware. No cubre las órdenes
 individuales de la CLI de banco. Pendiente validar temporización y carga en hardware.
+
+## Registro de tracción y Hall
+
+La extensión pasiva 0xF4 de ESP32_SALUS 7b04185 publica lotes de hasta cuatro
+muestras nuevas en `traction_samples` de /controller/telemetry. Con firmware
+anterior se omite ese campo. /controller/sensor_history incluye `traction`
+con frescura propia de 3 s, última muestra, descartes de la cola local y hasta
+32 ventanas con rechazos. Los eventos 0xF3 mantienen su semántica anterior.
+El [procedimiento de medición](../../docs/runbooks/traction-capture.md)
+describe los campos, las limitaciones y la comparación con GNSS.

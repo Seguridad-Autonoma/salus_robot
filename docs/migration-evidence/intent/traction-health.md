@@ -12,3 +12,13 @@ Extensión opcional de recepción pasiva, con CRC, edad y memoria acotada.
 El adaptador de simulación no inventa datos del sensor. Sin cambio de Nav2, calibración o despliegue.
 Validar fragmentación, cortes, compatibilidad, vencimiento y reconexión en host.
 Medición de carga, actuación y desconexión física pendientes de banco.
+
+## Extensión de tracción del 21/12/2026
+
+El receptor b487d63 y el firmware 9aec94e6 expusieron dos avisos
+hall_invalid_state en una prueba breve. La misma bandera agrupa estados
+repetidos y extremos 000 o 111. El registro previo carece de términos del PID.
+El candidato 0xF4 añade recuentos, contexto y salida ordenada, sin cambiar
+actuación. La prueba con puerto virtual conservó 600 tramas de control, 46 de
+detalle y 15 ventanas con anomalías sin descartes. Falta medir en equipos.
+Ver [captura y análisis](../../runbooks/traction-capture.md).
