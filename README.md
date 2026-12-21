@@ -4,6 +4,8 @@
 
 [Batería de 23 escenarios de obstáculos en Gazebo](tools/obstacles/README.md) · instalación, cola compartida e informes visuales
 
+[Optimización de la Jetson · decisiones, mediciones y validación](docs/OPTIMIZACIONES_JETSON.md)
+
 Monorepo ROS 2 del robot terrestre autónomo SALUS.
 
 > **Estado:** migración incremental. El corte de control/batería funciona en
@@ -238,6 +240,14 @@ Con los launches de movimiento, control y localización local ya activos, añade
 NavSat de Gazebo, perfiles GPS reproducibles, `/gps/odometry_map`,
 `/odometry/gps`, `/odometry/global` y la autoridad `map -> odom`. Usa un datum
 fijo de simulación; no incluye brújula, datum dinámico, LiDAR ni GNSS real.
+
+## Probar un parche
+
+Revisá la rama y el diff, compilá el paquete afectado y ejecutá la prueba
+relacionada. Podés subir la rama de prueba sin abrir un PR ni esperar la
+suite completa. Para preparar una versión en la Jetson, pedí «prepará este
+commit en staging». El servicio sigue activo con su versión actual hasta
+que pidas el cambio. Ver [pruebas rápidas](docs/agent-development-workflow.md#pruebas-rápidas).
 
 ## Flujo de desarrollo
 

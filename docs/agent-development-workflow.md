@@ -5,6 +5,20 @@ cambios en `salus_robot`. Se aplica tanto a agentes de IA como a colaboradores
 humanos. La meta no es trasladar archivos de `ROS2_SALUS`, sino conservar la
 intención funcional en una arquitectura más fácil de leer, probar y depurar.
 
+## Pruebas rápidas
+
+Para probar un parche acotado fuera de una migración, basta con revisar rama,
+estado y diff, compilar lo afectado cuando corresponda y ejecutar la prueba
+focalizada pertinente. Para documentación basta revisar el diff y los enlaces.
+Se puede trabajar con cambios locales identificados. No ejecutar el pull de
+la sección 2 ni exigir ficha, handoff o PR para cada iteración.
+
+Para un push solicitado a una rama de prueba, verificar el destino, los
+commits salientes y `git diff --check` sobre los cambios a publicar. Informar
+fallos y pruebas pendientes. Los requisitos completos de publicación y pruebas
+de las secciones 7 y 8 se aplican al preparar la integración. Mantener los
+controles de migración, contratos y operación real cuando correspondan.
+
 ## 1. Fuentes de verdad y precedencia
 
 Antes de editar, leer `AGENTS.md` y resolver la tarea usando esta precedencia:

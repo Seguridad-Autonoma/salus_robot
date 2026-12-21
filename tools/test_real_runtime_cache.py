@@ -238,6 +238,36 @@ raise SystemExit(2)
         self.assertFalse(stale_install.exists())
         self.assertTrue(preserved.exists())
 
+    def test_incremental_build_prunes_legacy_private_rtk_artifacts_once(self) -> None:
+        self.assertEqual(self._prepare_initial().returncode, 0)
+        workspace = self.cache / "workspace" / self._prepared_value("WORKSPACE_KEY")
+        name = "rtk_sources.local.yaml"
+        build = workspace / "build/salus_hardware/config" / name
+        installed = workspace / "install/salus_hardware/share/salus_hardware/config" / name
+        keep = workspace / "build/salus_navigation/marker"
+        keep.parent.mkdir(parents=True, exist_ok=True)
+        keep.touch()
+        private = self.root / name
+        private.write_text("fixture")
+        for cached, target in ((build, "/ros2_ws/src/salus_hardware/config/" + name),
+                               (installed, private)):
+            with self.subTest(cached=cached):
+                cached.parent.mkdir(parents=True, exist_ok=True)
+                cached.symlink_to(target)
+                self._commit_marker(str(cached.relative_to(workspace)))
+                result = self._run("prepare_real_runtime.sh")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("WORKSPACE_ACTION=incremental_build", result.stdout)
+                self.assertIn("WORKSPACE_PRUNED_PACKAGES=salus_hardware", result.stdout)
+                self.assertFalse(os.path.lexists(cached))
+                self.assertEqual(private.read_text(), "fixture")
+                self.assertTrue(keep.exists())
+
+        self._commit_marker("next")
+        result = self._run("prepare_real_runtime.sh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("WORKSPACE_PRUNED_PACKAGES", result.stdout)
+
     def test_t3_recipe_change_rebuilds_image_and_uses_new_workspace(self) -> None:
         self.assertEqual(self._prepare_initial().returncode, 0)
         old_workspace = self._prepared_value("WORKSPACE_KEY")

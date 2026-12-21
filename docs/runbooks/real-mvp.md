@@ -29,8 +29,12 @@ sí mismo movimiento ni pruebas de hardware.
    /opt/salus_robot/src/salus_hardware/config/rtk_sources.local.yaml
    ```
 
-   Ese archivo está ignorado por Git y debe tener permisos `0600`. No poner
-   credenciales en el unit, el env file, argumentos de shell, logs ni commits.
+   Ese archivo está ignorado por Git y debe tener permisos `0600`. El servicio
+   lo lee desde el montaje de `src`. Se puede compilar sin él. Si una caché
+   anterior contiene el YAML privado o un enlace roto, la preparación
+   incremental reconstruye `salus_hardware` sin tocar el original.
+   No incluir credenciales en la unidad, el archivo de entorno, los argumentos
+   de shell, los logs ni los commits.
 4. Copiar `deploy/systemd/salus-robot-real.env.example` a
    `/etc/salus/salus-robot-real.env` y ajustar sólo rutas no secretas si cambia
    la instalación. La ruta NTRIP del ejemplo es la ruta ignorada dentro del
