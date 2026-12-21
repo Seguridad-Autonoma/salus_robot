@@ -84,6 +84,23 @@ Run focused package tests while iterating, then the full repository validation.
 Do not run a real launch against hardware without an explicit operator request
 and an accessible E-stop.
 
+## Jetson builds and deployment
+
+- Prefer incremental staging builds with `tools/prepare_real_runtime.sh`.
+  Reuse the compatible image, dependencies and prepared workspace. Check the
+  deployed commit, checkout cleanliness and cache compatibility first. Keep
+  staging separate from the active runtime. If it holds the only compatible
+  workspace, copy or snapshot it before building. Use a clean build when
+  the cache is incompatible or there is evidence it needs invalidation.
+- Run Jetson builds in the background with a persistent log. Report the
+  target commit, log path, cache reuse and latest observed status. Check once
+  on request. Wait through completion only when the operator asks.
+- Before restarting, verify the build succeeded for the target commit and
+  preserve the deployed field changes, configuration and persistent data.
+  Follow the real-hardware instructions above and verify the service after
+  restarting. A documentation-only commit needs no rebuild or service
+  restart on the Jetson.
+
 ## GitHub CI waiting
 
 - After opening or updating a PR, check CI status once. If checks are
