@@ -19,9 +19,12 @@ estas condiciones. El resto de los polígonos y el árbitro conservan el veto.
 - La orden de avance es de al menos 1,20 m/s y la reducción normal daría
   menos de 1,20 m/s. Se conserva la curvatura. El primer arranque y las
   maniobras de reversa no activan la excepción.
-- Ningún retorno en la parte delantera de la zona coincide con la proyección
-  recta de la envolvente del banco (±0,565 m) ni está del lado del giro.
-  Es una condición experimental adicional. No certifica el despeje físico.
+
+El piso depende del estado de movimiento. Con el vehículo detenido tras
+avanzar, también puede proponerse ante un obstáculo frontal si solo se
+activa la zona exterior. El experimento conserva las demás zonas y los
+permisos de navegación. No certifica el despeje ni la capacidad de frenado.
+No habilitar en hardware.
 
 La marca `POLO_OUTER_RESTART` identifica una propuesta antes del arbitraje.
 Para confirmar el movimiento, contrastar la orden final y la velocidad medida.
@@ -30,8 +33,8 @@ odometría modifica la clase de Nav2. No cargar la biblioteca con el ejecutable
 original. El montaje solo existe dentro del contenedor aislado de la batería.
 
 La comparación entre polígonos sigue en Nav2. La zona crítica, APPROACH
-y STOP pueden requerir velocidades menores, incluso cero. No se modifica
-la salida del monitor, el árbitro, los permisos ni la resistencia de Polo.
+y STOP pueden requerir velocidades menores, incluso cero. El ensayo no eleva órdenes después
+del monitor ni cambia el árbitro, los permisos o la resistencia de Polo.
 En Humble 1.1.20, SLOWDOWN usa más de `max_points` (3 por defecto)
 y APPROACH recibe la huella publicada por el mapa local. La prueba en
 proceso proporciona la huella del perfil con los 5 cm de margen.

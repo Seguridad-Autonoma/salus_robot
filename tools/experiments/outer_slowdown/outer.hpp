@@ -2,7 +2,6 @@
 
 #include <cmath>
 #include <cstdint>
-#include <vector>
 #include "nav2_collision_monitor/types.hpp"
 
 namespace nav2_collision_monitor
@@ -28,26 +27,11 @@ public:
     }
   }
 
-  bool eligible(int64_t now, const Velocity & input, double ratio,
-    const std::vector<Point> & points) const
+  bool eligible(int64_t now, const Velocity & input, double ratio) const
   {
-    if (!drove_ || std::abs(speed_) > stopped || now < stamp_ || now - stamp_ > freshness ||
-      ratio != 0.75 || input.y != 0.0 || !(input.x >= floor && input.x * ratio < floor) ||
-      !std::isfinite(input.tw) || points.empty())
-    {
-      return false;
-    }
-    // Never discount a return in the straight projection of the test vehicle
-    // (including wheels), or on the side into which the steering is turning.
-    for (const auto & p : points) {
-      if (!std::isfinite(p.x) || !std::isfinite(p.y) ||
-        (p.x >= 0 && p.x <= 5.35 && std::abs(p.y) <= 1.18 &&
-        (std::abs(p.y) <= 0.565 || p.y * input.tw > 0)))
-      {
-        return false;
-      }
-    }
-    return true;
+    return drove_ && std::abs(speed_) <= stopped && now >= stamp_ &&
+           now - stamp_ <= freshness && ratio == 0.75 && input.y == 0.0 &&
+           input.x >= floor && input.x * ratio < floor && std::isfinite(input.tw);
   }
 
   static constexpr double floor = 1.20;

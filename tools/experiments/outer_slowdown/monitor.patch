@@ -48,7 +48,7 @@
 +    RCLCPP_ERROR(get_logger(), "Outer restart trial requires simulation time");
 +    return nav2_util::CallbackReturn::FAILURE;
 +  }
-+  RCLCPP_INFO(get_logger(), "Polo trial: slow_zone restart only 1.20 m/s");
++  RCLCPP_INFO(get_logger(), "Polo trial: slow_zone restart only 1.20 (odometry) m/s");
 +  odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(
 +    "/odometry/local", rclcpp::QoS(1).reliable(),
 +    [this](nav_msgs::msg::Odometry::ConstSharedPtr msg) {
@@ -83,7 +83,7 @@
 +      const double ratio = polygon->getSlowdownRatio();
 +      Velocity safe_vel = velocity * ratio;
 +      if (polygon->getName() == "slow_zone" &&
-+        restart_.eligible(now().nanoseconds(), velocity, ratio, collision_points))
++        restart_.eligible(now().nanoseconds(), velocity, ratio))
 +      {
 +        constexpr double v = OuterRestart::floor;
 +        safe_vel = {v, 0., velocity.tw * (v / velocity.x)};
