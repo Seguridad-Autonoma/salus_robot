@@ -22,8 +22,10 @@ public:
     }
     stamp_ = stamp;
     speed_ = speed;
-    if (std::abs(speed) > stopped) {
-      drove_ = speed > stopped;
+    // After braking the filtered velocity can briefly go negative. That
+    // vetoes the floor during motion but does not erase earlier progress.
+    if (speed > stopped) {
+      drove_ = true;
     }
   }
 

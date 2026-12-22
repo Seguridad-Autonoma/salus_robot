@@ -64,12 +64,21 @@ public:
     run("moving again", 4.9, 1.2, .44, SLOWDOWN, .9, 7, -.86);
     restart_.observe(980000000, 0.);
     run("second restart", 4.9, 1.2, .44, DO_NOTHING, 1.2, 7, -.86);
+    restart_.observe(985000000, -.12);
+    run("negative velocity", 4.9, 1.2, .44, SLOWDOWN, .9, 7, -.86);
+    restart_.observe(987000000, -.04);
+    run("settled after braking", 4.9, 1.2, .44, DO_NOTHING, 1.2, 7, -.86);
     restart_.observe(990000000, NAN);
     run("invalid speed", 4.9, 1.2, .44, SLOWDOWN, .9, 7, -.86);
     restart_.observe(850000000, .82);
     restart_.observe(880000000, 0.);
     run("expired", 4.9, 1.2, .44, SLOWDOWN, .9, 7, -.86);
+    restart_.observe(990000000, 0.);
+    run("gap resets history", 4.9, 1.2, .44, SLOWDOWN, .9, 7, -.86);
     restart_.observe(950000000, .5);
+    restart_.observe(970000000, 0.);
+    run("out of order", 4.9, 1.2, .44, SLOWDOWN, .9, 7, -.86);
+    restart_.observe(980000000, .5);
     restart_.observe(1001000000, 0.);
     run("future", 4.9, 1.2, .44, SLOWDOWN, .9, 7, -.86);
   }
