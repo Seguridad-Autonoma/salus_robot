@@ -23,6 +23,7 @@ from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from robot_localization.srv import FromLL
+from rosgraph_msgs.msg import Clock as ClockMessage
 from sensor_msgs.msg import LaserScan, NavSatFix
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
@@ -207,6 +208,14 @@ class CommandArbiter:
 
 class NavCommandServer(Node):
     """ROS boundary for safety arbitration and the migrated Nav2 goal API."""
+
+    def create_subscription(self, msg_type, topic, callback, qos_profile, **kwargs):
+        # Humble's TimeSource creates /clock in the default group during Node
+        # initialization. Let it progress alongside command callbacks, just
+        # like the independent odometry receiver and the steady watchdog.
+        if msg_type is ClockMessage and topic == "/clock" and kwargs.get("callback_group") is None:
+            kwargs["callback_group"] = MutuallyExclusiveCallbackGroup()
+        return super().create_subscription(msg_type, topic, callback, qos_profile, **kwargs)
 
     def __init__(self) -> None:
         super().__init__("nav_command_server")

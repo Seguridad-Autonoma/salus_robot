@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 import tempfile
 import subprocess
 import os
@@ -14,6 +15,20 @@ from metrics import bypass_timing, first_return, matched, envelope, active, clas
 
 
 class Tests(unittest.TestCase):
+    def test_default_double_speed_and_explicit_realtime(self):
+        for override, expected in ((None, 2), ("1", 1), ("2", 2)):
+            env = os.environ.copy()
+            env.pop("SALUS_TEST_RTF", None)
+            if override:
+                env["SALUS_TEST_RTF"] = override
+            with tempfile.TemporaryDirectory() as tmp:
+                subprocess.run(["python3", "tools/obstacles/fixture.py", "medio", tmp],
+                               env=env, check=True)
+                self.assertEqual(json.loads((Path(tmp) / "case.json").read_text())["rtf"],
+                                 expected)
+                world = ET.parse(Path(tmp) / "replay.world")
+                self.assertEqual(world.findtext(".//real_time_factor"), str(expected))
+
     def test_queue_requires_existing_lock(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / 'reports'

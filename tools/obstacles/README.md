@@ -7,6 +7,29 @@ sin instalar las bibliotecas de análisis. En modo corto inmediato, una cola
 ocupada devuelve 75 antes de cargar Shapely. Un ensayo admitido requiere
 Shapely antes de crear la salida o iniciar Gazebo.
 
+## Velocidad y reloj
+
+La batería pide **2×** sin variables de entorno. Para comparar a 1×, anteponé
+`SALUS_TEST_RTF=1` al comando de la batería. El selector admite 1 o 2 y
+queda registrado en `case.json` y en el mundo temporal. En Polo fuera de
+la batería se usa `SALUS_POLO_SPEED=1`. Un factor explícito tiene prioridad.
+El RTF efectivo depende de la carga. Conservá la cola compartida para ambas
+velocidades.
+
+Si la imagen es anterior al cambio de reloj, reconstruí la imagen de desarrollo
+y generá un build Release nuevo. En una máquina compartida podés evitar
+reemplazar la imagen de otros agentes con estos comandos desde la raíz
+del checkout limpio, antes del paso de compilación de la campaña.
+
+```bash
+export SALUS_POLO_BUILD_IMAGE="salus-robot:sim-$(git rev-parse --short HEAD)"
+docker build --build-arg USER_UID="$(id -u)" --build-arg USER_GID="$(id -g)" -t "$SALUS_POLO_BUILD_IMAGE" .
+```
+
+En Polo consolidado verificá en `full.log` el mensaje
+`Polo simulation: dedicated /clock executor` y contá los eventos
+`SIM_ODOM_STOP`. El observador externo tiene un reloj distinto al del árbitro.
+
 ## Preparar un equipo desde cero
 
 Usá Linux x86_64 con Bash, Git, Python 3.10 o posterior con venv, util-linux

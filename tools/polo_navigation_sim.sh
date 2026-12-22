@@ -45,7 +45,13 @@ if [[ ${SALUS_POLO_RENDERER:-} == nvidia ]]; then
     export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
 fi
 export SALUS_DIRECT_PATH_PROBE=true
-exec ros2 launch salus_bringup sim_operational.launch.py "${args[@]}" \
+clock_args=()
+if [[ ${SALUS_POLO_CONSOLIDATED:-false} == true ]]; then
+    # Use the same node and ROS arguments, with a dedicated time executor.
+    clock_args=(--launch-prefix "python3 /ros2_ws/tools/nav2_sim_clock/polo_clock.py"
+                --launch-prefix-filter '^nav_command_server$')
+fi
+exec ros2 launch "${clock_args[@]}" salus_bringup sim_operational.launch.py "${args[@]}" \
   headless:=true rviz:=false runtime_dir:="$runtime" nav2_params_file:="$profile" \
   require_fresh_route_start_pose:=true patrol_turn_profile:=r3 \
   orientation_source:="${SALUS_POLO_ORIENTATION_SOURCE:-external_heading}" \

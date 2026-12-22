@@ -35,8 +35,18 @@ target_link_libraries(salus_observed_rpp ${POSITION_GOAL_CHECKER})
 pluginlib_export_plugin_description_file(nav2_core controller_plugins.xml)
 install(TARGETS salus_observed_rpp LIBRARY DESTINATION lib)
 
+add_library(salus_sim_rate_bt_node SHARED src/sim_rate.cpp)
+target_compile_definitions(salus_sim_rate_bt_node PRIVATE BT_PLUGIN_EXPORT)
+ament_target_dependencies(salus_sim_rate_bt_node behaviortree_cpp_v3 rclcpp)
+install(TARGETS salus_sim_rate_bt_node LIBRARY DESTINATION lib)
+
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_sim_rate test/test_sim_rate.cpp)
+  target_compile_definitions(test_sim_rate PRIVATE
+    SIM_RATE_PLUGIN="$<TARGET_FILE:salus_sim_rate_bt_node>")
+  add_dependencies(test_sim_rate salus_sim_rate_bt_node)
+  ament_target_dependencies(test_sim_rate behaviortree_cpp_v3 rclcpp)
   ament_add_gtest(test_adaptive_lookahead test/test_adaptive_lookahead.cpp)
   target_include_directories(test_adaptive_lookahead PRIVATE include)
   target_compile_features(test_adaptive_lookahead PRIVATE cxx_std_17)

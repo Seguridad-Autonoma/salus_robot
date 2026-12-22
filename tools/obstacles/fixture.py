@@ -36,6 +36,7 @@ def model(name, box):
 def prepare(c, out):
     tree = ET.parse('src/salus_simulation/worlds/empty.world')
     world = tree.find('world')
+    world.find('physics/real_time_factor').text = str(c['rtf'])
     for m in world.findall('model'):
         if m.get('name') != 'ground_plane':
             world.remove(m)
@@ -63,4 +64,9 @@ if __name__ == '__main__':
     if len(sys.argv) == 1:
         print(*MATRIX['cases'])
     else:
-        prepare(case(sys.argv[1]), Path(sys.argv[2]))
+        spec = case(sys.argv[1])
+        factor = os.environ.get('SALUS_TEST_RTF', str(spec['rtf']))
+        if factor not in ('1', '2'):
+            raise ValueError('SALUS_TEST_RTF debe ser 1 o 2')
+        spec['rtf'] = int(factor)
+        prepare(spec, Path(sys.argv[2]))

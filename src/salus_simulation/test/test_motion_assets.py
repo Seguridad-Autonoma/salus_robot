@@ -83,3 +83,10 @@ def test_physical_reference_is_read_only_and_geometry_uses_fortress_keys():
     bridge = (SIMULATION_DIR / "config/motion_bridge.yaml").read_text()
     assert 'ros_topic_name: "/simulation/ground_truth"' in bridge
     assert 'ros_topic_name: "/tf"' not in bridge
+
+
+def test_builtin_worlds_request_double_speed_without_changing_physics_step():
+    for name in ("empty", "free", "obstacle_drag", "vector_keepout_long_range"):
+        physics = ET.parse(SIMULATION_DIR / "worlds" / f"{name}.world").find(".//physics")
+        assert float(physics.findtext("real_time_factor")) == 2, name
+        assert float(physics.findtext("max_step_size")) == .003, name

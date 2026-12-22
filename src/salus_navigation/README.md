@@ -534,3 +534,36 @@ referencia de costo para Nav2. El objetivo sigue siendo el sucesor con
 su orientación original. La referencia requiere confirmación del mapa
 y el controlador solo recibe el plan de Nav2 por el circuito habitual.
 Sin esta segunda opción la consulta sigue siendo de diagnóstico.
+
+### Reloj de Nav2 en Gazebo
+
+Con `use_sim_time:=true`, `navigation_core_sim.launch.py` inicia únicamente
+`controller_server` y `planner_server` con las bibliotecas privadas de
+`/opt/salus/nav2_sim_clock`. El controlador y ambos mapas usan el reloj ROS
+de su nodo. Los valores de `controller_frequency`, `update_frequency` y
+`publish_frequency` siguen en el YAML y se expresan por segundo simulado.
+En el perfil general el mapa local actualiza a 5 Hz y publica a 1 Hz.
+En Polo actualiza y publica a 5 Hz. El mapa global usa 3 Hz y el control 20 Hz.
+
+Al actualizar desde una imagen anterior, reconstruir la imagen de desarrollo
+con `docker compose build ros2` antes de preparar el workspace de simulación.
+Los perfiles que fijan la imagen por digest deben prepararse de nuevo con la
+imagen actualizada. Si faltan las bibliotecas, el launch simulado falla
+explícitamente. El launch real y las ejecuciones con `use_sim_time:=false`
+conservan las bibliotecas de sistema. No exportar la ruta privada en la shell.
+
+El Dockerfile de desarrollo compila los dos núcleos de Navigation2 1.1.20
+a partir del commit fijado en `tools/nav2_sim_clock/build.sh`. Si cambia la
+versión de Humble instalada, revisar el parche y la compatibilidad binaria antes
+de cambiar la versión y el commit. La compilación ejecuta también las pruebas
+del temporizador. Ver [evidencia y límites](../../docs/migration-evidence/intent/nav2-sim-clock.md).
+
+En esta rama de prueba, el launch simulado también sustituye el plugin
+`nav2_rate_controller_bt_node` en la lista del navegador por
+`salus_sim_rate_bt_node` si el perfil ya incluía el original y usa tiempo
+simulado. Conserva el nombre XML RateController y su puerto hz. Sólo se
+limita el comienzo de otra evaluación tras un éxito. Las acciones en curso
+siguen recibiendo ticks. El árbitro procesa /clock en un grupo separado.
+El banco registra la marca de /odometry/local como odom_local además de
+la señal odom global. Para compilar con una imagen de desarrollo privada
+se puede indicar SALUS_POLO_BUILD_IMAGE al ejecutar build_polo.sh.

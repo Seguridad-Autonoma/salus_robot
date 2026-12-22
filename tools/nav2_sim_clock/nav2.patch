@@ -1,0 +1,97 @@
+diff --git a/nav2_controller/src/controller_server.cpp b/nav2_controller/src/controller_server.cpp
+index 2504114..bc65bbb 100644
+--- a/nav2_controller/src/controller_server.cpp
++++ b/nav2_controller/src/controller_server.cpp
+@@ -13,4 +13,5 @@
+ // limitations under the License.
+
++#include "timing.hpp"
+ #include <chrono>
+ #include <vector>
+@@ -384,5 +385,9 @@ void ControllerServer::computeControl()
+
+     last_valid_cmd_time_ = now();
+-    rclcpp::WallRate loop_rate(controller_frequency_);
++    salus_sim::Cadence loop_rate(controller_frequency_, now().nanoseconds());
++    auto interrupted = [this]() {
++        return !rclcpp::ok() || !action_server_ || !action_server_->is_server_active() ||
++               action_server_->is_cancel_requested();
++      };
+     while (rclcpp::ok()) {
+       if (action_server_ == nullptr || !action_server_->is_server_active()) {
+@@ -400,8 +405,11 @@ void ControllerServer::computeControl()
+       // Don't compute a trajectory until costmap is valid (after clear costmap)
+       rclcpp::Rate r(100);
+-      while (!costmap_ros_->isCurrent()) {
++      while (!interrupted() && !costmap_ros_->isCurrent()) {
+         r.sleep();
+       }
+
++      if (interrupted()) {
++        continue;  // handle shutdown or cancellation at the top of the loop
++      }
+       updateGlobalPath();
+
+@@ -413,5 +421,5 @@ void ControllerServer::computeControl()
+       }
+
+-      if (!loop_rate.sleep()) {
++      if (!loop_rate.wait([this]() {return now().nanoseconds();}, interrupted)) {
+         RCLCPP_WARN(
+           get_logger(), "Control loop missed its desired rate of %.4fHz",
+diff --git a/nav2_costmap_2d/src/costmap_2d_ros.cpp b/nav2_costmap_2d/src/costmap_2d_ros.cpp
+index 08a1c63..17f41af 100644
+--- a/nav2_costmap_2d/src/costmap_2d_ros.cpp
++++ b/nav2_costmap_2d/src/costmap_2d_ros.cpp
+@@ -39,4 +39,5 @@
+ #include "nav2_costmap_2d/costmap_2d_ros.hpp"
+
++#include "timing.hpp"
+ #include <memory>
+ #include <chrono>
+@@ -315,5 +316,6 @@ Costmap2DROS::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
+
+   // Map thread stuff
+-  map_update_thread_shutdown_ = true;
++  // Keep the installed Humble class layout and synchronize with the loop.
++  __atomic_store_n(&map_update_thread_shutdown_, true, __ATOMIC_RELEASE);
+
+   if (map_update_thread_->joinable()) {
+@@ -465,7 +467,10 @@ Costmap2DROS::mapUpdateLoop(double frequency)
+   RCLCPP_DEBUG(get_logger(), "Entering loop");
+
+-  rclcpp::WallRate r(frequency);    // 200ms by default
++  salus_sim::Cadence updates(frequency, now().nanoseconds());
+
+-  while (rclcpp::ok() && !map_update_thread_shutdown_) {
++  auto stopping = [this]() {
++      return !rclcpp::ok() || __atomic_load_n(&map_update_thread_shutdown_, __ATOMIC_ACQUIRE);
++    };
++  while (!stopping()) {
+     nav2_util::ExecutionTimer timer;
+
+@@ -487,10 +492,12 @@ Costmap2DROS::mapUpdateLoop(double frequency)
+
+         auto current_time = now();
+-        if ((last_publish_ + publish_cycle_ < current_time) ||  // publish_cycle_ is due
+-          (current_time < last_publish_))      // time has moved backwards, probably due to a switch to sim_time // NOLINT
+-        {
+-          RCLCPP_DEBUG(get_logger(), "Publish costmap at %s", name_.c_str());
++        // When the periods match, publish each update even if /clock
++        // quantization makes consecutive intervals slightly unequal.
++        const auto elapsed = (current_time - last_publish_).nanoseconds();
++        const auto period = publish_cycle_.nanoseconds();
++        if (map_publish_frequency_ >= frequency || elapsed >= period || elapsed < 0) {
+           costmap_publisher_->publishCostmap();
+-          last_publish_ = current_time;
++          last_publish_ = elapsed < 0 || map_publish_frequency_ >= frequency ?
++            current_time : current_time - rclcpp::Duration::from_nanoseconds(elapsed % period);
+         }
+       }
+@@ -498,5 +505,5 @@ Costmap2DROS::mapUpdateLoop(double frequency)
+
+     // Make sure to sleep for the remainder of our cycle time
+-    r.sleep();
++    updates.wait([this]() {return now().nanoseconds();}, stopping);
+
+ #if 0

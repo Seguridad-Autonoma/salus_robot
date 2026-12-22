@@ -67,7 +67,9 @@ run(){
     fi
     echo "$(date -Is) Inicio $dir"
     trap cleanup EXIT
-    bash tools/experiments/smac_hybrid_api_probe/run_polo.sh "$dir" "$build" --obstacles 2 > "$dir/start.log" || {
+    local factor
+    factor=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["rtf"])' "$dir/case.json")
+    bash tools/experiments/smac_hybrid_api_probe/run_polo.sh "$dir" "$build" --obstacles "$factor" > "$dir/start.log" || {
         local rc=$?
         echo start_error > "$dir/status"
         return "$rc"
