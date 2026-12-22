@@ -851,7 +851,7 @@ class RouteExecutorNode(Node):
                         mission_id=mission.mission_id, phase="PATROL")
         self._dispatch()
 
-    def _pending_waypoint_for_occupancy(self):
+    def _pending_waypoint_for_occupancy(self, *, require_leading=False):
         bypass = self._waypoint_bypass
         if (bypass is not None and bypass.get("early")
                 and not bypass.get("reverted")
@@ -862,10 +862,16 @@ class RouteExecutorNode(Node):
         route = self._mission.prepared
         if route is None or not route.loop or self._chunk is None:
             return None
+        pending_start = 0
         for offset, index, iteration in self._chunk.checkpoint_occurrences:
             key = (self._mission.mission_id, iteration, index)
             if key not in self._reached_occurrences:
+                # A credited prefix is still in Nav2's active request. Transit
+                # may look past that prefix, but not past a pending guide.
+                if require_leading and offset != pending_start:
+                    return None
                 return key, self._chunk.waypoints[offset]
+            pending_start = offset + 1
         return None
 
     def _on_waypoint_costmap(self, message):
@@ -1289,11 +1295,11 @@ class RouteExecutorNode(Node):
         dispatched = self._candidate_retry_at_ns or self._arrival_dispatch_ns
         if dispatched is None or stamp <= dispatched:
             return False
-        pending = self._pending_waypoint_for_occupancy()
+        pending = self._pending_waypoint_for_occupancy(require_leading=True)
         if pending is None:
             return False
         key, point = pending
-        if (not eligible_checkpoint(point) or point is not self._chunk.waypoints[0]
+        if (not eligible_checkpoint(point)
                 or point.map_x is None or point.map_y is None
                 or self._waypoint_occupancy.confirmed(key, now=now)
                 or not 0.0 < hypot(self._pose_sample.x - point.map_x,
