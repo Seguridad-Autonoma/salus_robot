@@ -25,6 +25,14 @@ class DirectBudget(unittest.TestCase):
             self.assertEqual(configure(self.params), expected)
             self.assertEqual(self.params["GridBased"]["max_planning_time"], 6.0)
 
+    def test_sim_profiles_match_the_field_budget(self):
+        for name in ("nav2_core_sim.yaml", "nav2_core_no_obstacles_sim.yaml"):
+            with self.subTest(name=name):
+                sim = yaml.safe_load(self.config.with_name(name).read_text())
+                params = sim["planner_server"]["ros__parameters"]
+                self.assertEqual(self.direct(params)["max_planning_time"], 0.5)
+                self.assertEqual(params["GridBased"]["max_planning_time"], 6.0)
+
     def test_unconfigured_profile_inherits_grid(self):
         self.params.pop("DirectCandidate", None)
         self.assertEqual(self.direct(self.params)["max_planning_time"], 6.0)
