@@ -2,12 +2,12 @@
 +++ b/nav2_collision_monitor/src/collision_monitor_node.cpp
 @@ -15,6 +15,7 @@
  #include "nav2_collision_monitor/collision_monitor_node.hpp"
- 
+
  #include <exception>
 +#include "outer.hpp"
  #include <utility>
  #include <functional>
- 
+
 @@ -43,7 +44,11 @@
  nav2_util::CallbackReturn
  CollisionMonitor::on_configure(const rclcpp_lifecycle::State & /*state*/)
@@ -18,7 +18,7 @@
 +    return nav2_util::CallbackReturn::FAILURE;
 +  }
 +  RCLCPP_INFO(get_logger(), "Polo trial: slow_zone floor 1.20 m/s");
- 
+
    // Transform buffer and listener initialization
    tf_buffer_ = std::make_shared<tf2_ros::Buffer>(this->get_clock());
 @@ -417,7 +422,9 @@
