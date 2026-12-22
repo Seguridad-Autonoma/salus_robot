@@ -718,6 +718,7 @@ components:
     target: salus_navigation
     state: ported
     evidence:
+      - docs/migration-evidence/intent/nav2-sim-clock.md
       - docs/migration-evidence/intent/navigation-cancel-arbitration.md
       - docs/migration-evidence/intent/straight-route-pairs.md
       - docs/migration-evidence/intent/rolling-horizon-sim.md

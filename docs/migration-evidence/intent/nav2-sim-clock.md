@@ -1,0 +1,110 @@
+# Cadencia de Nav2 en simulación
+
+En ROS2_SALUS 75ec6d4 el perfil nav2_global_v2_sim_rolling_wifi_params.yaml
+pide 20 Hz. En salus_robot baa8cda el perfil sim conserva esa consigna y pide
+actualizar los mapas local y global a 5 y 3 Hz. En Navigation2 1.1.20
+(a097086719c88f781aa59788eca29ac6ca5e56db), computeControl y mapUpdateLoop
+usan WallRate incluso cuando use_sim_time está activo. En las mediciones de
+Polo del 18/12/2026, durante 12 s simulados de avance uniforme se recibieron
+241, 132 y 102 Twist al solicitar 1×, 2× y 3× respectivamente.
+
+Se requiere programar los ciclos contra el reloj ROS de cada nodo, conservar
+las frecuencias configuradas, interrumpir la espera al cancelar o desactivar
+y descartar ciclos vencidos. El instante de recepción de Twist incluye la
+latencia del observador. Una prueba breve de cadencia no acredita la ruta
+completa ni la equivalencia física. El perfil real conserva el Nav2 de sistema.
+
+## Decisión y alcance
+
+La imagen de desarrollo aplica un parche al código fijado de Navigation2
+y compila los dos núcleos contra las cabeceras de Humble. No instala un
+overlay en el entorno ROS. Se conserva la definición pública de las clases.
+El launch parcial de simulación antepone la ruta privada solo en el entorno
+de los dos procesos que ejecutan esos bucles. El manifiesto de dependencias
+del runtime real y Dockerfile.real quedan intactos.
+
+Cada ciclo espera hasta un vencimiento absoluto del reloj ROS. Un retraso
+descarta los vencimientos perdidos y conserva la fase. Un salto hacia atrás
+reinicia la cuenta desde el nuevo instante. Durante una pausa se revisa la
+cancelación o desactivación cada milisegundo de pared, sin adelantar el ciclo.
+El límite de publicación se evalúa en el mismo reloj. Cuando actualización
+y publicación coinciden se publica en cada actualización válida, evitando
+perder ciclos por el redondeo del paso físico. Los tiempos de cómputo de
+Smac, el árbol de comportamiento y los demás temporizadores quedan fuera
+de este cambio.
+
+## Medición
+
+En el perfil consolidado de Polo, con el mismo mundo y paso máximo de 3 ms,
+se cuentan los mensajes entre los segundos simulados 3 inclusive y 15
+exclusive desde el primer Twist positivo. Se asigna a cada recepción el
+último /clock observado. Para cada mapa se compara published_footprint
+(actualizaciones con pose válida) con costmap_raw (publicaciones). El
+observador se suscribe también a /scan y /odometry/local. El cociente de
+tiempo simulado y monotónico se calcula entre la primera y la última orden
+de la ventana. Se usa una ejecución por factor, sin solapamiento.
+
+| Factor pedido | Efectivo | Twist | Control Hz | Intervalo p95 ms | Actualizaciones local / global | Publicaciones local / global |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1× | 1,00× | 240 | 20,00 | 51 | 60 / 36 | 60 / 36 |
+| 2× | 1,84× | 240 | 19,99 | 90 | 60 / 36 | 60 / 35 |
+| 3× | 2,17× | 240 | 19,99 | 78 | 60 / 36 | 60 / 36 |
+
+A 2× se recibieron 35 mapas globales completos dentro de la ventana. Entre
+el primero y el último se midieron 3 Hz. La observación por recepción no
+permite atribuir la diferencia de un mensaje al publicador. Los p95 de
+Twist incluyen la cuantización del reloj y el transporte. Cada perfil
+registró 120 escaneos. A 3× se recibieron 357 mensajes de odometría local
+en la ventana frente a 360 a 1× y 2×.
+
+Al pausar Gazebo a 2× se mantuvo constante el número de registros durante
+un segundo de pared. Con /clock detenido, FollowPath aceptó la cancelación,
+el controlador publicó velocidad cero y ambos servidores aceptaron la
+transición de desactivación.
+
+En los ensayos cortos completos hubo 0, 5 y 4 avisos del controlador a
+1×, 2× y 3× respectivamente. Las ventanas de medición son más cortas que
+los ensayos. Los promedios no garantizan cumplir cada vencimiento ni
+mantener 3× efectivos. No se cambió el factor por defecto.
+
+El build Release de 15 paquetes, 18 pruebas focalizadas, la suite local
+(2031 pruebas, 7 omitidas, cero fallos o errores), las 95 pruebas auxiliares
+y el autocontrol del harness pasaron. El smoke de navegación en mundo libre
+verificó navegación, cancelación y control manual en la imagen de desarrollo
+con las bibliotecas privadas. Sin despliegue ni pruebas en hardware.
+
+## Ensayo dirigido del 22 de diciembre de 2026 · Refs #419
+
+Rama experimental basada en 610bb65. El intento a 2× previo sin parche
+entregó 108 órdenes en los 10 s simulados desde la primera orden de avance.
+Usamos el mismo escenario de obstáculo repentino y perfil de campo acotado
+con renderizado CPU, cola común y límite de 60 s de pared por intento.
+La referencia histórica usa otra revisión. No se atribuye causalidad a una
+sola corrida. Los registros del observador no representan el reloj del árbitro.
+
+| Cambio | Pedido | Efectivo | Órdenes en 10 s | Avisos SIM_ODOM_STOP | Llegadas |
+| --- | --- | --- | --- | --- | --- |
+| e9206bb · Control y mapas | 1× | 1,00× | 201 | 0 | 1 de 3 |
+| e9206bb · Control y mapas | 2× | 1,88× | 201 | 1 | 1 de 3 |
+| b0dfbc9 · Grupo propio para /clock | 2× | 1,13× | 201 | 0 | 3 de 3 |
+| b0dfbc9 · Repetición | 2× | 1,93× | 201 | 0 | 1 de 3 |
+| 46d0c49 · RateController en tiempo ROS | 2× | 1,94× | 200 | 0 | 1 de 3 al corte |
+
+El árbitro detectó una muestra 6 ms en el futuro en e9206bb. La prueba
+sin Gazebo retiene el grupo de arbitraje y comprueba el avance de /clock
+de 28,050 a 28,056 s. Fallaba antes de b0dfbc9. Sigue rechazando edades
+negativas y mayores a 250 ms. No se cambia la política del watchdog.
+El registro de avisos limita la frecuencia y no cuenta todas las frenadas.
+
+En 46d0c49 se comprobó en los mapas de memoria la carga de los dos núcleos
+y del decorador de simulación. El test de este último usa tiempo inyectado,
+pausa, salto y acción en curso. Pasaron los 198 tests Python focalizados
+de la compilación incremental y los 18 del banco. Desde el inicio del
+avance, odometría local y global a 29,96 y 29,99 Hz, edad p95 de recepción
+30 y 27 ms, escaneo a 10 Hz. El p95 del intervalo de mando inicial fue
+69 ms. El resto incluye detenciones y una interrupción de casi 30 s.
+Hubo 36 rechazos por giro en U y 22 por margen degradado. El supervisor
+cortó a los 60 s reales. Falta caracterizar la geometría y la oportunidad
+de replanteo a partir de las trazas antes de repetir. El fallo previo a
+1× y el éxito a 1,13× impiden atribuir el resultado sólo al factor.
+No se acredita estabilidad a 2×, integración, suite completa ni hardware.

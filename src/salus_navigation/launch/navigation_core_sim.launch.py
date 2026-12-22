@@ -26,6 +26,19 @@ def _direct_settings(params):
     return direct
 
 
+def _clock_environment(context, simulated, directory=Path("/opt/salus/nav2_sim_clock")):
+    """Select only the two private Nav2 cores for the simulated servers."""
+    if not simulated:
+        return {}
+    for library in ("libcontroller_server_core.so", "libnav2_costmap_2d_core.so"):
+        if not (directory / library).is_file():
+            raise RuntimeError(
+                f"Missing {library} in {directory}. Rebuild the SALUS development image."
+            )
+    inherited = context.environment.get("LD_LIBRARY_PATH", "")
+    return {"LD_LIBRARY_PATH": str(directory) + (":" + inherited if inherited else "")}
+
+
 def generate_launch_description() -> LaunchDescription:
     use_sim_time = LaunchConfiguration("use_sim_time")
     use_keepout = LaunchConfiguration("use_keepout")
@@ -63,6 +76,7 @@ def generate_launch_description() -> LaunchDescription:
     ]
 
     def launch_nav2_nodes(context):
+        clock_env = _clock_environment(context, use_sim_time.perform(context).lower() in ("true", "1"))
         tight_turns = LaunchConfiguration("patrol_turn_profile").perform(context) == "r3"
         observe_controller = experimental_collision_hold.perform(context).lower() == "true"
         planner_overrides = {"GridBased.minimum_turning_radius": 3.0} if tight_turns else {}
@@ -86,9 +100,18 @@ def generate_launch_description() -> LaunchDescription:
                 "default_nav_to_pose_bt_xml": str(config_dir / "navigation_core_direct.xml"),
                 "default_nav_through_poses_bt_xml": str(config_dir / "navigation_through_poses_direct.xml"),
             }
+        if clock_env:
+            profile = yaml.safe_load(Path(config.perform(context)).read_text())
+            plugins = profile.get("bt_navigator", {}).get("ros__parameters", {}).get("plugin_lib_names", [])
+            if "nav2_rate_controller_bt_node" in plugins:
+                navigator_overrides["plugin_lib_names"] = [
+                    "salus_sim_rate_bt_node" if name == "nav2_rate_controller_bt_node" else name
+                    for name in plugins
+                ]
         return [
             Node(
                 package=package, executable=executable, name=name, output="screen",
+                additional_env=clock_env if name in ("controller_server", "planner_server") else {},
                 parameters=params + (
                     [planner_overrides] if name == "planner_server" and planner_overrides else []
                 ) + (

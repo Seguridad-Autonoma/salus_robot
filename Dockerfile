@@ -89,6 +89,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ccache \
     && rm -rf /var/lib/apt/lists/*
 
+# Private Nav2 cores for the simulation launch only. Do not export their
+# directory via ENV, ament hooks, or the real runtime image.
+COPY tools/nav2_sim_clock/ /tmp/nav2_sim_clock/
+RUN bash /tmp/nav2_sim_clock/build.sh /opt/salus/nav2_sim_clock \
+    && rm -rf /tmp/nav2_sim_clock
+
 ARG USERNAME=ros
 ARG USER_UID=1000
 ARG USER_GID=1000
