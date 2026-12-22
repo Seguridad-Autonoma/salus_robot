@@ -172,10 +172,14 @@ autoridad de velocidad.
   En el ensayo de simulación con `SALUS_SIM_KEEP_SUCCESSOR=true`, el
   ejecutor conserva el sucesor si el controlador ya adoptó el plan admitido
   para ese destino y la evaluación sigue vigente y favorable. La opción
-  está desactivada por defecto. El paso por el punto de tránsito requiere
-  evidencia de odometría.
-  No acredita el waypoint
-  ocupado por el bypass y conserva el yaw ya resuelto del sucesor.
+  está desactivada por defecto.
+  En un desvío de tránsito, la visita al punto original se resuelve cuando
+  la odometría fresca posterior a la liberación confirma el paso por su radio.
+  Desde entonces se puede evaluar otro desvío con los controles habituales.
+  Si falta esa evidencia, el ejecutor mantiene pendiente la visita e impide
+  encadenar desvíos hasta acreditar el sucesor y registrar la omisión.
+  El desvío por ocupación mantiene el yaw ya resuelto del sucesor y
+  no acredita por sí solo el punto ocupado.
   El servicio real usa por defecto `early_occupied_bypass:=true` junto con
   `experimental_waypoint_occupancy_evidence:=true`. Un valor explícito
   `SALUS_EARLY_OCCUPIED_BYPASS=false` desactiva el salto anticipado.

@@ -465,6 +465,9 @@ class RouteExecutorNode(Node):
                 if observed:
                     self._record_checkpoint_reached(
                         observed.occurrence, "fresh_odometry_radius", distance_m=observed.distance_m)
+                    # Fresh post-release odometry settled the original visit.
+                    # Only an unobserved visit must wait for its successor.
+                    self._transit_visit = None
             tracker = self._checkpoint_tracker
             # A fresh physical visit remains valid while SetNavGoalLL is
             # pending.  Waiting for its response can let the robot leave the
