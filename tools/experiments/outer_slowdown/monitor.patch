@@ -1,0 +1,45 @@
+--- a/nav2_collision_monitor/src/collision_monitor_node.cpp
++++ b/nav2_collision_monitor/src/collision_monitor_node.cpp
+@@ -15,6 +15,7 @@
+ #include "nav2_collision_monitor/collision_monitor_node.hpp"
+ 
+ #include <exception>
++#include "outer.hpp"
+ #include <utility>
+ #include <functional>
+ 
+@@ -43,7 +44,11 @@
+ nav2_util::CallbackReturn
+ CollisionMonitor::on_configure(const rclcpp_lifecycle::State & /*state*/)
+ {
+-  RCLCPP_INFO(get_logger(), "Configuring");
++  if (!get_parameter("use_sim_time").as_bool()) {
++    RCLCPP_ERROR(get_logger(), "Outer floor trial requires simulation time");
++    return nav2_util::CallbackReturn::FAILURE;
++  }
++  RCLCPP_INFO(get_logger(), "Polo trial: slow_zone floor 1.20 m/s");
+ 
+   // Transform buffer and listener initialization
+   tf_buffer_ = std::make_shared<tf2_ros::Buffer>(this->get_clock());
+@@ -417,7 +422,9 @@
+       robot_action.req_vel.tw = 0.0;
+       return true;
+     } else {  // SLOWDOWN
+-      const Velocity safe_vel = velocity * polygon->getSlowdownRatio();
++      const auto ratio = polygon->getSlowdownRatio();
++      const Velocity safe_vel = polygon->getName() == "slow_zone" ?
++        outer_candidate(velocity, ratio) : velocity * ratio;
+       // Check that currently calculated velocity is safer than
+       // chosen for previous shapes one
+       if (safe_vel < robot_action.req_vel) {
+@@ -468,8 +475,8 @@
+   } else if (robot_action.action_type == SLOWDOWN) {
+     RCLCPP_INFO(
+       get_logger(),
+-      "Robot to slowdown for %f percents due to %s polygon",
+-      action_polygon->getSlowdownRatio() * 100,
++      "Slowdown to %.3f m/s due to %s polygon",
++      robot_action.req_vel.x,
+       action_polygon->getName().c_str());
+   } else if (robot_action.action_type == APPROACH) {
+     RCLCPP_INFO(
