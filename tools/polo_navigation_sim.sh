@@ -22,8 +22,9 @@ config = yaml.safe_load(Path(sys.argv[1]).read_text())
 use_sim_time(config)
 params = config["global_costmap"]["global_costmap"]["ros__parameters"]
 if os.environ.get("SALUS_POLO_CONSOLIDATED") == "true":
-    if os.environ.get("SALUS_POLO_SHORT_DIRECT") == "true":
-        config["planner_server"]["ros__parameters"]["DirectCandidate"] = {"max_planning_time": 0.5}
+    if os.environ.get("SALUS_POLO_SHORT_DIRECT") == "false":
+        # Explicit historical control. In normal trials use the field budget.
+        config["planner_server"]["ros__parameters"].pop("DirectCandidate", None)
     config["local_costmap"]["local_costmap"]["ros__parameters"]["publish_frequency"] = 5.0
     config["planner_server"]["ros__parameters"]["GridBased"]["cost_penalty"] = 3.5
     config["controller_server"]["ros__parameters"]["FollowPath"]["desired_linear_vel"] = 1.333

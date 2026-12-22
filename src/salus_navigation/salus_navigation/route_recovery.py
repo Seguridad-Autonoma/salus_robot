@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from math import hypot, inf
 
@@ -34,9 +34,10 @@ def pending_checkpoint_suffix(
         if consumed < len(chunk.checkpoint_occurrences)
         else (chunk.checkpoint_occurrences[-1][2] if consumed else chunk.iteration)
     )
-    return RouteChunk(
-        chunk.waypoints[cut:], chunk.start, chunk.end,
-        next_iteration, pending_iterations,
+    # Preserve rolling dispatch even when only a suffix needs replanning.
+    return replace(
+        chunk, waypoints=chunk.waypoints[cut:], iteration=next_iteration,
+        checkpoint_iterations=pending_iterations,
     )
 
 

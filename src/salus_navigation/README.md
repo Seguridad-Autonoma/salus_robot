@@ -172,10 +172,14 @@ autoridad de velocidad.
   En el ensayo de simulación con `SALUS_SIM_KEEP_SUCCESSOR=true`, el
   ejecutor conserva el sucesor si el controlador ya adoptó el plan admitido
   para ese destino y la evaluación sigue vigente y favorable. La opción
-  está desactivada por defecto. El paso por el punto de tránsito requiere
-  evidencia de odometría.
-  No acredita el waypoint
-  ocupado por el bypass y conserva el yaw ya resuelto del sucesor.
+  está desactivada por defecto.
+  En un desvío de tránsito, la visita al punto original se resuelve cuando
+  la odometría fresca posterior a la liberación confirma el paso por su radio.
+  Desde entonces se puede evaluar otro desvío con los controles habituales.
+  Si falta esa evidencia, el ejecutor mantiene pendiente la visita e impide
+  encadenar desvíos hasta acreditar el sucesor y registrar la omisión.
+  El desvío por ocupación mantiene el yaw ya resuelto del sucesor y
+  no acredita por sí solo el punto ocupado.
   El servicio real usa por defecto `early_occupied_bypass:=true` junto con
   `experimental_waypoint_occupancy_evidence:=true`. Un valor explícito
   `SALUS_EARLY_OCCUPIED_BYPASS=false` desactiva el salto anticipado.
@@ -469,6 +473,34 @@ durante menos de 50 ms y con la misma curvatura. Las líneas BYPASS_RESTART
 identifican por qué se mantiene la retención. El ejecutor revisa nuevamente
 las entradas al recibir COLLISION_HOLD_RELEASED antes de registrar el salto.
 Consultar la [auditoría final](../../docs/migration-evidence/intent/polo-bypass-handoff.md).
+
+### Tiempo de búsqueda directa
+
+Con la prueba directa activa, el perfil de campo `nav2_core_real.yaml` asigna
+0,5 s a `DirectCandidate.max_planning_time` y conserva 6 s para `GridBased`.
+Ambos lanzamientos leen el mismo ajuste. Se admiten segundos finitos positivos
+hasta el presupuesto de GridBased inclusive. Un perfil que omite el valor
+hereda el de GridBased. El límite guía la búsqueda de Smac. El tiempo total
+de la acción puede ser mayor. Los controles de trayectoria, vigencia de datos,
+colisión y autorización del desvío se mantienen.
+
+### Preferencia por visitar el punto de tránsito
+
+Al validar un desvío por margen insuficiente hacia un destino único,
+el ejecutor publica una referencia opcional en `/route_executor/transit_hint`
+(`nav_msgs/Path`, marco `map`, metros, fiable, durabilidad local transitoria,
+profundidad 1). Sus dos poses son el punto normal pendiente sin ocupación
+confirmada y el sucesor. La referencia no es una orden de movimiento.
+
+El árbol `navigation_core_direct.xml` consume la referencia una sola vez,
+si tiene menos de 1 s, precede al objetivo y coincide con su destino.
+Si el directo ya validado no entra en el radio de 2,5 m del primero, prueba
+GridBased una vez. Solo cambia de camino cuando el alternativo pasa por el
+radio, llega al mismo destino y supera la consulta de salud. El árbol limita
+la espera adicional a 500 ms de reloj monotónico, más la cancelación si hace
+falta. El presupuesto interno de GridBased no cambia. Ante fallo o vencimiento
+conserva el directo para su validación final. Sin referencia se mantiene la
+selección habitual. La visita solo se acredita mediante odometría.
 
 ### Mayor separación en GridBased (experimental)
 

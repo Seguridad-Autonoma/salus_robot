@@ -35,7 +35,7 @@ from rclpy.action import ActionClient
 from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.callback_groups import ReentrantCallbackGroup
-from rclpy.executors import MultiThreadedExecutor
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.qos import (
     DurabilityPolicy,
     HistoryPolicy,
@@ -395,6 +395,9 @@ class RouteExecutorNode(Node):
         self.create_service(SetNavigationProfile, "/route_executor/set_navigation_profile",
                             self._set_profile, callback_group=self._profile_group)
         self._preference_path = self.create_publisher(Path, "/route_executor/preference_path", 1)
+        self._transit_hint = self.create_publisher(
+            Path, "/route_executor/transit_hint",
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_timer(0.25, self._publish_preference_path)
         self._require_preference_ack = bool(
             self.declare_parameter("require_route_preference_ack", False).value)
@@ -465,6 +468,9 @@ class RouteExecutorNode(Node):
                 if observed:
                     self._record_checkpoint_reached(
                         observed.occurrence, "fresh_odometry_radius", distance_m=observed.distance_m)
+                    # Fresh post-release odometry settled the original visit.
+                    # Only an unobserved visit must wait for its successor.
+                    self._transit_visit = None
             tracker = self._checkpoint_tracker
             # A fresh physical visit remains valid while SetNavGoalLL is
             # pending.  Waiting for its response can let the robot leave the
@@ -2726,10 +2732,38 @@ class RouteExecutorNode(Node):
                             mission_id=self._mission.mission_id, chunk_id=self._mission.chunk_id)
                 self._send_confirmed_chunk(request, require_validated_path=require_validated_path)
 
+    def _publish_transit_hint(self, job):
+        # One advisory segment for this held request. Neither pose is a new goal.
+        original = job["original_point"]
+        if (job.get("transit") != "WAYPOINT_INSUFFICIENT_CLEARANCE"
+                or len(self._chunk.waypoints) != 1 or not eligible_checkpoint(original)
+                or self._waypoint_occupancy.confirmed(job["key"], now=self._steady_now())):
+            return
+        hint = Path()
+        hint.header.frame_id = "map"
+        hint.header.stamp = self.get_clock().now().to_msg()
+        for point in (original, self._chunk.waypoints[0]):
+            pose = PoseStamped()
+            pose.header = hint.header
+            pose.pose.position.x = float(point.map_x)
+            pose.pose.position.y = float(point.map_y)
+            pose.pose.orientation.w = 1.0
+            hint.poses.append(pose)
+        self._transit_hint.publish(hint)
+
     def _send_confirmed_chunk(self, request, *, require_validated_path=False):
-        client = self._set_goal
-        if getattr(self._chunk, "rolling", False):
-            client = self._rolling_client
+        rolling = getattr(self._chunk, "rolling", False)
+        if rolling and len(self._chunk.waypoints) == 1:
+            # The rolling service requires multiple poses. Enforce its horizon
+            # here before handing the last pose to the single-goal service.
+            point = self._chunk.waypoints[0]
+            if (not self._pose_sample_is_fresh()
+                    or not hypot(point.map_x - self._pose_sample.x,
+                                 point.map_y - self._pose_sample.y) <= self._nav_goal_horizon_m):
+                self._pause("ROUTE_GOAL_HORIZON_UNREACHABLE")
+                return
+            rolling = False
+        client = self._rolling_client if rolling else self._set_goal
         if client is None or (client is not self._set_goal and not client.service_is_ready()):
             self._pause("ROLLING_GOAL_SERVICE_UNAVAILABLE")
             return
@@ -2738,7 +2772,7 @@ class RouteExecutorNode(Node):
             DiagnosticStatus.OK,
             "ROUTE_CHUNK_DISPATCHED",
             "finite route chunk dispatched",
-            **({"rolling": "True"} if getattr(self._chunk, "rolling", False) else {}),
+            **({"rolling": "True"} if rolling else {}),
             mission_id=self._mission.mission_id,
             chunk_id=self._mission.chunk_id,
             loop_iteration=self._mission.loop_iteration,
@@ -2799,6 +2833,8 @@ class RouteExecutorNode(Node):
                 and self._chunk is job.get("replacement")):
             job["dispatch_epoch"] = epoch
             job.pop("admitted_terminal", None)
+            if job.get("transit"):
+                self._publish_transit_hint(job)
         self._arrival_dispatch_ns = self.get_clock().now().nanoseconds
         self._arrival_plan_ns = None
         self._arrival_measurement = None
@@ -3283,7 +3319,9 @@ def main(args=None) -> None:
     executor.add_node(node)
     try:
         executor.spin()
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
     finally:
         executor.shutdown()
         node.destroy_node()
-        rclpy.shutdown()
+        rclpy.try_shutdown()

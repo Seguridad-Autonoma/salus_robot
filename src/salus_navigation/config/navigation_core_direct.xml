@@ -23,6 +23,14 @@
                         <ComputePathToPose goal="{goal}" path="{candidate_path}" planner_id="DirectCandidate"/>
                       </TracePlannerAttempt>
                       <IsPathHealthValid goal="{goal}" path="{candidate_path}" context="3" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
+                      <PreferTransitVisit goal="{goal}" direct="{candidate_path}" alternative="{visit_path}" selected="{candidate_path}">
+                        <Sequence>
+                          <TracePlannerAttempt planner_id="GridBased">
+                            <ComputePathToPose goal="{goal}" path="{visit_path}" planner_id="GridBased"/>
+                          </TracePlannerAttempt>
+                          <IsPathHealthValid goal="{goal}" path="{visit_path}" context="3" expected_state="0" service_name="/path_health/evaluate" server_timeout="500"/>
+                        </Sequence>
+                      </PreferTransitVisit>
                     </Sequence>
                     <TracePlannerAttempt planner_id="GridBased">
                       <ComputePathToPose goal="{goal}" path="{candidate_path}" planner_id="GridBased"/>

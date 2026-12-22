@@ -746,6 +746,91 @@ def test_transit_visit_requires_new_fresh_odometry_and_credits_once():
     assert not visit.observe(PoseSample(0., 0., 14., 14.), 14., 14.)
 
 
+def test_transit_hint_is_only_for_a_clear_soft_checkpoint_and_single_successor():
+    from builtin_interfaces.msg import Time
+
+    original = RouteWaypoint(0., 0., 0., 38, map_x=5., map_y=6.)
+    target = replace(original, input_index=39, map_x=10.)
+    node = SimpleNamespace(
+        _transit_hint=Mock(), _steady_now=lambda: 12., _waypoint_occupancy=Mock(),
+        _chunk=SimpleNamespace(waypoints=[target]), get_clock=Mock())
+    node.get_clock.return_value.now.return_value.to_msg.return_value = Time(sec=12)
+    job = dict(key=("p", 1, 38), original_point=original, transit="WAYPOINT_INSUFFICIENT_CLEARANCE")
+    node._waypoint_occupancy.confirmed.return_value = True
+    RouteExecutorNode._publish_transit_hint(node, job)
+    node._waypoint_occupancy.confirmed.return_value = False
+    RouteExecutorNode._publish_transit_hint(node, dict(job, transit="PLANNER_LOOP"))
+    RouteExecutorNode._publish_transit_hint(node, dict(job, original_point=replace(original, role="hard")))
+    node._chunk.waypoints = [target, target]
+    RouteExecutorNode._publish_transit_hint(node, job)
+    node._transit_hint.publish.assert_not_called()
+    node._chunk.waypoints = [target]
+    RouteExecutorNode._publish_transit_hint(node, job)
+    hint = node._transit_hint.publish.call_args.args[0]
+    assert hint.header.frame_id == "map" and hint.header.stamp.sec == 12
+    assert [(p.pose.position.x, p.pose.position.y) for p in hint.poses] == [(5., 6.), (10., 6.)]
+
+
+@pytest.mark.parametrize("passed", [False, True])
+def test_transit_visit_releases_next_preview_only_after_fresh_physical_pass(passed):
+    from nav_msgs.msg import Odometry
+    from salus_navigation.blocked_waypoint import TransitVisit
+    from salus_navigation.route_executor_node import RouteMission, RoutePhase
+
+    original = RouteWaypoint(0., 0., 0., 38, map_x=0., map_y=0.)
+    target = replace(original, input_index=39, map_x=90.)
+    visit = TransitVisit(("m", 0, 38), original, ("m", 0, 39), "NO_VALID_PATH", 10., .5)
+    reason = "candidate_invalid:clearance_degraded"
+    clock = Mock()
+    node = SimpleNamespace(
+        _lock=Lock(), _steady_now=Mock(), get_clock=lambda: clock,
+        _mission=RouteMission(phase=RoutePhase.ACTIVE, mission_id="m", parent_patrol_id="p"),
+        _checkpoint_tracker=None, _transit_visit=visit, _reached_occurrences=set(),
+        _record_skip=Mock(), _event=Mock(), _waypoint_bypass=None, _collision_stop=False,
+        _recovery=Mock(), _path_health=SimpleNamespace(
+            reason=reason, stamp=SimpleNamespace(sec=60, nanosec=0)),
+        _candidate_retry_at_ns=59_000_000_000, _pose_sample_is_fresh=lambda: True,
+        _pending_waypoint_for_occupancy=lambda: (visit.successor, target),
+        _chunk=SimpleNamespace(waypoints=[target]), _waypoint_occupancy=WaypointOccupancy(),
+        _begin_waypoint_bypass=Mock(return_value=True))
+    node._recovery.snapshot.return_value = SimpleNamespace(attempt=1, reason=reason)
+    node._record_checkpoint_reached = RouteExecutorNode._record_checkpoint_reached.__get__(node)
+
+    def pose(x, stamp, now):
+        message = Odometry()
+        message.header.stamp.sec = stamp
+        message.pose.pose.position.x = x
+        message.pose.pose.orientation.w = 1.
+        clock.now.return_value.nanoseconds = now * 10**9
+        node._steady_now.return_value = float(now)
+        RouteExecutorNode._on_pose(node, message)
+
+    pose(0., 10, 10)  # Not newer than the detour release.
+    pose(0., 11, 12)  # Stale.
+    pose(2.51, 12, 12)
+    assert node._transit_visit is visit
+    assert not node._reached_occurrences
+    if passed:
+        pose(2., 13, 13)
+        pose(2., 14, 14)
+    pose(72.7, 60, 60)
+    node._record_skip.assert_not_called()
+    if not passed:
+        assert node._transit_visit is visit
+        assert not RouteExecutorNode._try_transit_bypass(node, 60., reason)
+        node._begin_waypoint_bypass.assert_not_called()
+        node._event.assert_not_called()
+        return
+
+    assert node._transit_visit is None
+    assert node._reached_occurrences == {visit.key}
+    assert node._mission.reached == 1
+    node._event.assert_called_once()
+    assert RouteExecutorNode._try_transit_bypass(node, 60., reason)
+    node._begin_waypoint_bypass.assert_called_once_with(
+        reason, transit="WAYPOINT_INSUFFICIENT_CLEARANCE")
+
+
 def test_detour_only_skips_unobserved_visit_at_successor():
     from salus_navigation.route_checkpoint_tracker import CheckpointOccurrence
 

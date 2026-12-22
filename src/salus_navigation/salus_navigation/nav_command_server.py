@@ -1529,7 +1529,9 @@ def main(args=None) -> None:
     try:
         node.start_odometry_receiver()
         executor.spin()
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
     finally:
         executor.shutdown()
         node.destroy_node()
-        rclpy.shutdown()
+        rclpy.try_shutdown()

@@ -1,6 +1,5 @@
 """Launch the minimal autonomous Nav2 stack for the simulated Ackermann robot."""
 
-from math import isfinite
 from pathlib import Path
 
 import yaml
@@ -11,19 +10,7 @@ from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
-
-
-def _direct_settings(params):
-    """Keep the normal Smac settings unless the simulation limits the probe."""
-    direct = params["GridBased"].copy()
-    probe = params.get("DirectCandidate", {})
-    if "max_planning_time" in probe:
-        budget = probe["max_planning_time"]
-        if (type(budget) not in (float, int) or not isfinite(budget)
-                or not 0 < budget <= direct["max_planning_time"]):
-            raise ValueError("DirectCandidate.max_planning_time must be positive and within GridBased budget")
-        direct["max_planning_time"] = float(budget)
-    return direct
+from salus_navigation.direct_planner import direct_settings as _direct_settings
 
 
 def _clock_environment(context, simulated, directory=Path("/opt/salus/nav2_sim_clock")):

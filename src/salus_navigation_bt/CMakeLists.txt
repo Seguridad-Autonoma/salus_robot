@@ -19,6 +19,7 @@ add_library(salus_path_health_condition_bt_node SHARED
   src/path_health_condition.cpp
 )
 target_include_directories(salus_path_health_condition_bt_node PRIVATE include)
+target_compile_features(salus_path_health_condition_bt_node PRIVATE cxx_std_17)
 target_compile_definitions(salus_path_health_condition_bt_node PRIVATE BT_PLUGIN_EXPORT)
 ament_target_dependencies(salus_path_health_condition_bt_node
   behaviortree_cpp_v3 nav2_behavior_tree nav_msgs geometry_msgs rclcpp salus_interfaces tf2_ros
@@ -62,6 +63,13 @@ if(BUILD_TESTING)
   add_dependencies(test_rolling_clock salus_path_health_condition_bt_node)
   ament_target_dependencies(test_rolling_clock
     behaviortree_cpp_v3 geometry_msgs rclcpp tf2_ros)
+  ament_add_gtest(test_transit_visit test/test_transit_visit.cpp)
+  target_include_directories(test_transit_visit PRIVATE include)
+  target_compile_features(test_transit_visit PRIVATE cxx_std_17)
+  target_compile_definitions(test_transit_visit PRIVATE
+    VISIT_PLUGIN="$<TARGET_FILE:salus_path_health_condition_bt_node>")
+  add_dependencies(test_transit_visit salus_path_health_condition_bt_node)
+  ament_target_dependencies(test_transit_visit behaviortree_cpp_v3 nav_msgs rclcpp)
   find_package(ament_lint_auto REQUIRED)
   set(ament_cmake_copyright_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()

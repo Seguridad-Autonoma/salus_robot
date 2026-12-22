@@ -487,11 +487,11 @@ en los nodos. No mide directamente la latencia del LiDAR o de los frenos.
 
 ### Presupuesto de búsqueda directa en Gazebo
 
-En el ensayo consolidado, `SALUS_POLO_SHORT_DIRECT=true` limita el presupuesto
-de búsqueda de DirectCandidate a 0,5 s. Por defecto es `false` y conserva
-los 6 s de GridBased. El launch simulado acepta el parámetro opcional
+Los perfiles de simulación y de campo configuran 0,5 s para DirectCandidate.
+En el ensayo consolidado, `SALUS_POLO_SHORT_DIRECT=false` permite repetir
+el control histórico con los 6 s de GridBased. El launch simulado acepta el parámetro opcional
 `DirectCandidate.max_planning_time` en segundos, numérico positivo y finito,
 hasta el valor de GridBased inclusive. Smac comprueba el tiempo durante
 la búsqueda, por lo que la duración observada de la acción puede superar
 el presupuesto. La confirmación de acción, GridBased y el verificador
-conservan sus tiempos. El servicio real queda fuera del ensayo.
+conservan sus tiempos. El ensayo se ejecuta exclusivamente en simulación. El cambio local de perfil no modifica el servicio desplegado.

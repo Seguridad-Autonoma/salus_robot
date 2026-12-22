@@ -1,5 +1,6 @@
 // Copyright 2026 SALUS maintainers
 
+#include <chrono>
 #include <cinttypes>
 #include <memory>
 #include <string>
@@ -9,6 +10,7 @@
 #include "nav2_behavior_tree/bt_service_node.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "salus_navigation_bt/guarded_control.hpp"
+#include "salus_navigation_bt/transit_visit.hpp"
 #include "salus_navigation_bt/rolling_window.hpp"
 #include "tf2_ros/buffer.h"
 #include "geometry_msgs/msg/pose_stamped.hpp"
@@ -216,6 +218,105 @@ private:
   uint8_t expected_state_{salus_interfaces::msg::PathHealth::KEEP_PATH};
 };
 
+// A healthy direct path stays in its own port until a single optional probe
+// succeeds. Both outcomes go through the normal final CANDIDATE validation.
+class PreferTransitVisit : public BT::DecoratorNode
+{
+  using Path = nav_msgs::msg::Path;
+  using Pose = geometry_msgs::msg::PoseStamped;
+  using Clock = std::chrono::steady_clock;
+
+public:
+  PreferTransitVisit(const std::string & name, const BT::NodeConfiguration & config)
+  : BT::DecoratorNode(name, config),
+    node_(config.blackboard->get<rclcpp::Node::SharedPtr>("node"))
+  {
+    // Read at most the latest sample synchronously on the tree thread.
+    group_ = node_->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive, false);
+    rclcpp::SubscriptionOptions options;
+    options.callback_group = group_;
+    hints_ = node_->create_subscription<Path>(
+      "/route_executor/transit_hint", rclcpp::QoS(1).transient_local(),
+      [](Path::ConstSharedPtr) {}, options);
+  }
+
+  static BT::PortsList providedPorts()
+  {
+    return {
+      BT::InputPort<Pose>("goal"), BT::InputPort<Path>("direct"),
+      BT::InputPort<Path>("alternative"), BT::OutputPort<Path>("selected")};
+  }
+
+  BT::NodeStatus tick() override
+  {
+    if (child_node_->status() == BT::NodeStatus::IDLE) {
+      rclcpp::MessageInfo info;
+      Path hint, direct;
+      if (!hints_->take(hint, info) || !getInput("goal", goal_) ||
+        !getInput("direct", direct) || !matches(hint, direct))
+      {
+        return BT::NodeStatus::SUCCESS;
+      }
+      checkpoint_ = hint.poses.front().pose.position;
+      if (visitsTransit(direct.poses, checkpoint_)) {
+        logDecision(config(), "visit_kept", "DirectCandidate", "inside_radius");
+        return BT::NodeStatus::SUCCESS;
+      }
+      logDecision(config(), "visit_probe", "GridBased", "direct_outside_radius");
+      deadline_ = Clock::now() + std::chrono::milliseconds(500);
+    }
+    Pose current;
+    if (!getInput("goal", current) || current != goal_) {
+      halt();
+      return BT::NodeStatus::FAILURE;
+    }
+    const auto result = Clock::now() < deadline_ ?
+      child_node_->executeTick() : BT::NodeStatus::FAILURE;
+    const bool expired = Clock::now() >= deadline_;
+    if (!expired && result == BT::NodeStatus::RUNNING) {
+      return result;
+    }
+    resetChild();
+    Path alternative;
+    if (!expired && result == BT::NodeStatus::SUCCESS &&
+      getInput("alternative", alternative) && alternative.header.frame_id == "map" &&
+      reachesTerminal(alternative.poses, {goal_}) && visitsTransit(alternative.poses, checkpoint_))
+    {
+      setOutput("selected", alternative);
+      logDecision(config(), "visit_selected", "GridBased", "inside_radius");
+    } else {
+      config().blackboard->set("salus_selected_planner", std::string("DirectCandidate"));
+      logDecision(
+        config(), "visit_kept", "DirectCandidate", expired ? "timeout" : "no_valid_improvement");
+    }
+    return BT::NodeStatus::SUCCESS;
+  }
+
+private:
+  bool matches(const Path & hint, const Path & direct) const
+  {
+    if (hint.poses.size() != 2 || hint.header.frame_id != "map" ||
+      direct.header.frame_id != "map" || !reachesTerminal(direct.poses, {goal_}))
+    {
+      return false;
+    }
+    const auto & target = hint.poses.back().pose.position;
+    const auto & p = goal_.pose.position;
+    const auto stamp = rclcpp::Time(hint.header.stamp);
+    const auto age = node_->now().nanoseconds() - stamp.nanoseconds();
+    return stamp.nanoseconds() > 0 && age >= 0 && age < 1000000000 &&
+           stamp <= rclcpp::Time(goal_.header.stamp) &&
+           std::hypot(target.x - p.x, target.y - p.y) < 0.02;
+  }
+
+  rclcpp::Node::SharedPtr node_;
+  rclcpp::CallbackGroup::SharedPtr group_;
+  rclcpp::Subscription<Path>::SharedPtr hints_;
+  Pose goal_;
+  geometry_msgs::msg::Point checkpoint_;
+  Clock::time_point deadline_;
+};
+
 class TracePlanning : public BT::DecoratorNode
 {
   using Trace = salus_interfaces::msg::PlannerTrace;
@@ -387,6 +488,7 @@ BT_REGISTER_NODES(factory)
   factory.registerNodeType<salus_navigation_bt::GuardedRecovery>("GuardedRecovery");
   factory.registerNodeType<salus_navigation_bt::GuardedPipeline>("GuardedPipeline");
   factory.registerNodeType<salus_navigation_bt::TracePlanning>("TracePlanning");
+  factory.registerNodeType<salus_navigation_bt::PreferTransitVisit>("PreferTransitVisit");
   factory.registerNodeType<salus_navigation_bt::CheckRouteGuides>("CheckRouteGuides");
   factory.registerNodeType<salus_navigation_bt::TracePlannerAttempt>("TracePlannerAttempt");
   factory.registerNodeType<salus_navigation_bt::SelectWindow>("SelectWindow");

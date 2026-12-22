@@ -101,3 +101,59 @@ def test_real_launch_propagates_switch_without_starting_nodes(filename, enabled)
                      if isinstance(a, IncludeLaunchDescription)
                      and key in dict(a.launch_arguments)]
         assert forwarded == [str(enabled).lower()]
+
+
+@pytest.mark.parametrize("rolling,credited,x,expected", [
+    (True, 0, 0., "rolling"),
+    (True, 1, 0., "rolling"),
+    (True, 2, 45., "rolling"),
+    (True, 3, 125., "single"),
+    (True, 3, 0., "pause"),
+    (True, 3, None, "pause"),
+    (False, 1, 45., "ordinary"),
+])
+def test_retry_service_after_checkpoint_credit(rolling, credited, x, expected):
+    from types import SimpleNamespace
+
+    from salus_navigation.route_model import PreparedRoute, RouteChunk, RouteWaypoint
+    from salus_navigation.route_recovery import pending_checkpoint_suffix
+
+    # Long itinerary with two generated guides between checkpoints 41 and 42.
+    points = tuple(RouteWaypoint(0., 0., 0., index, key=key, map_x=distance, map_y=0.)
+                   for index, key, distance in (
+                       (40, True, -5.), (41, True, 36.), (41, False, 71.),
+                       (41, False, 106.), (42, True, 124.), (43, True, 156.)))
+    original = RouteChunk(points, 0, 5, 0, (0,) * 4, rolling=rolling)
+    pending = pending_checkpoint_suffix(original, {(0, 40 + i) for i in range(credited)})
+    rclpy.init(args=[])
+    try:
+        node = RouteExecutorNode()
+        try:
+            node._mission.prepared = PreparedRoute(points, False, 4, 35., 120., 5)
+            node._pose_sample = SimpleNamespace(x=x, y=0.)
+            node._pose_sample_is_fresh = Mock(return_value=x is not None)
+            node._publish_paths, node._event = Mock(), Mock()
+            node._pause = Mock()
+            node._require_preference_ack = False
+            node._rolling_client, node._set_goal = Mock(), Mock()
+            node._dispatch_retry(pending, len(points), require_validated_path=True)
+            assert node._mission.target_index == (0, 1, 2, 5)[credited]
+            assert node._chunk.waypoints == points[node._mission.target_index:]
+            if expected == "pause":
+                node._pause.assert_called_once_with("ROUTE_GOAL_HORIZON_UNREACHABLE")
+                node._rolling_client.call_async.assert_not_called()
+                node._set_goal.call_async.assert_not_called()
+            else:
+                node._pause.assert_not_called()
+                client, other = node._rolling_client, node._set_goal
+                if expected != "rolling":
+                    client, other = other, client
+                other.call_async.assert_not_called()
+                client.call_async.assert_called_once()
+                request = client.call_async.call_args.args[0]
+                assert list(request.map_xs) == [p.map_x for p in node._chunk.waypoints]
+                assert request.dispatch_deadline_steady_ns > 0
+        finally:
+            node.destroy_node()
+    finally:
+        rclpy.shutdown()
