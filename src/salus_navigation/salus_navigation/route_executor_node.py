@@ -2752,9 +2752,18 @@ class RouteExecutorNode(Node):
         self._transit_hint.publish(hint)
 
     def _send_confirmed_chunk(self, request, *, require_validated_path=False):
-        client = self._set_goal
-        if getattr(self._chunk, "rolling", False):
-            client = self._rolling_client
+        rolling = getattr(self._chunk, "rolling", False)
+        if rolling and len(self._chunk.waypoints) == 1:
+            # The rolling service requires multiple poses. Enforce its horizon
+            # here before handing the last pose to the single-goal service.
+            point = self._chunk.waypoints[0]
+            if (not self._pose_sample_is_fresh()
+                    or not hypot(point.map_x - self._pose_sample.x,
+                                 point.map_y - self._pose_sample.y) <= self._nav_goal_horizon_m):
+                self._pause("ROUTE_GOAL_HORIZON_UNREACHABLE")
+                return
+            rolling = False
+        client = self._rolling_client if rolling else self._set_goal
         if client is None or (client is not self._set_goal and not client.service_is_ready()):
             self._pause("ROLLING_GOAL_SERVICE_UNAVAILABLE")
             return
@@ -2763,7 +2772,7 @@ class RouteExecutorNode(Node):
             DiagnosticStatus.OK,
             "ROUTE_CHUNK_DISPATCHED",
             "finite route chunk dispatched",
-            **({"rolling": "True"} if getattr(self._chunk, "rolling", False) else {}),
+            **({"rolling": "True"} if rolling else {}),
             mission_id=self._mission.mission_id,
             chunk_id=self._mission.chunk_id,
             loop_iteration=self._mission.loop_iteration,

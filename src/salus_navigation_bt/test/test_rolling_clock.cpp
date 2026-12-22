@@ -21,7 +21,7 @@ TEST(RollingClock, WallClockPluginRejectsStaleTransformAndAdvancesWindow)
   board->set("node", node);
   board->set("tf_buffer", buffer);
   salus_navigation_bt::WindowGoals goals;
-  for (double x : {34.0, 99.0, 134.0, 152.0}) {
+  for (double x : {36.0, 71.0, 106.0, 124.0, 156.0}) {
     geometry_msgs::msg::PoseStamped goal;
     goal.header.frame_id = "map";
     goal.pose.position.x = x;
@@ -41,14 +41,16 @@ TEST(RollingClock, WallClockPluginRejectsStaleTransformAndAdvancesWindow)
   ASSERT_TRUE(buffer->setTransform(tf, "test"));
   EXPECT_EQ(tree.tickRoot(), BT::NodeStatus::FAILURE);
   EXPECT_TRUE(board->get<bool>("salus_stop_path"));
-  for (double x : {0.0, 15.0, 33.0}) {
+  for (double x : {0.0, 15.0, 36.0}) {
     board->set("salus_stop_path", false);
     tf.header.stamp = node->now();
     tf.transform.translation.x = x;
     ASSERT_TRUE(buffer->setTransform(tf, "test"));
     EXPECT_EQ(tree.tickRoot(), BT::NodeStatus::SUCCESS);
     const auto window = board->get<salus_navigation_bt::WindowGoals>("window");
-    EXPECT_EQ(window.size(), x == 0.0 ? 2U : (x == 15.0 ? 3U : 4U));
+    ASSERT_EQ(window.size(), x == 0.0 ? 3U : (x == 15.0 ? 4U : 5U));
+    EXPECT_DOUBLE_EQ(
+      window.back().pose.position.x, x == 0.0 ? 106.0 : (x == 15.0 ? 124.0 : 156.0));
     EXPECT_FALSE(board->get<bool>("salus_stop_path"));
   }
   rclcpp::shutdown();
