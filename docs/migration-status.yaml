@@ -721,6 +721,9 @@ components:
       - docs/migration-evidence/intent/navigation-cancel-arbitration.md
       - docs/migration-evidence/intent/straight-route-pairs.md
       - docs/migration-evidence/intent/rolling-horizon-sim.md
+      - docs/migration-evidence/intent/patrol-retry-transit.md
+      - src/salus_navigation/test/test_navigation_shutdown.py
+      - src/salus_navigation_bt/test/test_transit_visit.cpp
       - src/salus_navigation/test/test_rolling_horizon.py
       - src/salus_navigation/test/test_rolling_protection.py
       - src/salus_navigation/test/test_real_rolling_horizon.py
