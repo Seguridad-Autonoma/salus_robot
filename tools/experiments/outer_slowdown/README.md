@@ -1,19 +1,33 @@
-# Piso experimental para la zona lenta de Polo
+# Piso experimental de rearranque para la zona lenta de Polo
 
 Solo para la batería de obstáculos de Gazebo. La copia privada de
 `nav2_collision_monitor` exige `use_sim_time` y no se instala en ROS, en la
 imagen ni en el espacio de trabajo de producción. El lanzador únicamente
-monta la biblioteca para `--obstacles` con `SALUS_POLO_OUTER_DIR` explícito.
+monta el ejecutable y la biblioteca para `--obstacles` con `SALUS_POLO_OUTER_DIR` explícito.
 Sin esa variable se conserva la biblioteca de la imagen.
 
 ## Regla
 
-En `slow_zone`, para avance Ackermann y relación 0,75, la consigna lineal
-candidata es `min(v, max(0.75 * v, 1.20))`, en m/s. La consigna angular
-conserva la curvatura. Si Nav2 pide 1,00 m/s, la candidata es 1,00. Esto
-también modifica el comportamiento en marcha, incluida una obstrucción
-frontal. No habilita por sí solo un arranque desde reposo. Para marcha atrás,
-movimiento lateral u otra relación se usa el cálculo original.
+El monitor mantiene la reducción normal del 25 % en marcha. Solo en
+`slow_zone` con relación 0,75 puede proponer 1,20 m/s si se cumplen todas
+estas condiciones. El resto de los polígonos y el árbitro conservan el veto.
+
+- Se registró avance y ahora la velocidad longitudinal medida es de hasta
+  0,05 m/s en valor absoluto. Se observa `/odometry/local` (nav_msgs/Odometry,
+  fiable, profundidad 1), con edad ROS entre 0 y 100 ms. Una discontinuidad
+  mayor, una muestra inválida o un retroceso del reloj anula el historial.
+- La orden de avance es de al menos 1,20 m/s y la reducción normal daría
+  menos de 1,20 m/s. Se conserva la curvatura. El primer arranque y las
+  maniobras de reversa no activan la excepción.
+- Ningún retorno en la parte delantera de la zona coincide con la proyección
+  recta de la envolvente del banco (±0,565 m) ni está del lado del giro.
+  Es una condición experimental adicional. No certifica el despeje físico.
+
+La marca `POLO_OUTER_RESTART` identifica una propuesta antes del arbitraje.
+Para confirmar el movimiento, contrastar la orden final y la velocidad medida.
+La biblioteca y su ejecutable se compilan juntos porque el observador de
+odometría modifica la clase de Nav2. No cargar la biblioteca con el ejecutable
+original. El montaje solo existe dentro del contenedor aislado de la batería.
 
 La comparación entre polígonos sigue en Nav2. La zona crítica, APPROACH
 y STOP pueden requerir velocidades menores, incluso cero. No se modifica
@@ -48,7 +62,7 @@ SALUS_POLO_OUTER_DIR="$OUT/outer" bash tools/nav_eval.sh obstacles "$OUT/build" 
 `cierre` es una prueba pública con barrera fija. Los recortes privados de
 patrulla y la barrera insertada en marcha requieren su banco y sus datos
 locales. Registrar la versión del banco, el perfil efectivo, la suma
-`outer.sha256`, las marcas `Polo trial: slow_zone floor 1.20` y
+`outer.sha256`, las marcas `Polo trial: slow_zone restart only 1.20` y
 `dedicated /clock executor`, RTF efectivo y eventos `SIM_ODOM_STOP`.
 Comprobar todas las visitas, frenado, separación de la envolvente y
 asistencia. No extrapolar los márgenes del simulador al vehículo.

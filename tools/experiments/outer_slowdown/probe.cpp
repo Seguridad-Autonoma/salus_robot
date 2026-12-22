@@ -38,28 +38,51 @@ public:
     }
     run("clear", 7., 1.4, .35, DO_NOTHING, 1.4);
     run("stopped", 4.9, 0., 0., DO_NOTHING, 0.);
-    run("below", 4.9, 1., .2, DO_NOTHING, 1.);
-    run("restart", 4.9, 1.2, .44, DO_NOTHING, 1.2);
-    run("turn", 4.9, 1.4, -.35, SLOWDOWN, 1.2);
+    if (rcl_set_ros_time_override(get_clock()->get_clock_handle(), 1000000000) != RCL_RET_OK) {
+      throw std::runtime_error("cannot advance simulated clock");
+    }
+    run("missing odom", 4.9, 1.2, .44, SLOWDOWN, .9, 7, -.86);
+    restart_.observe(900000000, 0.);
+    run("first start", 4.9, 1.2, .44, SLOWDOWN, .9, 7, -.86);
+    restart_.observe(920000000, .82);
+    run("moving", 4.9, 1.2, .44, SLOWDOWN, .9, 7, -.86);
+    restart_.observe(940000000, 0.);
+    run("restart", 4.9, 1.2, .44, DO_NOTHING, 1.2, 7, -.86);
+    run("turn", 4.9, 1.4, -.35, SLOWDOWN, 1.2, 7, .86);
+    run("inside turn", 4.9, 1.4, -.35, SLOWDOWN, 1.05, 7, -.86);
+    run("frontal stopped", 4.9, 1.2, 0., SLOWDOWN, .9);
+    run("below", 4.9, 1., .2, SLOWDOWN, .75, 7, -.86);
     run("max", 5.1, 1.6, 0., SLOWDOWN, 1.2);
     run("reverse", 4.9, -.8, 0., SLOWDOWN, -.6);
     run("three points", 4.9, 1.4, 0., DO_NOTHING, 1.4, 3);
-    run("four points", 4.9, 1.4, 0., SLOWDOWN, 1.2, 4);
-    run("critical", 3.4, 1.2, 0., SLOWDOWN, .525);
-    run("frontal outside critical", 3.8, 1.4, 0., SLOWDOWN, 1.2);
+    run("four points", 4.9, 1.4, 0., SLOWDOWN, 1.05, 4);
+    run("critical", 3.4, 1.2, 0., SLOWDOWN, .525, 7, -.86);
+    run("frontal outside critical", 3.8, 1.4, 0., SLOWDOWN, 1.05);
     run("approach inside critical", 1.52, 1.2, 0., APPROACH, .18);
     run("stop", .8, 1.4, .35, STOP, 0.);
+    restart_.observe(960000000, .051);
+    run("moving again", 4.9, 1.2, .44, SLOWDOWN, .9, 7, -.86);
+    restart_.observe(980000000, 0.);
+    run("second restart", 4.9, 1.2, .44, DO_NOTHING, 1.2, 7, -.86);
+    restart_.observe(990000000, NAN);
+    run("invalid speed", 4.9, 1.2, .44, SLOWDOWN, .9, 7, -.86);
+    restart_.observe(850000000, .82);
+    restart_.observe(880000000, 0.);
+    run("expired", 4.9, 1.2, .44, SLOWDOWN, .9, 7, -.86);
+    restart_.observe(950000000, .5);
+    restart_.observe(1001000000, 0.);
+    run("future", 4.9, 1.2, .44, SLOWDOWN, .9, 7, -.86);
   }
 
 private:
   void run(const char * label, double distance, double v, double w,
-    ActionType expected, double speed, int count = 7)
+    ActionType expected, double speed, int count = 7, double offset = 0.)
   {
     const Velocity input{v, 0., w};
     Action result{DO_NOTHING, input};
     std::vector<Point> points;
     for (int i = 0; i < count; ++i) {
-      points.push_back({distance, (i - 3) * .02});
+      points.push_back({distance, offset + (i - 3) * .02});
     }
     for (const auto & polygon : polygons_) {
       if (result.action_type == STOP) {break;}

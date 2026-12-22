@@ -12,6 +12,7 @@ project(polo_probe)
 find_package(ament_cmake REQUIRED)
 find_package(nav2_collision_monitor REQUIRED)
 add_executable(probe probe.cpp)
+target_include_directories(probe BEFORE PRIVATE /out/include)
 ament_target_dependencies(probe nav2_collision_monitor)
 CMAKE
 cmake -S "$work" -B "$work/build"

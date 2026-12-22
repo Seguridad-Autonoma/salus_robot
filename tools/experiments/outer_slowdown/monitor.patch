@@ -1,38 +1,99 @@
+--- a/nav2_collision_monitor/CMakeLists.txt
++++ b/nav2_collision_monitor/CMakeLists.txt
+@@ -7,6 +7,7 @@
+ find_package(rclcpp REQUIRED)
+ find_package(rclcpp_components REQUIRED)
+ find_package(sensor_msgs REQUIRED)
++find_package(nav_msgs REQUIRED)
+ find_package(geometry_msgs REQUIRED)
+ find_package(tf2 REQUIRED)
+ find_package(tf2_ros REQUIRED)
+@@ -30,6 +31,7 @@
+   rclcpp
+   rclcpp_components
+   sensor_msgs
++  nav_msgs
+   geometry_msgs
+   tf2
+   tf2_ros
+--- a/nav2_collision_monitor/include/nav2_collision_monitor/collision_monitor_node.hpp
++++ b/nav2_collision_monitor/include/nav2_collision_monitor/collision_monitor_node.hpp
+@@ -21,6 +21,8 @@
+
+ #include "rclcpp/rclcpp.hpp"
+ #include "geometry_msgs/msg/twist.hpp"
++#include "nav_msgs/msg/odometry.hpp"
++#include "outer.hpp"
+
+ #include "tf2/time.h"
+ #include "tf2_ros/buffer.h"
+@@ -199,6 +201,9 @@
+   /// @brief Data sources array
+   std::vector<std::shared_ptr<Source>> sources_;
+
++  OuterRestart restart_;
++  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
++
+   // Input/output speed controls
+   /// @beirf Input cmd_vel subscriber
+   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_in_sub_;
 --- a/nav2_collision_monitor/src/collision_monitor_node.cpp
 +++ b/nav2_collision_monitor/src/collision_monitor_node.cpp
-@@ -15,6 +15,7 @@
- #include "nav2_collision_monitor/collision_monitor_node.hpp"
-
- #include <exception>
-+#include "outer.hpp"
- #include <utility>
- #include <functional>
-
-@@ -43,7 +44,11 @@
+@@ -43,7 +43,18 @@
  nav2_util::CallbackReturn
  CollisionMonitor::on_configure(const rclcpp_lifecycle::State & /*state*/)
  {
 -  RCLCPP_INFO(get_logger(), "Configuring");
 +  if (!get_parameter("use_sim_time").as_bool()) {
-+    RCLCPP_ERROR(get_logger(), "Outer floor trial requires simulation time");
++    RCLCPP_ERROR(get_logger(), "Outer restart trial requires simulation time");
 +    return nav2_util::CallbackReturn::FAILURE;
 +  }
-+  RCLCPP_INFO(get_logger(), "Polo trial: slow_zone floor 1.20 m/s");
++  RCLCPP_INFO(get_logger(), "Polo trial: slow_zone restart only 1.20 m/s");
++  odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(
++    "/odometry/local", rclcpp::QoS(1).reliable(),
++    [this](nav_msgs::msg::Odometry::ConstSharedPtr msg) {
++      if (process_active_) {
++        restart_.observe(rclcpp::Time(msg->header.stamp).nanoseconds(), msg->twist.twist.linear.x);
++      }
++    });
 
    // Transform buffer and listener initialization
    tf_buffer_ = std::make_shared<tf2_ros::Buffer>(this->get_clock());
-@@ -417,7 +422,9 @@
+@@ -103,6 +114,7 @@
+
+   // Deactivating main worker
+   process_active_ = false;
++  restart_ = OuterRestart{};
+
+   // Reset action type to default after worker deactivating
+   robot_action_prev_ = {DO_NOTHING, {-1.0, -1.0, -1.0}};
+@@ -126,6 +138,7 @@
+ {
+   RCLCPP_INFO(get_logger(), "Cleaning up");
+
++  odom_sub_.reset();
+   cmd_vel_in_sub_.reset();
+   cmd_vel_out_pub_.reset();
+
+@@ -417,7 +430,16 @@
        robot_action.req_vel.tw = 0.0;
        return true;
      } else {  // SLOWDOWN
 -      const Velocity safe_vel = velocity * polygon->getSlowdownRatio();
-+      const auto ratio = polygon->getSlowdownRatio();
-+      const Velocity safe_vel = polygon->getName() == "slow_zone" ?
-+        outer_candidate(velocity, ratio) : velocity * ratio;
++      const double ratio = polygon->getSlowdownRatio();
++      Velocity safe_vel = velocity * ratio;
++      if (polygon->getName() == "slow_zone" &&
++        restart_.eligible(now().nanoseconds(), velocity, ratio, collision_points))
++      {
++        constexpr double v = OuterRestart::floor;
++        safe_vel = {v, 0., velocity.tw * (v / velocity.x)};
++        RCLCPP_INFO(get_logger(), "POLO_OUTER_RESTART ros_ns=%ld request=%.4f",
++          static_cast<long>(now().nanoseconds()), velocity.x);
++      }
        // Check that currently calculated velocity is safer than
        // chosen for previous shapes one
        if (safe_vel < robot_action.req_vel) {
-@@ -468,8 +475,8 @@
+@@ -468,8 +490,8 @@
    } else if (robot_action.action_type == SLOWDOWN) {
      RCLCPP_INFO(
        get_logger(),
