@@ -153,3 +153,39 @@ No relajar la protección contra bucles, giros en U ni odometría inválida.
 Pasaron 224 pruebas de la compilación original y 194 de la incremental,
 la prueba C++ del decorador y 18 verificaciones del banco por intento.
 Validación focalizada, sin suite completa ni pruebas físicas.
+
+## Polo consolidado · odometría a 2× sin Gazebo (22/12/2026)
+
+En el obstáculo medio se registró un freno con reloj local de 46,464 s
+y odometría de 46,473 s. La recepción de odometría ya tenía un hilo propio.
+El grupo de callbacks de tiempo aún dependía de los tres hilos del árbitro.
+Al ocupar los tres se reprodujo exactamente la edad de −9 ms, pese a que
+el banco ya había publicado el reloj correspondiente. Esto demuestra un
+mecanismo posible. El registro original no mide la ocupación de los hilos.
+
+El lanzador de Polo consolidado usa un prefijo solo para nav_command_server.
+En Humble, polo_clock.py entrega la suscripción del TimeSource original a
+un ejecutor propio, conservando el callback, QoS y remapeos. Se aplica a
+todas las velocidades de ese perfil. Requiere tiempo simulado.
+El cierre espera al pool interno de Humble antes de destruir recursos.
+Revisar esa API interna al actualizar rclpy.
+
+En Docker sin red, ROS 2 Humble y Cyclone DDS, se reprodujeron 286 pares
+de tiempos de observación y sello de odometría del tramo 41–51 s de C.
+Reloj sintético cada 3 ms simulados a 2×. Carga inducida mediante esperas
+de 18 ms en los tres trabajadores cada 75 ms de pared.
+
+| Muestras con edad negativa al recibir | Grupo compartiendo hilos | Hilo propio |
+| --- | ---: | ---: |
+| Sin carga adicional | 1/286 | 0/286 |
+| Con carga, tres repeticiones | 47 + 42 + 45 de 858 | 0 de 858 |
+
+Son muestras, no recuentos de frenadas. El ensayo no reproduce el orden
+DDS original ni garantiza que el reloj llegue siempre antes que la odometría.
+Queda verificar el perfil en una corrida normal de la batería.
+
+En un contenedor aislado con el workspace compilado y cargado, ejecutar
+`SALUS_ISOLATED_CLOCK_TEST=1 python3 -m pytest tools/nav2_sim_clock/test_polo_clock.py`.
+Comprueba el avance con los tres hilos bloqueados, el rechazo del reloj
+de pared, el freno al retroceder 9 ms, la aceptación a 250 ms y el freno
+a 250 ms + 1 ns. Se intercepta el comando final sin actuar sobre hardware.
