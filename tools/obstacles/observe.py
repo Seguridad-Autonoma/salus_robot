@@ -155,6 +155,7 @@ def sub(kind, topic, callback):
 
 
 sub(Odometry, '/simulation/ground_truth', pose)
+sub(Odometry, '/odometry/local', lambda m: log('odom_local', stamp(m.header.stamp)))
 sub(Odometry, '/odometry/global', lambda m: log('odom', m.pose.pose.position.x,
                                               m.pose.pose.position.y, stamp(m.header.stamp)))
 sub(Plan, '/plan', plan)

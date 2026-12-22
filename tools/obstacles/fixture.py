@@ -63,4 +63,9 @@ if __name__ == '__main__':
     if len(sys.argv) == 1:
         print(*MATRIX['cases'])
     else:
-        prepare(case(sys.argv[1]), Path(sys.argv[2]))
+        spec = case(sys.argv[1])
+        factor = os.environ.get('SALUS_TEST_RTF', str(spec['rtf']))
+        if factor not in ('1', '2'):
+            raise ValueError('SALUS_TEST_RTF debe ser 1 o 2')
+        spec['rtf'] = int(factor)
+        prepare(spec, Path(sys.argv[2]))
