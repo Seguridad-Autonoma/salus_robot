@@ -474,6 +474,34 @@ identifican por qué se mantiene la retención. El ejecutor revisa nuevamente
 las entradas al recibir COLLISION_HOLD_RELEASED antes de registrar el salto.
 Consultar la [auditoría final](../../docs/migration-evidence/intent/polo-bypass-handoff.md).
 
+### Tiempo de búsqueda directa
+
+Con la prueba directa activa, el perfil de campo `nav2_core_real.yaml` asigna
+0,5 s a `DirectCandidate.max_planning_time` y conserva 6 s para `GridBased`.
+Ambos lanzamientos leen el mismo ajuste. Se admiten segundos finitos positivos
+hasta el presupuesto de GridBased inclusive. Un perfil que omite el valor
+hereda el de GridBased. El límite guía la búsqueda de Smac. El tiempo total
+de la acción puede ser mayor. Los controles de trayectoria, vigencia de datos,
+colisión y autorización del desvío se mantienen.
+
+### Preferencia por visitar el punto de tránsito
+
+Al validar un desvío por margen insuficiente hacia un destino único,
+el ejecutor publica una referencia opcional en `/route_executor/transit_hint`
+(`nav_msgs/Path`, marco `map`, metros, fiable, durabilidad local transitoria,
+profundidad 1). Sus dos poses son el punto normal pendiente sin ocupación
+confirmada y el sucesor. La referencia no es una orden de movimiento.
+
+El árbol `navigation_core_direct.xml` consume la referencia una sola vez,
+si tiene menos de 1 s, precede al objetivo y coincide con su destino.
+Si el directo ya validado no entra en el radio de 2,5 m del primero, prueba
+GridBased una vez. Solo cambia de camino cuando el alternativo pasa por el
+radio, llega al mismo destino y supera la consulta de salud. El árbol limita
+la espera adicional a 500 ms de reloj monotónico, más la cancelación si hace
+falta. El presupuesto interno de GridBased no cambia. Ante fallo o vencimiento
+conserva el directo para su validación final. Sin referencia se mantiene la
+selección habitual. La visita solo se acredita mediante odometría.
+
 ### Mayor separación en GridBased (experimental)
 
 En simulación aislada, `SALUS_PLANNER_CLEARANCE=true` activa el adaptador
@@ -538,31 +566,3 @@ referencia de costo para Nav2. El objetivo sigue siendo el sucesor con
 su orientación original. La referencia requiere confirmación del mapa
 y el controlador solo recibe el plan de Nav2 por el circuito habitual.
 Sin esta segunda opción la consulta sigue siendo de diagnóstico.
-
-### Tiempo de búsqueda directa
-
-Con la prueba directa activa, el perfil de campo `nav2_core_real.yaml` asigna
-0,5 s a `DirectCandidate.max_planning_time` y conserva 6 s para `GridBased`.
-Ambos lanzamientos leen el mismo ajuste. Se admiten segundos finitos positivos
-hasta el presupuesto de GridBased inclusive. Un perfil que omite el valor
-hereda el de GridBased. El límite guía la búsqueda de Smac. El tiempo total
-de la acción puede ser mayor. Los controles de trayectoria, vigencia de datos,
-colisión y autorización del desvío se mantienen.
-
-### Preferencia por visitar el punto de tránsito
-
-Al validar un desvío por margen insuficiente hacia un destino único,
-el ejecutor publica una referencia opcional en `/route_executor/transit_hint`
-(`nav_msgs/Path`, marco `map`, metros, fiable, durabilidad local transitoria,
-profundidad 1). Sus dos poses son el punto normal pendiente sin ocupación
-confirmada y el sucesor. La referencia no es una orden de movimiento.
-
-El árbol `navigation_core_direct.xml` consume la referencia una sola vez,
-si tiene menos de 1 s, precede al objetivo y coincide con su destino.
-Si el directo ya validado no entra en el radio de 2,5 m del primero, prueba
-GridBased una vez. Solo cambia de camino cuando el alternativo pasa por el
-radio, llega al mismo destino y supera la consulta de salud. El árbol limita
-la espera adicional a 500 ms de reloj monotónico, más la cancelación si hace
-falta. El presupuesto interno de GridBased no cambia. Ante fallo o vencimiento
-conserva el directo para su validación final. Sin referencia se mantiene la
-selección habitual. La visita solo se acredita mediante odometría.
