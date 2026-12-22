@@ -108,3 +108,48 @@ cortó a los 60 s reales. Falta caracterizar la geometría y la oportunidad
 de replanteo a partir de las trazas antes de repetir. El fallo previo a
 1× y el éxito a 1,13× impiden atribuir el resultado sólo al factor.
 No se acredita estabilidad a 2×, integración, suite completa ni hardware.
+
+## Obstáculo repentino sobre main · 22/12/2026
+
+Referencia 89fae56 de main, verificada con GitHub antes y después.
+Refs Seguridad-Autonoma/salus_robot#419. Trabajo local sin integrar.
+
+La prueba A se compiló directamente desde main. El commit 9a29d85 sólo
+instrumenta el banco, añade el selector SALUS_TEST_RTF (1 o 2, por defecto
+el valor de la matriz) y la marca de odometría local. B y C usan 2d223e2.
+La imagen optimizada comparte todas las capas de la referencia y agrega
+las bibliotecas del parche. Se verificaron los binarios cargados y el
+factor del mundo efectivo. El caso, semilla 6400, mapa, misión, parámetros
+de entrada y lanzador son iguales salvo el factor. Perfil polo-consolidated,
+CPU, consigna 1,333 m/s y presupuestos de búsqueda de 0,5 y 6 s.
+Se liberó la cola entre los tres turnos. No se ejecutaron más escenarios.
+
+| Ensayo | Pedido | Efectivo | Control inicial Hz | Intervalo p95 ms | Odometría local/global Hz | Resultado |
+| --- | --- | --- | --- | --- | --- | --- |
+| A · main | 1× | 0,948× | 21,61 | 69,75 | 29,98 / 30,00 | Corte del supervisor, 1/3 |
+| B · parche | 1× | 0,996× | 20,00 | 54 | 30,00 / 30,00 | Bloqueo, 1/3 |
+| C · parche | 2× | 1,911× | 19,99 | 63 | 29,99 / 29,95 | Bloqueo, 1/3 |
+
+El control inicial mide recepciones de /cmd_vel en los 10 segundos simulados
+desde la primera orden de avance. La odometría cubre desde esa orden hasta
+el cierre. En C el p95 de edad local/global fue 30/27 ms. El escaneo se
+mantuvo a 10 Hz. Ningún registro contiene SIM_ODOM_STOP. Durante la
+navegación hubo pausas, por lo que el control inicial no representa la
+frecuencia de órdenes durante todo el ensayo.
+
+Durante los primeros 30 s simulados desde la activación del obstáculo,
+las distancias recorridas fueron 13,29, 13,24 y 12,60 m. Las solicitudes
+rechazadas por giro en U fueron 7, 20 y 12, respectivamente, y por bucle
+0, 0 y 4. Ningún vehículo simulado ejecutó un giro en U. El síntoma se
+reproduce sin optimizar. Una muestra por condición no demuestra
+equivalencia ni permite estimar la fiabilidad. A se interrumpió por el
+límite de 60 s de pared, sin veredicto terminal de la misión.
+
+Los registros de la rama de visitas de tránsito usan WP38–40 y perfiles
+distintos. No se combinan con esta muestra. Antes de nuevas corridas,
+comparar fuera de Gazebo las poses, mapas y candidatos al primer rechazo.
+No relajar la protección contra bucles, giros en U ni odometría inválida.
+
+Pasaron 224 pruebas de la compilación original y 194 de la incremental,
+la prueba C++ del decorador y 18 verificaciones del banco por intento.
+Validación focalizada, sin suite completa ni pruebas físicas.
