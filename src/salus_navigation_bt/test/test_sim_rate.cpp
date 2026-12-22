@@ -17,13 +17,15 @@ TEST(SimRate, UsesSimulatedTimeAndContinuesRunningChildren)
   BT::BehaviorTreeFactory factory;
   factory.registerFromPlugin(SIM_RATE_PLUGIN);
   int calls = 0;
-  factory.registerSimpleCondition("Probe", [&calls](BT::TreeNode &) {
+  factory.registerSimpleCondition(
+    "Probe", [&calls](BT::TreeNode &) {
       return ++calls == 2 ? BT::NodeStatus::RUNNING : BT::NodeStatus::SUCCESS;
     });
   auto tree = factory.createTreeFromText(
     R"(<root main_tree_to_execute="Test"><BehaviorTree ID="Test">
       <RateController hz="2.0"><Probe/></RateController>
-      </BehaviorTree></root>)", board);
+      </BehaviorTree></root>)",
+    board);
   auto tick = [&](int64_t ns, int expected) {
       ASSERT_EQ(RCL_RET_OK, rcl_set_ros_time_override(clock, ns));
       tree.rootNode()->executeTick();
