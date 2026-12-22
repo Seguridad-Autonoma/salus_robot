@@ -75,7 +75,7 @@
    cmd_vel_in_sub_.reset();
    cmd_vel_out_pub_.reset();
 
-@@ -417,7 +430,16 @@
+@@ -417,7 +430,17 @@
        robot_action.req_vel.tw = 0.0;
        return true;
      } else {  // SLOWDOWN
@@ -83,7 +83,8 @@
 +      const double ratio = polygon->getSlowdownRatio();
 +      Velocity safe_vel = velocity * ratio;
 +      if (polygon->getName() == "slow_zone" &&
-+        restart_.eligible(now().nanoseconds(), velocity, ratio))
++        restart_.eligible(now().nanoseconds(), velocity, ratio) &&
++        OuterRestart::outsideTurn(velocity, collision_points, polygon->getMaxPoints()))
 +      {
 +        constexpr double v = OuterRestart::floor;
 +        safe_vel = {v, 0., velocity.tw * (v / velocity.x)};
@@ -93,7 +94,7 @@
        // Check that currently calculated velocity is safer than
        // chosen for previous shapes one
        if (safe_vel < robot_action.req_vel) {
-@@ -468,8 +490,8 @@
+@@ -468,8 +491,8 @@
    } else if (robot_action.action_type == SLOWDOWN) {
      RCLCPP_INFO(
        get_logger(),

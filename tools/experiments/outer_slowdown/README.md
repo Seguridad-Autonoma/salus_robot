@@ -19,12 +19,26 @@ estas condiciones. El resto de los polígonos y el árbitro conservan el veto.
 - La orden de avance es de al menos 1,20 m/s y la reducción normal daría
   menos de 1,20 m/s. Se conserva la curvatura. El primer arranque y las
   maniobras de reversa no activan la excepción.
+- Se pide un giro y el LiDAR muestra más de tres puntos fuera del ancho
+  del robot, del lado opuesto al giro. Se usa el mismo límite de puntos
+  de la zona exterior. Dentro de esa zona, un solo retorno en la franja
+  central de ±5 cm, hacia el giro o dentro de la envolvente prevista
+  impide aplicar el piso. En recta se conserva siempre la reducción.
 
-El piso depende del estado de movimiento. Con el vehículo detenido tras
-avanzar, también puede proponerse ante un obstáculo frontal si solo se
-activa la zona exterior. El experimento conserva las demás zonas y los
-permisos de navegación. No certifica el despeje ni la capacidad de frenado.
-No habilitar en hardware.
+La prueba usa la geometría de Polo. La caja exterior abarca de −0,30 a
+5,35 m y ±1,18 m. Se toma la envolvente de ruedas de
+`tools/obstacles/metrics.py` (semiancho de 0,565 m y frente de 1,194 m)
+más 5 cm. Para estimar el borde exterior se prolonga la recta 2,05 m
+(alcance frontal configurado para stop_zone) y luego se usa el radio pedido
+con un mínimo de 4 m. Son hipótesis del ensayo sobre el inicio del giro.
+El cálculo compara distancias al centro de giro sin raíces ni divisiones por
+la velocidad angular. Solo recorre los puntos cuando se cumplen los demás
+requisitos del piso y la caja exterior ya exige reducir.
+
+La trayectoria se estima a partir del pedido. El experimento no mide la
+dirección real, no certifica el despeje y no añade una orden de frenado.
+Si cambia la geometría del perfil hay que revisar estos valores.
+Mantenerlo fuera del hardware.
 
 La marca `POLO_OUTER_RESTART` identifica una propuesta antes del arbitraje.
 Para confirmar el movimiento, contrastar la orden final y la velocidad medida.

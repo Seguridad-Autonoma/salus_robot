@@ -49,15 +49,31 @@ public:
     restart_.observe(940000000, 0.);
     run("restart", 4.9, 1.2, .44, DO_NOTHING, 1.2, 7, -.86);
     run("turn", 4.9, 1.4, -.35, SLOWDOWN, 1.2, 7, .86);
-    run("inside turn", 4.9, 1.4, -.35, SLOWDOWN, 1.2, 7, -.86);
-    run("frontal stopped outer only", 4.9, 1.2, 0., DO_NOTHING, 1.2);
+    run("inside turn", 4.9, 1.4, -.35, SLOWDOWN, 1.05, 7, -.86);
+    run("frontal stopped outer only", 4.9, 1.2, 0., SLOWDOWN, .9);
+    run("straight lateral", 4.9, 1.2, 0., SLOWDOWN, .9, 7, -.86);
+    run("front turning left", 4.55, 1.2, .44, SLOWDOWN, .9);
+    run("front turning right", 4.55, 1.2, -.44, SLOWDOWN, .9);
+    run("narrow frontal offset", 4.9, 1.2, .44, SLOWDOWN, .9, 7, -.30);
+    run("right outside", 4.9, 1.2, -.44, DO_NOTHING, 1.2, 7, .86);
+    run("mixed centre", 4.9, 1.2, .44, SLOWDOWN, .9, 7, -.86, {{4.7, 0.}});
+    run("mixed inside", 4.9, 1.2, -.44, SLOWDOWN, .9, 7, .86, {{4.7, -.8}});
+    run("swept corner", 4.9, 1.2, .44, SLOWDOWN, .9, 7, -.86, {{3.55, -.31}});
+    run("trailer edge", 4.9, 1.2, .44, DO_NOTHING, 1.2, 7, -.86, {{5.27, -.14}});
+    run("shallow turn", 4.9, 1.2, .005, SLOWDOWN, .9, 7, -.86, {{5.27, -.14}});
+    run("edge veto", 4.9, 1.2, .44, SLOWDOWN, .9, 7, -.86, {{5.35, -.05}});
+    run("only three lateral", 4.9, 1.2, .44, SLOWDOWN, .9, 3, -.86, {{5.27, -.14}});
+    run("four lateral", 4.9, 1.2, .44, DO_NOTHING, 1.2, 4, -.86);
+    run("invalid point", 4.9, 1.2, .44, SLOWDOWN, .9, 7, -.86, {{NAN, 0.}});
+    run("critical veto", 4.9, 1.2, .44, SLOWDOWN, .525, 7, -.86,
+      {{3.3, -.86}, {3.3, -.84}, {3.3, -.82}, {3.3, -.80}});
     run("below", 4.9, 1., .2, SLOWDOWN, .75, 7, -.86);
     run("max", 5.1, 1.6, 0., SLOWDOWN, 1.2);
     run("reverse", 4.9, -.8, 0., SLOWDOWN, -.6);
     run("three points", 4.9, 1.4, 0., DO_NOTHING, 1.4, 3);
-    run("four points", 4.9, 1.4, 0., SLOWDOWN, 1.2, 4);
+    run("four points", 4.9, 1.4, 0., SLOWDOWN, 1.05, 4);
     run("critical", 3.4, 1.2, 0., SLOWDOWN, .525, 7, -.86);
-    run("frontal outside critical", 3.8, 1.4, 0., SLOWDOWN, 1.2);
+    run("frontal outside critical", 3.8, 1.4, 0., SLOWDOWN, 1.05);
     run("approach inside critical", 1.52, 1.2, 0., APPROACH, .18);
     run("stop", .8, 1.4, .35, STOP, 0.);
     restart_.observe(960000000, .051);
@@ -85,11 +101,11 @@ public:
 
 private:
   void run(const char * label, double distance, double v, double w,
-    ActionType expected, double speed, int count = 7, double offset = 0.)
+    ActionType expected, double speed, int count = 7, double offset = 0.,
+    std::vector<Point> points = {})
   {
     const Velocity input{v, 0., w};
     Action result{DO_NOTHING, input};
-    std::vector<Point> points;
     for (int i = 0; i < count; ++i) {
       points.push_back({distance, offset + (i - 3) * .02});
     }
