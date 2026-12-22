@@ -687,7 +687,7 @@ def test_clearance_bypass_requires_independent_current_patrol_retry():
         _pose_sample=SimpleNamespace(x=0., y=0.),
         _waypoint_occupancy=WaypointOccupancy(), _chunk=SimpleNamespace(waypoints=[point]),
         _begin_waypoint_bypass=Mock(return_value=True))
-    node._pending_waypoint_for_occupancy = lambda: (("m", 0, 36), node._chunk.waypoints[0])
+    node._pending_waypoint_for_occupancy = lambda **kw: (("m", 0, 36), node._chunk.waypoints[0])
     for obj, field, invalid in (
             (retry, "attempt", 0), (retry, "reason", "TF_STALE"),
             (node, "_collision_stop", True), (node, "_candidate_rejection", ""),
@@ -715,6 +715,44 @@ def test_clearance_bypass_requires_independent_current_patrol_retry():
     assert RouteExecutorNode._try_transit_bypass(node, 2., node._path_health.reason)
     node._transit_visit = object()
     assert not RouteExecutorNode._try_transit_bypass(node, 2., node._path_health.reason)
+
+
+def test_transit_bypass_uses_first_pending_checkpoint_in_active_chunk():
+    from salus_navigation.route_model import PreparedRoute, RouteChunk, RouteMission, RoutePhase
+
+    # Return past the trailer. WP23 is still in Nav2's request when WP22 blocks.
+    previous = RouteWaypoint(0., 0., 0., 23, map_x=51.04, map_y=-3.25)
+    target = replace(previous, input_index=22, map_x=79.27, map_y=-5.17)
+    successor = replace(previous, input_index=21, map_x=83.9, map_y=-14.45)
+    chunk = RouteChunk((previous, target), 0, 1, 0, (0, 0), rolling=True)
+    reason = "maneuver:NEEDS_OPERATOR:PLANNER_U_TURN"
+    pose = SimpleNamespace(x=63.91, y=-7.48)
+    route = PreparedRoute((previous, target, successor), True, 3, 4., 120., 3)
+    node = SimpleNamespace(
+        _mission=RouteMission(phase=RoutePhase.ACTIVE, mission_id="m",
+                              parent_patrol_id="patrol", prepared=route),
+        _chunk=chunk, _reached_occurrences={("other", 0, 23), ("m", 1, 23)},
+        _recovery=SimpleNamespace(snapshot=lambda now: SimpleNamespace(attempt=0, reason="")),
+        _collision_stop=False, _waypoint_bypass=None, _waypoint_occupancy=WaypointOccupancy(),
+        _path_health=SimpleNamespace(reason=reason, stamp=SimpleNamespace(sec=90, nanosec=0)),
+        _candidate_retry_at_ns=None, _arrival_dispatch_ns=12_417_000_000,
+        _pose_sample=pose, _pose_sample_is_fresh=lambda: True, _pose_heading_deg=-20.,
+        _begin_waypoint_bypass=Mock(return_value=True))
+    node._pending_waypoint_for_occupancy = (
+        RouteExecutorNode._pending_waypoint_for_occupancy.__get__(node))
+    # Other laps and missions cannot move the pending checkpoint past WP23.
+    assert node._pending_waypoint_for_occupancy()[1] is previous
+    node._reached_occurrences.add(("m", 0, 23))
+    assert node._pending_waypoint_for_occupancy() == (("m", 0, 22), target)
+    guide = replace(target, key=False, map_x=72.)
+    node._chunk = replace(chunk, waypoints=(previous, guide, target), end=2)
+    assert not RouteExecutorNode._try_transit_bypass(node, 90., reason)
+    node._begin_waypoint_bypass.assert_not_called()
+    node._chunk = chunk
+    assert RouteExecutorNode._try_transit_bypass(node, 90., reason)
+    node._begin_waypoint_bypass.assert_called_once_with(reason, transit="PLANNER_U_TURN")
+    assert node._chunk is chunk
+    assert ("m", 0, 22) not in node._reached_occurrences
 
 
 def test_transit_requires_terminal_geometry_or_persistent_planning_failure():
@@ -790,7 +828,7 @@ def test_transit_visit_releases_next_preview_only_after_fresh_physical_pass(pass
         _recovery=Mock(), _path_health=SimpleNamespace(
             reason=reason, stamp=SimpleNamespace(sec=60, nanosec=0)),
         _candidate_retry_at_ns=59_000_000_000, _pose_sample_is_fresh=lambda: True,
-        _pending_waypoint_for_occupancy=lambda: (visit.successor, target),
+        _pending_waypoint_for_occupancy=lambda **kw: (visit.successor, target),
         _chunk=SimpleNamespace(waypoints=[target]), _waypoint_occupancy=WaypointOccupancy(),
         _begin_waypoint_bypass=Mock(return_value=True))
     node._recovery.snapshot.return_value = SimpleNamespace(attempt=1, reason=reason)

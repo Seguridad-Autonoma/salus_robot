@@ -486,6 +486,12 @@ colisión y autorización del desvío se mantienen.
 
 ### Preferencia por visitar el punto de tránsito
 
+Para evaluar el desvío de tránsito, el ejecutor busca la primera visita
+pendiente de la misión y la vuelta correspondientes. Los puntos acreditados
+pueden seguir en la solicitud activa de Nav2. Se conserva ese tramo hasta
+validar el reemplazo. Si queda una guía sintética antes de la visita
+pendiente, el desvío de tránsito sigue inhibido.
+
 Al validar un desvío por margen insuficiente hacia un destino único,
 el ejecutor publica una referencia opcional en `/route_executor/transit_hint`
 (`nav_msgs/Path`, marco `map`, metros, fiable, durabilidad local transitoria,

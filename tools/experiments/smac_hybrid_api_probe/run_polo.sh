@@ -47,6 +47,10 @@ cat > "$d/full.sh" <<'EOF'
 set -e
 source /opt/ros/humble/setup.bash
 source /trial/install/setup.bash
+if [[ ${SALUS_POLO_OUTER_TRIAL:-false} == true ]]; then
+    export LD_LIBRARY_PATH="/opt/salus/outer_trial:$LD_LIBRARY_PATH"
+    ldd /opt/ros/humble/lib/nav2_collision_monitor/collision_monitor | grep -F 'libcollision_monitor_core.so => /opt/salus/outer_trial/'
+fi
 mission=()
 if [[ "$SALUS_POLO_CONSOLIDATED" == true ]]; then
     export SALUS_SIM_ADOPT_SUCCESSOR=true SALUS_SIM_SUCCESSOR_PROBE=true SALUS_SIM_KEEP_SUCCESSOR=true
@@ -75,7 +79,19 @@ if [[ ${SALUS_TRIAL_RVIZ:-true} == true ]]; then
 fi
 source tools/polo/renderer.sh
 polo_select_renderer "$image"
-docker run "${viewer[@]}" -d --name "$(basename "$d")" --network none --shm-size=1g \
+outer=()
+if [[ -n ${SALUS_POLO_OUTER_DIR:-} ]]; then
+    [[ ${3:-} == --obstacles ]] || exit 2
+    library=$(realpath "$SALUS_POLO_OUTER_DIR")
+    test -s "$library/libcollision_monitor_core.so"
+    sha256sum tools/experiments/outer_slowdown/{monitor.patch,outer.hpp,build.sh} |
+        cut -d' ' -f1 | cmp "$library/inputs" -
+    sha256sum "$library/libcollision_monitor_core.so" "$library/collision_monitor" > "$profile/outer.sha256"
+    outer=(-v "$library:/opt/salus/outer_trial:ro"
+           -v "$library/collision_monitor:/opt/ros/humble/lib/nav2_collision_monitor/collision_monitor:ro"
+           -e SALUS_POLO_OUTER_TRIAL=true)
+fi
+docker run "${outer[@]}" "${viewer[@]}" -d --name "$(basename "$d")" --network none --shm-size=1g \
   -e SALUS_TRIAL_RVIZ="${SALUS_TRIAL_RVIZ:-true}" \
   -e SALUS_POLO_SHORT_DIRECT="${SALUS_POLO_SHORT_DIRECT:-$consolidated}" \
   -e SALUS_POLO_CONSOLIDATED="$consolidated" -e SALUS_SIM_CONTINUITY=true -e SALUS_PLANNER_CLEARANCE=true \
