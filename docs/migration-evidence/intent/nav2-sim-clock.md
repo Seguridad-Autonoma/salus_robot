@@ -189,3 +189,25 @@ En un contenedor aislado con el workspace compilado y cargado, ejecutar
 Comprueba el avance con los tres hilos bloqueados, el rechazo del reloj
 de pared, el freno al retroceder 9 ms, la aceptación a 250 ms y el freno
 a 250 ms + 1 ns. Se intercepta el comando final sin actuar sobre hardware.
+
+## Integración a 2× y repetición en Gazebo del 22/12/2026
+
+La batería y Polo ya solicitaban 2×. Los mundos empty, free, obstacle_drag
+y vector_keepout_long_range pasan de 1× a 2× manteniendo el paso de 3 ms.
+Los mundos externos conservan su configuración. El selector de la batería
+admite SALUS_TEST_RTF=1 para reproducir el ritmo anterior.
+
+En el caso medio, semilla 6400, Cyclone y CPU, se usaron el mismo mundo
+efectivo, la misma imagen, el build 2d223e2 y el mismo YAML de Nav2.
+La segunda ejecución cargó el hilo dedicado de 55d3c48 mediante el lanzador.
+Ambas completaron los tres objetivos sin omisiones ni giros en U.
+
+| Caso medio a 2× | RTF efectivo | SIM_ODOM_STOP | Odometría local | Ciclos de control perdidos |
+| --- | ---: | ---: | ---: | ---: |
+| C · Antes | 1,820 | 1 | 29,97 Hz | 1 |
+| D · Reloj dedicado | 1,948 | 0 | 29,97 Hz | 0 |
+
+La segunda corrida cubrió el instante de 46,464 s donde ocurrió el freno
+en C. Es una sola repetición, insuficiente para estimar fiabilidad.
+La validación corresponde al perfil consolidado de Gazebo. No implica
+validación en hardware ni demuestra que todos los mundos alcancen 2×.

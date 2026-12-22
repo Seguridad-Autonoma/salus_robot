@@ -1,5 +1,9 @@
 # salus_simulation
 
+Los cuatro mundos incluidos solicitan 2× con paso DART de 3 ms. El factor
+efectivo depende de los recursos disponibles. Se respetan los mundos externos
+y los factores explícitos. Ver [velocidad de Polo y de la batería](../../tools/obstacles/README.md#velocidad-y-reloj).
+
 - Responsabilidad: Gazebo, mundos, bridges y normalizadores simulados.
 - No contiene: algoritmos que también necesita el robot real.
 - Interfaces vigentes: `/cmd_vel_gazebo`, `/odom_raw`, `/joint_states`,

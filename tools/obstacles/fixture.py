@@ -36,6 +36,7 @@ def model(name, box):
 def prepare(c, out):
     tree = ET.parse('src/salus_simulation/worlds/empty.world')
     world = tree.find('world')
+    world.find('physics/real_time_factor').text = str(c['rtf'])
     for m in world.findall('model'):
         if m.get('name') != 'ground_plane':
             world.remove(m)
