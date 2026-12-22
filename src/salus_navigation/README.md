@@ -548,3 +548,21 @@ hasta el presupuesto de GridBased inclusive. Un perfil que omite el valor
 hereda el de GridBased. El límite guía la búsqueda de Smac. El tiempo total
 de la acción puede ser mayor. Los controles de trayectoria, vigencia de datos,
 colisión y autorización del desvío se mantienen.
+
+### Preferencia por visitar el punto de tránsito
+
+Al validar un desvío por margen insuficiente hacia un destino único,
+el ejecutor publica una referencia opcional en `/route_executor/transit_hint`
+(`nav_msgs/Path`, marco `map`, metros, fiable, durabilidad local transitoria,
+profundidad 1). Sus dos poses son el punto normal pendiente sin ocupación
+confirmada y el sucesor. La referencia no es una orden de movimiento.
+
+El árbol `navigation_core_direct.xml` consume la referencia una sola vez,
+si tiene menos de 1 s, precede al objetivo y coincide con su destino.
+Si el directo ya validado no entra en el radio de 2,5 m del primero, prueba
+GridBased una vez. Solo cambia de camino cuando el alternativo pasa por el
+radio, llega al mismo destino y supera la consulta de salud. El árbol limita
+la espera adicional a 500 ms de reloj monotónico, más la cancelación si hace
+falta. El presupuesto interno de GridBased no cambia. Ante fallo o vencimiento
+conserva el directo para su validación final. Sin referencia se mantiene la
+selección habitual. La visita solo se acredita mediante odometría.

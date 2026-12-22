@@ -395,6 +395,9 @@ class RouteExecutorNode(Node):
         self.create_service(SetNavigationProfile, "/route_executor/set_navigation_profile",
                             self._set_profile, callback_group=self._profile_group)
         self._preference_path = self.create_publisher(Path, "/route_executor/preference_path", 1)
+        self._transit_hint = self.create_publisher(
+            Path, "/route_executor/transit_hint",
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_timer(0.25, self._publish_preference_path)
         self._require_preference_ack = bool(
             self.declare_parameter("require_route_preference_ack", False).value)
@@ -2729,6 +2732,25 @@ class RouteExecutorNode(Node):
                             mission_id=self._mission.mission_id, chunk_id=self._mission.chunk_id)
                 self._send_confirmed_chunk(request, require_validated_path=require_validated_path)
 
+    def _publish_transit_hint(self, job):
+        # One advisory segment for this held request. Neither pose is a new goal.
+        original = job["original_point"]
+        if (job.get("transit") != "WAYPOINT_INSUFFICIENT_CLEARANCE"
+                or len(self._chunk.waypoints) != 1 or not eligible_checkpoint(original)
+                or self._waypoint_occupancy.confirmed(job["key"], now=self._steady_now())):
+            return
+        hint = Path()
+        hint.header.frame_id = "map"
+        hint.header.stamp = self.get_clock().now().to_msg()
+        for point in (original, self._chunk.waypoints[0]):
+            pose = PoseStamped()
+            pose.header = hint.header
+            pose.pose.position.x = float(point.map_x)
+            pose.pose.position.y = float(point.map_y)
+            pose.pose.orientation.w = 1.0
+            hint.poses.append(pose)
+        self._transit_hint.publish(hint)
+
     def _send_confirmed_chunk(self, request, *, require_validated_path=False):
         client = self._set_goal
         if getattr(self._chunk, "rolling", False):
@@ -2802,6 +2824,8 @@ class RouteExecutorNode(Node):
                 and self._chunk is job.get("replacement")):
             job["dispatch_epoch"] = epoch
             job.pop("admitted_terminal", None)
+            if job.get("transit"):
+                self._publish_transit_hint(job)
         self._arrival_dispatch_ns = self.get_clock().now().nanoseconds
         self._arrival_plan_ns = None
         self._arrival_measurement = None

@@ -746,6 +746,31 @@ def test_transit_visit_requires_new_fresh_odometry_and_credits_once():
     assert not visit.observe(PoseSample(0., 0., 14., 14.), 14., 14.)
 
 
+def test_transit_hint_is_only_for_a_clear_soft_checkpoint_and_single_successor():
+    from builtin_interfaces.msg import Time
+
+    original = RouteWaypoint(0., 0., 0., 38, map_x=5., map_y=6.)
+    target = replace(original, input_index=39, map_x=10.)
+    node = SimpleNamespace(
+        _transit_hint=Mock(), _steady_now=lambda: 12., _waypoint_occupancy=Mock(),
+        _chunk=SimpleNamespace(waypoints=[target]), get_clock=Mock())
+    node.get_clock.return_value.now.return_value.to_msg.return_value = Time(sec=12)
+    job = dict(key=("p", 1, 38), original_point=original, transit="WAYPOINT_INSUFFICIENT_CLEARANCE")
+    node._waypoint_occupancy.confirmed.return_value = True
+    RouteExecutorNode._publish_transit_hint(node, job)
+    node._waypoint_occupancy.confirmed.return_value = False
+    RouteExecutorNode._publish_transit_hint(node, dict(job, transit="PLANNER_LOOP"))
+    RouteExecutorNode._publish_transit_hint(node, dict(job, original_point=replace(original, role="hard")))
+    node._chunk.waypoints = [target, target]
+    RouteExecutorNode._publish_transit_hint(node, job)
+    node._transit_hint.publish.assert_not_called()
+    node._chunk.waypoints = [target]
+    RouteExecutorNode._publish_transit_hint(node, job)
+    hint = node._transit_hint.publish.call_args.args[0]
+    assert hint.header.frame_id == "map" and hint.header.stamp.sec == 12
+    assert [(p.pose.position.x, p.pose.position.y) for p in hint.poses] == [(5., 6.), (10., 6.)]
+
+
 @pytest.mark.parametrize("passed", [False, True])
 def test_transit_visit_releases_next_preview_only_after_fresh_physical_pass(passed):
     from nav_msgs.msg import Odometry
