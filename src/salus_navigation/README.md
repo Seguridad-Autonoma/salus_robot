@@ -534,3 +534,13 @@ referencia de costo para Nav2. El objetivo sigue siendo el sucesor con
 su orientación original. La referencia requiere confirmación del mapa
 y el controlador solo recibe el plan de Nav2 por el circuito habitual.
 Sin esta segunda opción la consulta sigue siendo de diagnóstico.
+
+### Tiempo de búsqueda directa
+
+Con la prueba directa activa, el perfil de campo `nav2_core_real.yaml` asigna
+0,5 s a `DirectCandidate.max_planning_time` y conserva 6 s para `GridBased`.
+Ambos lanzamientos leen el mismo ajuste. Se admiten segundos finitos positivos
+hasta el presupuesto de GridBased inclusive. Un perfil que omite el valor
+hereda el de GridBased. El límite guía la búsqueda de Smac. El tiempo total
+de la acción puede ser mayor. Los controles de trayectoria, vigencia de datos,
+colisión y autorización del desvío se mantienen.

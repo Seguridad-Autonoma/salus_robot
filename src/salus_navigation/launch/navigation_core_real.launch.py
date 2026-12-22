@@ -11,6 +11,7 @@ from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from nav2_common.launch import RewrittenYaml
+from salus_navigation.direct_planner import direct_settings as _direct_settings
 
 
 def generate_launch_description() -> LaunchDescription:
@@ -78,7 +79,7 @@ def generate_launch_description() -> LaunchDescription:
         navigator_overrides = {}
         if direct_enabled:
             settings = yaml.safe_load((config_dir / "nav2_core_real.yaml").read_text())
-            direct = settings["planner_server"]["ros__parameters"]["GridBased"].copy()
+            direct = _direct_settings(settings["planner_server"]["ros__parameters"])
             if tight_turns:
                 direct["minimum_turning_radius"] = 3.0
             direct["analytic_expansion_max_length"] = 45.0
