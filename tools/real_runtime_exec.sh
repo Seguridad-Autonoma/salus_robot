@@ -154,4 +154,26 @@ docker_args+=(
   -v "${WORKSPACE_DIR}/log:/ros2_ws/log"
 )
 
+# A supervised trial replaces the Humble executable and its matching library
+# together in this container only. Never use the Gazebo build on the vehicle.
+case "${SALUS_FIELD_OUTER_RESTART:-false}" in
+  false) ;;
+  true)
+    outer="$SALUS_REAL_CACHE_DIR/field"
+    test "$container_name" = salus-robot-real-runtime || fail_stale field-container
+    test "$(cat "$outer/image")" = "$IMAGE_ID" || fail_stale field-image
+    (
+      cd "$SALUS_REPO_DIR/tools/experiments/outer_slowdown"
+      sha256sum monitor.patch outer.hpp field.patch field.hpp build_field.sh
+    ) | cmp -s - "$outer/inputs" || fail_stale field-sources
+    (cd "$outer" && sha256sum collision_monitor libcollision_monitor_core.so) |
+      cmp -s - "$outer/binaries" || fail_stale field-binaries
+    docker_args+=(
+      --mount "type=bind,src=$outer/collision_monitor,dst=/opt/ros/humble/lib/nav2_collision_monitor/collision_monitor,readonly"
+      --mount "type=bind,src=$outer/libcollision_monitor_core.so,dst=/opt/ros/humble/lib/libcollision_monitor_core.so,readonly"
+    )
+    ;;
+  *) fail_stale field-option ;;
+esac
+
 docker "${docker_args[@]}" "${IMAGE_ID}" "$@"
