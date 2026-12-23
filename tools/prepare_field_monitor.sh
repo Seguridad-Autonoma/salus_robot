@@ -20,7 +20,7 @@ salus_prepare_field_monitor() (
     git init -q "$tmp/nav2"
     git -C "$tmp/nav2" fetch --depth 1 https://github.com/ros-navigation/navigation2.git "$pin"
     # Pin the tar bytes independently of the host Git gzip implementation.
-    git -C "$tmp/nav2" -c tar.umask=0002 archive --format=tar.gz -o "$tmp/nav2.tar" "$pin" nav2_collision_monitor LICENSE
+    git -C "$tmp/nav2" -c tar.umask=0002 archive --format=tar -o "$tmp/nav2.tar" "$pin" nav2_collision_monitor LICENSE
     archive="$tmp/nav2.tar"
   fi
   mkdir "$tmp/out"

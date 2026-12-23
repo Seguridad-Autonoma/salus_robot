@@ -408,11 +408,26 @@ raise SystemExit(2)
     def _prepare_field(self) -> Path:
         del self.env["SALUS_FIELD_OUTER_RESTART"]
         root = self.cache / "field-monitors"
-        root.mkdir(parents=True)
-        (root / "a097086719c88f781aa59788eca29ac6ca5e56db.tar").write_bytes(b"fixture")
+        # Exercise the cold archive path against a local commit, without network.
+        (self.repo / "nav2_collision_monitor").mkdir()
+        (self.repo / "nav2_collision_monitor/node.cpp").write_text("// fixture")
+        (self.repo / "LICENSE").write_text("fixture")
+        self._git("add", "nav2_collision_monitor", "LICENSE")
+        self._git("commit", "-qm", "fake navigation2")
+        pin = self._git_output("rev-parse", "HEAD")
+        helper = self.repo / "tools/prepare_field_monitor.sh"
+        helper.write_text(helper.read_text().replace(
+            "https://github.com/ros-navigation/navigation2.git", self.repo.as_uri()
+        ).replace("a097086719c88f781aa59788eca29ac6ca5e56db", pin))
+        self._git("commit", "-qam", "use local fixture")
         result = self._prepare_initial()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("FIELD_ACTION=built", result.stdout)
+        expected = subprocess.check_output(
+            ["git", "-c", "tar.umask=0002", "archive", "--format=tar", pin,
+             "nav2_collision_monitor", "LICENSE"], cwd=self.repo,
+        )
+        self.assertEqual((root / f"{pin}.tar").read_bytes(), expected)
         return root / self._prepared_value("FIELD_MONITOR_KEY")
 
     def _runtime(self) -> subprocess.CompletedProcess[str]:
