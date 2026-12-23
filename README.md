@@ -6,6 +6,8 @@
 
 [Optimización de la Jetson · decisiones, mediciones y validación](docs/OPTIMIZACIONES_JETSON.md)
 
+[Despliegue real y selección del monitor de rearranque lateral](docs/runbooks/real-mvp.md#rearranque-junto-a-un-obstáculo-lateral)
+
 Monorepo ROS 2 del robot terrestre autónomo SALUS.
 
 > **Estado:** migración incremental. El corte de control/batería funciona en

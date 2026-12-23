@@ -8,6 +8,19 @@ allowed_states:
   - parity_passed
   - hardware_validated
 components:
+  field_outer_restart:
+    source: Polo outer slow zone restart experiment
+    target: real runtime Nav2 collision monitor with measured steering and drive telemetry
+    state: ported
+    evidence:
+      - tools/experiments/outer_slowdown/README.md
+      - tools/experiments/outer_slowdown/field_probe.cpp
+      - tools/test_real_runtime_cache.py
+      - docs/runbooks/real-mvp.md
+    note: >-
+      Isolated PC preparation, cache reuse and ROS inputs verified. The service
+      selects the monitor explicitly. The integrated deployment on Jetson and
+      supervised patrol with the trailer remain pending.
   traction_health:
     source: ESP32_SALUS passive UART sensor events
     target: salus_control UART backend and controller telemetry

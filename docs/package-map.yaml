@@ -57,6 +57,7 @@ packages:
     may_depend_on: [interfaces, salus_interfaces]
     status: external_bms_source_and_48v_battery_policy_and_explicit_uart_mvp_profile_ported_hardware_cutover_pending
   salus_navigation:
+    field_outer_restart: prepared_by_default_selected_by_service_pending_patrol_validation
     localization_pause: auto_clear_on_fresh_tracking_ready_and_stopped_without_resume
     simulation_clock: nav2_control_costmaps_bt_rate_on_ros_time_and_dedicated_polo_clock_executor
     cancellation: block_auto_until_new_goal_acceptance_and_brake_expiry
