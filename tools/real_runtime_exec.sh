@@ -66,7 +66,7 @@ if [[ ! -f "${prepared_file}" ]]; then
   exit 1
 fi
 
-unset SOURCE_SHA IMAGE_ID RECIPE_HASH DEPS_HASH WORKSPACE_KEY WORKSPACE_DIR CACHE_DIR DEPS_CACHE_DIR PREPARED_AT
+unset FIELD_MONITOR_KEY SOURCE_SHA IMAGE_ID RECIPE_HASH DEPS_HASH WORKSPACE_KEY WORKSPACE_DIR CACHE_DIR DEPS_CACHE_DIR PREPARED_AT
 source "${prepared_file}"
 
 current_source_sha="$(git -C "${SALUS_REPO_DIR}" rev-parse HEAD)"
@@ -153,5 +153,24 @@ docker_args+=(
   -v "${WORKSPACE_DIR}/install:/ros2_ws/install"
   -v "${WORKSPACE_DIR}/log:/ros2_ws/log"
 )
+
+# Authority and readiness probes inherit the service environment but never
+# run the monitor. Only the named robot runtime needs the matching pair.
+if [[ "$container_name" == salus-robot-real-runtime ]]; then
+  case "${SALUS_FIELD_OUTER_RESTART:-false}" in
+    false) ;;
+    true)
+      key=$(salus_field_key "$IMAGE_ID")
+      [[ "${FIELD_MONITOR_KEY:-}" == "$key" ]] || fail_stale field-key
+      outer="$SALUS_REAL_CACHE_DIR/field-monitors/$key"
+      salus_field_valid "$outer" || fail_stale field-binaries
+      docker_args+=(
+        --mount "type=bind,src=$outer/collision_monitor,dst=/opt/ros/humble/lib/nav2_collision_monitor/collision_monitor,readonly"
+        --mount "type=bind,src=$outer/libcollision_monitor_core.so,dst=/opt/ros/humble/lib/libcollision_monitor_core.so,readonly"
+      )
+      ;;
+    *) fail_stale field-option ;;
+  esac
+fi
 
 docker "${docker_args[@]}" "${IMAGE_ID}" "$@"

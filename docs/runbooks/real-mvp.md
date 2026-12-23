@@ -64,6 +64,32 @@ sí mismo movimiento ni pruebas de hardware.
    evidencia en lugar de que systemd salte silenciosamente el servicio. Usa
    devices explícitos y no `--privileged`.
 
+## Rearranque junto a un obstáculo lateral
+
+La preparación habitual compila el monitor de campo en la imagen real y lo
+prueba sin red ni dispositivos. La primera vez requiere Git, `flock` y acceso
+a Navigation2 en GitHub. Luego usa la copia local verificada de Nav2 1.1.20.
+Comprobar `FIELD_ACTION=built` o `FIELD_ACTION=reused` y la salida exitosa de
+la preparación antes de activar. No copiar el antiguo directorio `field`.
+
+Conservar `SALUS_FIELD_OUTER_RESTART=true` en el entorno del servicio para
+este rover, como en la plantilla. Solo el contenedor `salus-robot-real-runtime`
+monta ambos binarios de solo lectura. Los controles previos siguen usando la
+imagen original. El monitor puede proponer 1,20 m/s durante hasta 800 ms al
+rearrancar en curva con el obstáculo del lado exterior. Se mantienen la
+reducción en marcha, los vetos frontales y el arbitraje. Consultar los
+[requisitos de telemetría y geometría](../../tools/experiments/outer_slowdown/README.md#prueba-supervisada-de-campo).
+
+Si falta la opción o vale `false`, se usa el monitor original. Si la unidad
+ya fija la opción mediante `env` en `ExecStart`, esa asignación prevalece.
+Al pasar a la plantilla, conservar un único valor efectivo. Para revertir,
+ponerlo en `false` y seguir el procedimiento de activación supervisada.
+También se puede omitir la compilación con
+`SALUS_FIELD_OUTER_RESTART=false ./tools/prepare_real_runtime.sh`. En ese caso
+volver a preparar antes de activar la opción. Una clave incompatible o un
+binario dañado bloquea el arranque solicitado con la opción activa.
+Repetir la preparación en staging y revisar el resultado antes de activar.
+
 ## Arranque fail-closed
 
 `ROS2_SALUS` debe detenerse primero por el procedimiento operativo. El checker

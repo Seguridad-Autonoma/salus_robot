@@ -48,3 +48,22 @@ salus_workspace_key() {
   image_id="${image_id//[^[:alnum:]_.-]/_}"
   printf '%s-%s\n' "${image_id}" "${deps_hash}"
 }
+
+# Only rebuild when the image, ABI, safety profile, patch or its tests change.
+salus_field_key() {
+  {
+    printf '%s\n' "$1"
+    git -C "$SALUS_REPO_DIR" ls-tree HEAD -- src/salus_interfaces \
+      src/salus_navigation/config/collision_monitor_real.yaml \
+      tools/experiments/outer_slowdown/{build_field.sh,check_field.sh,field.hpp,field.patch,field_probe.cpp,monitor.patch,outer.hpp} \
+      tools/polo/cyclone_loopback.xml tools/prepare_field_monitor.sh
+  } | sha256sum | awk '{print $1}'
+}
+
+salus_field_valid() {
+  local dir="$1"
+  [[ -x "$dir/collision_monitor" && -s "$dir/libcollision_monitor_core.so" &&
+     -s "$dir/binaries" ]] &&
+    (cd "$dir" && sha256sum collision_monitor libcollision_monitor_core.so) |
+      cmp -s - "$dir/binaries"
+}

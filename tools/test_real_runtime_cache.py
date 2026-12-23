@@ -26,6 +26,7 @@ class RealRuntimeCacheTest(unittest.TestCase):
         for name in (
             "real_runtime_common.sh",
             "prepare_real_runtime.sh",
+            "prepare_field_monitor.sh",
             "real_runtime_exec.sh",
             "build_real_image.sh",
         ):
@@ -42,6 +43,9 @@ class RealRuntimeCacheTest(unittest.TestCase):
         self.deleted_asset = self.repo / "src" / "salus_navigation" / "config" / "obsolete.xml"
         self.deleted_asset.parent.mkdir(parents=True)
         self.deleted_asset.write_text("<obsolete/>\n", encoding="utf-8")
+        self.field_header = self.repo / "tools/experiments/outer_slowdown/field.hpp"
+        self.field_header.parent.mkdir(parents=True)
+        self.field_header.write_text("// initial")
         self._git("add", ".")
         self._git("commit", "-qm", "base")
         self.initial_sha = self._git_output("rev-parse", "HEAD")
@@ -53,12 +57,17 @@ class RealRuntimeCacheTest(unittest.TestCase):
         self.docker_state = self.root / "docker.state"
         self.docker_state.write_text("sha256:base\n", encoding="utf-8")
         self._write_fake_docker()
+        clock = self.fake_bin / "timedatectl"
+        clock.write_text("#!/bin/sh\necho yes\n")
+        clock.chmod(0o755)
 
         self.env = os.environ.copy()
         self.env.update(
             {
                 "PATH": f"{self.fake_bin}:{self.env['PATH']}",
                 "SALUS_REAL_CACHE_DIR": str(self.cache),
+                "SALUS_ROBOT_STATE_DIR": str(self.root / "state"),
+                "SALUS_FIELD_OUTER_RESTART": "false",
                 "SALUS_REAL_IMAGE": "salus-robot:humble-real",
                 "FAKE_DOCKER_LOG": str(self.docker_log),
                 "FAKE_DOCKER_STATE": str(self.docker_state),
@@ -164,7 +173,23 @@ if args and args[0] == "run":
         else:
             index += 1
 
-    if network == "bridge":
+    if "/out" in mounts:
+        import hashlib
+        assert network == "none"
+        assert "bash build_field.sh" in args[-1] and "bash check_field.sh" in args[-1]
+        record("field-build")
+        if os.environ.get("FAKE_FIELD_FAIL"):
+            raise SystemExit(18)
+        out = mounts["/out"]
+        with (out / "binaries").open("w") as manifest:
+            for name in ("collision_monitor", "libcollision_monitor_core.so"):
+                data = name.encode()
+                (out / name).write_bytes(data)
+                manifest.write(f"{hashlib.sha256(data).hexdigest()}  {name}\n")
+        (out / "collision_monitor").chmod(0o755)
+    elif network == "host":
+        record("host-args=" + " ".join(args))
+    elif network == "bridge":
         output = mounts["/output"]
         manifest = mounts["/input/dependencies.repos"].read_text(encoding="utf-8")
         versions = re.findall(r"^    version: ([0-9a-f]{40})$", manifest, re.MULTILINE)
@@ -379,6 +404,82 @@ raise SystemExit(2)
         result = self._run("real_runtime_exec.sh", "--", "ros2", "pkg", "prefix", "salus_description")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(any("network=host" in line for line in self._log()))
+
+    def _prepare_field(self) -> Path:
+        del self.env["SALUS_FIELD_OUTER_RESTART"]
+        root = self.cache / "field-monitors"
+        # Exercise the cold archive path against a local commit, without network.
+        (self.repo / "nav2_collision_monitor").mkdir()
+        (self.repo / "nav2_collision_monitor/node.cpp").write_text("// fixture")
+        (self.repo / "LICENSE").write_text("fixture")
+        self._git("add", "nav2_collision_monitor", "LICENSE")
+        self._git("commit", "-qm", "fake navigation2")
+        pin = self._git_output("rev-parse", "HEAD")
+        helper = self.repo / "tools/prepare_field_monitor.sh"
+        helper.write_text(helper.read_text().replace(
+            "https://github.com/ros-navigation/navigation2.git", self.repo.as_uri()
+        ).replace("a097086719c88f781aa59788eca29ac6ca5e56db", pin))
+        self._git("commit", "-qam", "use local fixture")
+        result = self._prepare_initial()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("FIELD_ACTION=built", result.stdout)
+        expected = subprocess.check_output(
+            ["git", "-c", "tar.umask=0002", "archive", "--format=tar", pin,
+             "nav2_collision_monitor", "LICENSE"], cwd=self.repo,
+        )
+        self.assertEqual((root / f"{pin}.tar").read_bytes(), expected)
+        return root / self._prepared_value("FIELD_MONITOR_KEY")
+
+    def _runtime(self) -> subprocess.CompletedProcess[str]:
+        return self._run("real_runtime_exec.sh", "--container-name", "salus-robot-real-runtime", "--", "true")
+
+    def test_field_only_mounts_for_opted_in_robot_not_prestart(self) -> None:
+        out = self._prepare_field()
+        self.assertEqual(self._runtime().returncode, 0)
+        self.assertNotIn("field-monitors", self._log()[-1])
+        self.env["SALUS_FIELD_OUTER_RESTART"] = "true"
+        probe = self._run("real_runtime_exec.sh", "--", "true")
+        self.assertEqual(probe.returncode, 0, probe.stderr)
+        self.assertNotIn("field-monitors", self._log()[-1])
+        runtime = self._runtime()
+        self.assertEqual(runtime.returncode, 0, runtime.stderr)
+        for binary in ("collision_monitor", "libcollision_monitor_core.so"):
+            self.assertIn(f"src={out}/{binary},dst=/opt/ros/humble/lib/", self._log()[-1])
+            self.assertIn(f"/{binary},readonly", self._log()[-1])
+        self.env["SALUS_FIELD_OUTER_RESTART"] = "false"
+        self.assertEqual(self._runtime().returncode, 0)
+        self.assertNotIn("field-monitors", self._log()[-1])
+
+    def test_field_reuses_repairs_and_invalidates_by_inputs(self) -> None:
+        out = self._prepare_field()
+        self._commit_marker("unrelated")
+        self.assertIn("FIELD_ACTION=reused", self._run("prepare_real_runtime.sh").stdout)
+        self.env["SALUS_FIELD_OUTER_RESTART"] = "true"
+        (out / "collision_monitor").write_bytes(b"changed")
+        self.assertIn("field-binaries", self._runtime().stderr)
+        self.assertNotIn("run network=host", self._log())
+        self.assertIn("FIELD_ACTION=built", self._run("prepare_real_runtime.sh").stdout)
+        self.assertEqual(self._runtime().returncode, 0)
+        self.field_header.write_text("// changed")
+        self._git("commit", "-qam", "change monitor")
+        prepared = self.cache / "prepared.env"
+        before = prepared.read_bytes()
+        self.env["FAKE_FIELD_FAIL"] = "1"
+        self.assertNotEqual(self._run("prepare_real_runtime.sh").returncode, 0)
+        self.assertEqual(before, prepared.read_bytes())
+        del self.env["FAKE_FIELD_FAIL"]
+        self.assertIn("FIELD_ACTION=built", self._run("prepare_real_runtime.sh").stdout)
+        self.assertNotEqual(self._prepared_value("FIELD_MONITOR_KEY"), out.name)
+        self.assertTrue(out.is_dir())
+
+    def test_field_refuses_missing_build_or_invalid_option(self) -> None:
+        self.assertIn("FIELD_ACTION=disabled", self._prepare_initial().stdout)
+        self.env["SALUS_FIELD_OUTER_RESTART"] = "true"
+        self.assertIn("field-key", self._runtime().stderr)
+        self.env["SALUS_FIELD_OUTER_RESTART"] = "typo"
+        self.assertIn("field-option", self._runtime().stderr)
+        self.assertEqual(self._run("prepare_real_runtime.sh").returncode, 2)
+        self.assertNotIn("run network=host", self._log())
 
     def _prepared_value(self, name: str) -> str:
         values = {}

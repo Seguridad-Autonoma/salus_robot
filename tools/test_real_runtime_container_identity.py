@@ -116,6 +116,7 @@ class RealRuntimeContainerIdentityTests(unittest.TestCase):
         )
         timedatectl.chmod(0o755)
         env = os.environ | {
+            "SALUS_FIELD_OUTER_RESTART": "false",
             "HOME": str(temp_dir),
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "SALUS_REAL_CACHE_DIR": str(cache_dir),

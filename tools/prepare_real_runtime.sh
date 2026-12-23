@@ -42,6 +42,11 @@ if [[ -n "$(git -C "${SALUS_REPO_DIR}" status --porcelain)" ]]; then
   exit 1
 fi
 
+case "${SALUS_FIELD_OUTER_RESTART:-true}" in
+  true|false) ;;
+  *) echo "SALUS_FIELD_OUTER_RESTART must be true or false" >&2; exit 2 ;;
+esac
+
 source_sha="$(git -C "${SALUS_REPO_DIR}" rev-parse HEAD)"
 uid="$(id -u)"
 gid="$(id -g)"
@@ -269,7 +274,17 @@ if [[ ! -d "${build_dir}" || ! -d "${install_dir}" || ! -d "${log_dir}" ]]; then
   exit 1
 fi
 
+field_key=
+if [[ "${SALUS_FIELD_OUTER_RESTART:-true}" == true ]]; then
+  source "$SALUS_REPO_DIR/tools/prepare_field_monitor.sh"
+  field_key=$(salus_field_key "$image_id")
+  salus_prepare_field_monitor "$image_id" "$workspace_dir" "$field_key"
+else
+  echo FIELD_ACTION=disabled
+fi
+
 salus_atomic_write "${SALUS_REAL_CACHE_DIR}/prepared.env" <<EOF
+FIELD_MONITOR_KEY=$field_key
 SOURCE_SHA=${source_sha}
 IMAGE_ID=${image_id}
 RECIPE_HASH=${recipe_hash}

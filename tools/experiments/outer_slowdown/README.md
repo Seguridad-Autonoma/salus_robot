@@ -1,10 +1,13 @@
 # Piso experimental de rearranque para la zona lenta de Polo
 
-Solo para la batería de obstáculos de Gazebo. La copia privada de
+La variante de Polo es exclusiva de la batería de obstáculos de Gazebo.
+La copia de simulación de
 `nav2_collision_monitor` exige `use_sim_time` y no se instala en ROS, en la
 imagen ni en el espacio de trabajo de producción. El lanzador únicamente
 monta el ejecutable y la biblioteca para `--obstacles` con `SALUS_POLO_OUTER_DIR` explícito.
 Sin esa variable se conserva la biblioteca de la imagen.
+
+Para la variante independiente de campo ver la sección final.
 
 ## Regla
 
@@ -83,3 +86,36 @@ locales. Registrar la versión del banco, el perfil efectivo, la suma
 `dedicated /clock executor`, RTF efectivo y eventos `SIM_ODOM_STOP`.
 Comprobar todas las visitas, frenado, separación de la envolvente y
 asistencia. No extrapolar los márgenes del simulador al vehículo.
+
+## Prueba supervisada de campo
+
+La variante de campo se compila por separado a partir de Nav2 Humble 1.1.20.
+Conserva la selección de los cuatro polígonos y los requisitos de Polo. El
+ejecutable de campo rechaza el reloj simulado. Para el ensayo, el contenedor
+real monta el ejecutable y la biblioteca juntos y en solo lectura cuando
+`SALUS_FIELD_OUTER_RESTART=true`. Es una opción booleana del proceso de
+arranque, desactivada por defecto. La opción falsa conserva el monitor de la
+imagen. Una pareja de archivos incompleta o incompatible impide el arranque.
+
+La prueba requiere además `/controller/drive_telemetry` de tipo
+`salus_interfaces/msg/DriveTelemetry`, fiable, profundidad 1, con señal
+válida y reciente (150 ms), control PI, avance previo mayor que 0,20 m/s,
+reposo medido de hasta 0,05 m/s, sin reversa, freno ni E-stop. Se comprueba el
+giro medido con la convención de la odometría real y batalla de 0,94 m. Se
+exige despeje tanto para la orden como para el ángulo medido. La excepción
+vence a los 800 ms de la primera propuesta y requiere nuevo avance medido
+para volver a habilitarse. El límite se aplica a la propuesta, no al tiempo
+físico de frenado. La telemetría y la odometría pueden compartir sensores.
+La marca `SALUS_FIELD_OUTER_RESTART` es previa al arbitraje.
+
+La [preparación habitual](../../../docs/runbooks/real-mvp.md#rearranque-junto-a-un-obstáculo-lateral)
+compila y prueba esta variante automáticamente. La plantilla de servicio la
+selecciona explícitamente. El script fija Navigation2 en
+`a097086719c88f781aa59788eca29ac6ca5e56db` y verifica el SHA-256 del tar
+antes de extraerlo. Si esa verificación falla, revisar el archivo de fuentes
+en `field-monitors` de la caché de staging y apartarlo para repetir la descarga.
+
+La clave depende de la imagen, las interfaces, el perfil de colisión y los
+archivos que construyen y prueban el monitor. Un cambio ajeno reutiliza la
+pareja verificada. Antes de montarla se comprueban la clave preparada y las
+sumas de ambos binarios. La preparación no reinicia el servicio.

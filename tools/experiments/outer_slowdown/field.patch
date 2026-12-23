@@ -1,0 +1,83 @@
+diff --git nav2_collision_monitor/CMakeLists.txt nav2_collision_monitor/CMakeLists.txt
+index 04a2ecc..d621855 100644
+--- a/nav2_collision_monitor/CMakeLists.txt
++++ b/nav2_collision_monitor/CMakeLists.txt
+@@ -9,4 +9,5 @@ find_package(rclcpp_components REQUIRED)
+ find_package(sensor_msgs REQUIRED)
+ find_package(nav_msgs REQUIRED)
++find_package(salus_interfaces REQUIRED)
+ find_package(geometry_msgs REQUIRED)
+ find_package(tf2 REQUIRED)
+@@ -33,4 +34,5 @@ set(dependencies
+   sensor_msgs
+   nav_msgs
++  salus_interfaces
+   geometry_msgs
+   tf2
+diff --git nav2_collision_monitor/include/nav2_collision_monitor/collision_monitor_node.hpp nav2_collision_monitor/include/nav2_collision_monitor/collision_monitor_node.hpp
+index acfc18e..183463f 100644
+--- a/nav2_collision_monitor/include/nav2_collision_monitor/collision_monitor_node.hpp
++++ b/nav2_collision_monitor/include/nav2_collision_monitor/collision_monitor_node.hpp
+@@ -23,5 +23,5 @@
+ #include "geometry_msgs/msg/twist.hpp"
+ #include "nav_msgs/msg/odometry.hpp"
+-#include "outer.hpp"
++#include "field.hpp"
+
+ #include "tf2/time.h"
+@@ -203,4 +203,6 @@ protected:
+
+   OuterRestart restart_;
++  FieldRestart field_;
++  rclcpp::Subscription<FieldRestart::Drive>::SharedPtr drive_sub_;
+   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
+
+diff --git nav2_collision_monitor/src/collision_monitor_node.cpp nav2_collision_monitor/src/collision_monitor_node.cpp
+index 542a1f3..e2e2f95 100644
+--- a/nav2_collision_monitor/src/collision_monitor_node.cpp
++++ b/nav2_collision_monitor/src/collision_monitor_node.cpp
+@@ -44,9 +44,16 @@ nav2_util::CallbackReturn
+ CollisionMonitor::on_configure(const rclcpp_lifecycle::State & /*state*/)
+ {
+-  if (!get_parameter("use_sim_time").as_bool()) {
+-    RCLCPP_ERROR(get_logger(), "Outer restart trial requires simulation time");
++  if (get_parameter("use_sim_time").as_bool()) {
++    RCLCPP_ERROR(get_logger(), "Field restart trial requires system time");
+     return nav2_util::CallbackReturn::FAILURE;
+   }
+-  RCLCPP_INFO(get_logger(), "Polo trial: slow_zone restart only 1.20 (odometry) m/s");
++  RCLCPP_INFO(get_logger(), "SALUS field restart: slow_zone 1.20 with odometry and steering vetoes");
++  drive_sub_ = create_subscription<FieldRestart::Drive>(
++    "/controller/drive_telemetry", rclcpp::QoS(1).reliable(),
++    [this](FieldRestart::Drive::ConstSharedPtr msg) {
++      if (process_active_) {
++        field_.observe(*msg);
++      }
++    });
+   odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(
+     "/odometry/local", rclcpp::QoS(1).reliable(),
+@@ -116,4 +123,5 @@ CollisionMonitor::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
+   process_active_ = false;
+   restart_ = OuterRestart{};
++  field_ = FieldRestart{};
+
+   // Reset action type to default after worker deactivating
+@@ -139,4 +147,5 @@ CollisionMonitor::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
+   RCLCPP_INFO(get_logger(), "Cleaning up");
+
++  drive_sub_.reset();
+   odom_sub_.reset();
+   cmd_vel_in_sub_.reset();
+@@ -435,9 +444,10 @@ bool CollisionMonitor::processStopSlowdown(
+       if (polygon->getName() == "slow_zone" &&
+         restart_.eligible(now().nanoseconds(), velocity, ratio) &&
+-        OuterRestart::outsideTurn(velocity, collision_points, polygon->getMaxPoints()))
++        OuterRestart::outsideTurn(velocity, collision_points, polygon->getMaxPoints()) &&
++        field_.allow(now().nanoseconds(), velocity, collision_points, polygon->getMaxPoints()))
+       {
+         constexpr double v = OuterRestart::floor;
+         safe_vel = {v, 0., velocity.tw * (v / velocity.x)};
+-        RCLCPP_INFO(get_logger(), "POLO_OUTER_RESTART ros_ns=%ld request=%.4f",
++        RCLCPP_INFO(get_logger(), "SALUS_FIELD_OUTER_RESTART ros_ns=%ld request=%.4f",
+           static_cast<long>(now().nanoseconds()), velocity.x);
+       }
