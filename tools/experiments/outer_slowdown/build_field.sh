@@ -4,12 +4,12 @@ set -eo pipefail
 here=$(dirname "$(realpath "$0")")
 archive=$(realpath "${1:?Nav2 archive}")
 out=$(realpath "${2:?new output directory}")
-echo "292efd83524612e94bc938b3fe6cb11288508c99076cbe48ccd7c1fc6ae36988  $archive" | sha256sum -c -
+echo "4fd7d79d1f1743fe62004bfd4d2a0f87fb2fe4a34b88e12830f5f35bcb886eed  $archive" | sha256sum -c -
 grep -Fq '<version>1.1.20</version>' /opt/ros/humble/share/nav2_collision_monitor/package.xml
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
-tar xzf "$archive"
+tar xf "$archive"
 git apply "$here/monitor.patch"
 git apply "$here/field.patch"
 cp "$here"/{outer,field}.hpp nav2_collision_monitor/include/nav2_collision_monitor/

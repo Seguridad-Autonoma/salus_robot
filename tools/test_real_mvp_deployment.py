@@ -153,6 +153,8 @@ class DeploymentContractTests(unittest.TestCase):
         env = ENV.read_text(encoding="utf-8")
         runbook = RUNBOOK.read_text(encoding="utf-8")
         self.assertIn("src/salus_hardware/config/rtk_sources.local.yaml", env)
+        self.assertIn("SALUS_FIELD_OUTER_RESTART=true", env)
+        self.assertIn("SALUS_FIELD_OUTER_RESTART", runbook)
         self.assertIn("SALUS_PATROL_RUNTIME_DIR=/ros2_ws/log/runtime/patrol", env)
         self.assertIn("CAMERA_HOST=192.168.1.64", env)
         self.assertIn("CAMERA_USER=admin", env)

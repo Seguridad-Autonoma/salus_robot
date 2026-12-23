@@ -108,23 +108,14 @@ para volver a habilitarse. El límite se aplica a la propuesta, no al tiempo
 físico de frenado. La telemetría y la odometría pueden compartir sensores.
 La marca `SALUS_FIELD_OUTER_RESTART` es previa al arbitraje.
 
-Para reproducir el build, generar con Git el archivo de fuentes fijado,
-dentro del checkout de Navigation2 sin cambios de atributos locales.
+La [preparación habitual](../../../docs/runbooks/real-mvp.md#rearranque-junto-a-un-obstáculo-lateral)
+compila y prueba esta variante automáticamente. La plantilla de servicio la
+selecciona explícitamente. El script fija Navigation2 en
+`a097086719c88f781aa59788eca29ac6ca5e56db` y verifica el SHA-256 del tar
+antes de extraerlo. Si esa verificación falla, revisar el archivo de fuentes
+en `field-monitors` de la caché de staging y apartarlo para repetir la descarga.
 
-```bash
-git archive --format=tar.gz -o /tmp/nav2.tar.gz a097086719c88f781aa59788eca29ac6ca5e56db nav2_collision_monitor LICENSE
-```
-
-En un contenedor aislado de la imagen de campo, con Humble y salus_interfaces
-cargados, montar el directorio nuevo de salida como /out y el archivo como
-/nav2.tar.gz. Ejecutar desde el checkout de SALUS.
-
-```bash
-bash tools/experiments/outer_slowdown/build_field.sh /nav2.tar.gz /out
-bash tools/experiments/outer_slowdown/check_field.sh
-```
-
-Tras verificar el resultado en el equipo destino, conservar la salida como
-`field` dentro de la caché independiente de la prueba y registrar el ID
-inmutable de la imagen usada en `field/image`. Usar únicamente bajo el
-procedimiento de activación del servicio real, con el operador presente.
+La clave depende de la imagen, las interfaces, el perfil de colisión y los
+archivos que construyen y prueban el monitor. Un cambio ajeno reutiliza la
+pareja verificada. Antes de montarla se comprueban la clave preparada y las
+sumas de ambos binarios. La preparación no reinicia el servicio.
