@@ -1,5 +1,6 @@
 """Conservative occupancy evidence for a single pending patrol checkpoint."""
 
+from dataclasses import replace
 import math
 
 from .restart_clearance import footprint_cells
@@ -10,6 +11,13 @@ from .route_model import RouteChunk
 
 def eligible_checkpoint(point):
     return point.key and point.role == "normal" and not point.action_json and not point.yaw_explicit
+
+
+def approach_point(point, start):
+    """Sample the final metre along the line from the rover to the checkpoint."""
+    yaw = math.atan2(point.map_y - start[1], point.map_x - start[0])
+    return replace(point, map_x=point.map_x - math.cos(yaw),
+                   map_y=point.map_y - math.sin(yaw), yaw_deg=math.degrees(yaw))
 
 
 def next_checkpoint_occurrence(route, chunk, occurrence, mission_id):

@@ -23,7 +23,7 @@ from nav2_msgs.srv import ClearEntireCostmap
 
 from .blocked_waypoint import (
     TransitVisit, WaypointOccupancy, blocked_guide_count, bypass_checkpoint, transit_failure,
-    eligible_checkpoint, next_checkpoint_occurrence,
+    approach_point, eligible_checkpoint, next_checkpoint_occurrence,
 )
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
@@ -182,6 +182,7 @@ class RouteExecutorNode(Node):
             self.declare_parameter("checkpoint_refresh_range_m", 15.0).value)
         self._guide_map = None
         self._waypoint_occupancy = WaypointOccupancy()
+        self._approach_occupancy = WaypointOccupancy()
         self._lookahead_occupancy = WaypointOccupancy()
         self._lookahead_occupancy_key = None
         self._reported_lookahead_occupied_waypoint = None
@@ -889,8 +890,18 @@ class RouteExecutorNode(Node):
                 source_age = self.get_clock().now().nanoseconds / 1e9 - grid.stamp_s
                 if not 0 <= source_age < 1.0:
                     self._waypoint_occupancy = WaypointOccupancy()
+                    self._approach_occupancy = WaypointOccupancy()
                     return
                 self._waypoint_occupancy.observe(key, point, grid, received_at=now)
+                if self._nav_failure_code == "NO_VALID_PATH":
+                    if (self._pose_sample_is_fresh() and eligible_checkpoint(point)
+                            and point.map_x is not None and point.map_y is not None):
+                        start = (self._pose_sample.x, self._pose_sample.y)
+                        self._approach_occupancy.observe(
+                            (key, self._arrival_dispatch_ns), approach_point(point, start),
+                            grid, received_at=now)
+                    else:
+                        self._approach_occupancy = WaypointOccupancy()
                 if (key != self._reported_occupied_waypoint
                         and self._waypoint_occupancy.confirmed(key, now=now)):
                     self._reported_occupied_waypoint = key
@@ -1068,9 +1079,8 @@ class RouteExecutorNode(Node):
             return
         # A distant blockage elsewhere on the route cannot justify skipping
         # a visit. Require a lethal cell on the last metre of its approach.
-        point = pending[1]
-        yaw = atan2(point.map_y-start[1], point.map_x-start[0])
-        cells = footprint_cells(grid, point.map_x-cos(yaw), point.map_y-sin(yaw), yaw, .35)
+        approach = approach_point(pending[1], start)
+        cells = footprint_cells(grid, approach.map_x, approach.map_y, radians(approach.yaw_deg), .35)
         if not cells or 255 in cells or 254 not in cells:
             return
         if self._begin_waypoint_bypass(
@@ -1284,9 +1294,10 @@ class RouteExecutorNode(Node):
         # to the existing held bypass, costmap and maneuver admission checks.
         return -8.0 <= along < length - 1.0 and lateral <= 2.5
 
-    def _try_transit_bypass(self, now, reason):
+    def _try_transit_bypass(self, now, reason, *, blocked_approach=False):
         retry = self._recovery.snapshot(now)
-        cause = transit_failure(reason, retry.reason, retry.attempt)
+        cause = ("PERSISTENT_APPROACH_BLOCKED" if blocked_approach
+                 else transit_failure(reason, retry.reason, retry.attempt))
         if (not cause or self._collision_stop or self._waypoint_bypass is not None
                 or getattr(self, "_transit_visit", None) is not None
                 or self._mission.phase != RoutePhase.ACTIVE or not self._mission.parent_patrol_id
@@ -1312,6 +1323,9 @@ class RouteExecutorNode(Node):
                 or self._waypoint_occupancy.confirmed(key, now=now)
                 or not 0.0 < hypot(self._pose_sample.x - point.map_x,
                                    self._pose_sample.y - point.map_y) <= 18.0):
+            return False
+        if blocked_approach and not self._approach_occupancy.ready_for_preview(
+                (key, dispatched), now=now):
             return False
         return self._begin_waypoint_bypass(reason, transit=cause)
 
@@ -1751,7 +1765,8 @@ class RouteExecutorNode(Node):
             if job.get("transit") or retained:
                 reason = job.get("transit") or "VALIDATED_SUCCESSOR_RETAINED"
                 _, following, lap = self._chunk.checkpoint_occurrences[0]
-                if reason == "NO_VALID_PATH" and eligible_checkpoint(self._chunk.waypoints[0]):
+                if (reason in ("NO_VALID_PATH", "PERSISTENT_APPROACH_BLOCKED")
+                        and not job.get("reference") and eligible_checkpoint(self._chunk.waypoints[0])):
                     # The window terminal can be close to the start of a loop.
                     # Keep the single successor and only carry the next tangent.
                     start = next_start(self._mission.prepared, self._chunk)
@@ -1876,6 +1891,14 @@ class RouteExecutorNode(Node):
                     and ((self._early_occupied_bypass and occupancy_confirmed) or planner_forward)
                     and self._begin_waypoint_bypass(reason)
                 ):
+                    return
+                # A complete Nav2 failure plus persistent local obstruction can
+                # justify a guarded preview before another full planning cycle.
+                if (self._early_occupied_bypass and planner_forward and tf_fresh and costmap_fresh
+                        and self._nav_failure_code == "NO_VALID_PATH"
+                        and self._recovery.state in (
+                            RecoveryState.CLEAR, RecoveryState.PENDING, RecoveryState.WAITING_RETRY)
+                        and self._try_transit_bypass(now, "NO_VALID_PATH", blocked_approach=True)):
                     return
             observation = RecoveryObservation(
                 now_s=now,

@@ -87,7 +87,7 @@ def test_costmap_callback_reports_confirmed_occupancy_once(monkeypatch):
         _pending_waypoint_for_occupancy=lambda: (key, point),
         _steady_now=Mock(side_effect=[10., 11., 11.1]),
         get_clock=Mock(),
-        _reported_occupied_waypoint=None,
+        _reported_occupied_waypoint=None, _nav_failure_code="",
         _waypoint_occupancy=WaypointOccupancy(),
         _observe_lookahead_checkpoint=Mock(),
         _event=Mock(),
@@ -998,3 +998,42 @@ def test_transit_rejoin_keeps_only_the_intended_corner_tangent():
         RouteExecutorNode._send_chunk(node)
         request = node._dispatch_chunk.call_args.args[0]
         assert list(request.yaws_deg) == [expected, 176.37]
+
+
+@pytest.mark.parametrize("cost,allowed", [(254, True), (253, False), (255, False), (0, False)])
+def test_failed_plan_requires_persistent_local_approach_obstruction(monkeypatch, cost, allowed):
+    from salus_navigation.route_executor_node import RoutePhase
+
+    point = RouteWaypoint(0., 0., 0., 36, map_x=0., map_y=0.)
+    key = ("m", 0, 36)
+    node = SimpleNamespace(
+        _lock=Lock(), _pending_waypoint_for_occupancy=lambda **kw: (key, point),
+        get_clock=Mock(), _reported_occupied_waypoint=None, _nav_failure_code="NO_VALID_PATH",
+        _waypoint_occupancy=WaypointOccupancy(), _approach_occupancy=WaypointOccupancy(),
+        _observe_lookahead_checkpoint=Mock(), _event=Mock(), _arrival_dispatch_ns=9_000_000_000,
+        _candidate_retry_at_ns=None, _collision_stop=False, _waypoint_bypass=None,
+        _mission=SimpleNamespace(phase=RoutePhase.ACTIVE, parent_patrol_id="patrol"),
+        _path_health=SimpleNamespace(reason="new_goal_pending_path", stamp=SimpleNamespace(sec=10, nanosec=0)),
+        _pose_sample_is_fresh=lambda: True, _pose_heading_deg=0., _pose_sample=SimpleNamespace(x=-10., y=0.),
+        _recovery=SimpleNamespace(snapshot=lambda now: SimpleNamespace(attempt=0, reason="")),
+        _begin_waypoint_bypass=Mock(return_value=True))
+    monkeypatch.setattr("salus_navigation.route_executor_node.costmap_view_from_message", lambda msg: msg.view)
+
+    def preview(now):
+        return RouteExecutorNode._try_transit_bypass(node, now, "NO_VALID_PATH", blocked_approach=True)
+
+    for stamp in (10., 11., 11.2):
+        node._steady_now = lambda: stamp
+        node.get_clock.return_value.now.return_value.nanoseconds = int(stamp * 1e9)
+        RouteExecutorNode._on_waypoint_costmap(node, SimpleNamespace(
+            header=SimpleNamespace(frame_id="map"), view=grid((-1.25, .1, cost), stamp=stamp)))
+        assert not node._waypoint_occupancy.confirmed(key, now=stamp)
+        if stamp == 10.:
+            assert not preview(stamp)
+    assert preview(11.2) == allowed
+    assert not preview(12.3)
+    node._arrival_dispatch_ns += 1
+    assert not preview(11.3)
+    if allowed:
+        node._begin_waypoint_bypass.assert_called_once_with(
+            "NO_VALID_PATH", transit="PERSISTENT_APPROACH_BLOCKED")
