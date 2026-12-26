@@ -122,6 +122,7 @@ def test_costmap_callback_reports_confirmed_occupancy_once(monkeypatch):
 @pytest.mark.parametrize("transit, retain", [
     (None, True), ("NO_VALID_PATH", False), ("WAYPOINT_INSUFFICIENT_CLEARANCE", False),
     ("PLANNER_U_TURN", False), ("PERSISTENT_APPROACH_BLOCKED", False),
+    ("PLANNER_LOOP", False),
 ])
 def test_early_bypass_arms_timer_only_after_fresh_map(monkeypatch, transit, retain):
     from salus_navigation.route_model import RouteChunk
@@ -181,6 +182,7 @@ def test_early_bypass_arms_timer_only_after_fresh_map(monkeypatch, transit, reta
     node._permit_timer.reset.assert_not_called()
     assert RouteExecutorNode._begin_waypoint_bypass(node, "", transit=transit)
     assert select.call_args.kwargs["retain_suffix"] is retain
+    assert node._waypoint_bypass["passage"] is (transit not in ("NO_VALID_PATH", "PLANNER_U_TURN"))
     node._permit_timer.reset.assert_called_once_with()
     assert node._waypoint_bypass["stage"] == "cancel"
     assert node._waypoint_bypass["replacement"] is replacement

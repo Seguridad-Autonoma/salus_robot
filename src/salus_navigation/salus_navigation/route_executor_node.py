@@ -1398,7 +1398,7 @@ class RouteExecutorNode(Node):
             "early": early, "transit": transit,
             "original_point": pending[1], "reference": reference,
             "passage": occupied or transit in (
-                "PERSISTENT_APPROACH_BLOCKED", "WAYPOINT_INSUFFICIENT_CLEARANCE"),
+                "PERSISTENT_APPROACH_BLOCKED", "WAYPOINT_INSUFFICIENT_CLEARANCE", "PLANNER_LOOP"),
             "original": (self._chunk, self._mission.target_index, self._mission.loop_iteration),
             "started_at": now, "costmap_age_s": costmap_age_s,
             "original_successor_yaw_deg": successor_yaw_deg,
