@@ -126,7 +126,7 @@ def test_real_mvp_includes_each_final_block_once() -> None:
     ):
         assert argument in source
 
-    lower = source.lower()
+    lower = source.lower().replace('"legacy"', "")  # literal RS16 profile name
     for forbidden in (
         "real_observation",
         "shadow",

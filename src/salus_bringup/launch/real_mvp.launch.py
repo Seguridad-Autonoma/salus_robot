@@ -39,6 +39,8 @@ def generate_launch_description() -> LaunchDescription:
     camera_presets_file = LaunchConfiguration("camera_presets_file")
 
     return LaunchDescription([
+        DeclareLaunchArgument("lidar_profile", default_value="legacy",
+                              choices=["legacy", "enhanced"]),
         DeclareLaunchArgument("real_rolling_horizon", default_value="true",
                               choices=["false", "true"]),
         DeclareLaunchArgument("patrol_recovery", default_value="false",
@@ -165,6 +167,7 @@ def generate_launch_description() -> LaunchDescription:
             "salus_bringup",
             "real_hardware.launch.py",
             {
+                "lidar_profile": LaunchConfiguration("lidar_profile"),
                 "fcu_url": fcu_url,
                 "ntrip_config_path": ntrip_config_path,
                 "ntrip_active_source_id": ntrip_active_source_id,
@@ -202,7 +205,8 @@ def generate_launch_description() -> LaunchDescription:
             "global_localization_real.launch.py",
             {"gnss_guard_mode": LaunchConfiguration("gnss_guard_mode")},
         ),
-        _include("salus_perception", "perception_real.launch.py", {}),
+        _include("salus_perception", "perception_real.launch.py",
+                 {"lidar_profile": LaunchConfiguration("lidar_profile")}),
         _include(
             "salus_hardware",
             "camera_real.launch.py",

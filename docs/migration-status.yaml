@@ -685,6 +685,7 @@ components:
       - src/salus_perception/test/test_cloud_xyz_points.py
       - docs/migration-evidence/lidar-wp36-2026-12-18.md
       - src/salus_perception/test/test_scan_ground_filter_adapter.py
+      - docs/migration-evidence/intent/rs16-profiles.md
     note: >-
       Reduced 8-channel Gazebo model and 3D local pipeline are ported.
       Gazebo and the real launch use the native radial classifier. The WP36
@@ -718,14 +719,17 @@ components:
       - src/salus_hardware/config/rs16.yaml
       - src/salus_hardware/launch/rs16_real.launch.py
       - src/salus_hardware/test/test_rs16_real_launch.py
+      - docs/migration-evidence/intent/rs16-profiles.md
+      - src/salus_bringup/test/test_lidar_profiles.py
       - docs/migration-evidence/intent/rs16-real-owner-contract-2026-09-03.md
     note: >-
       The RoboSense SDK, message package and SDK-pinned rs_driver are imported
       at exact commits and build in the workspace. The raw-only launch has one
       SDK node, preserves /scan_3d and lidar_link, and freezes the observed
-      base_link-to-lidar_link mount. This cut deliberately performs no physical
-      RS16 launch or packet validation; perception /scan_clean remains a later
-      cut and hardware_validated is not claimed.
+      base_link-to-lidar_link mount. The default legacy profile uses XYZI.
+      The enhanced XYZIRT profile uses sensor offsets anchored to the host.
+      Isolated ARM packet replay covers the driver through /scan_clean.
+      Deployment and physical motion validation remain pending.
   navigation:
     source: navegacion_gps
     target: salus_navigation

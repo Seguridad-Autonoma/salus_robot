@@ -62,3 +62,62 @@ The Gazebo and real perception launches enable the native C++ radial classifier.
 adapter still owns cloud decoding, TF, topic QoS and profile parameters.
 The standalone node keeps the Python default for reference comparisons.
 See the [offline timing and parity results](../../docs/migration-evidence/lidar-benchmark/README.md).
+
+### Tiempo del RS16
+
+El perfil real declara en el proyector `scan_time` de 0,1 s (período nominal
+positivo para 10 Hz). Revisarlo si cambia la velocidad de rotación. Se conserva
+el sello de la nube en el filtro y la proyección. `time_increment` queda en cero
+porque los sectores proyectados no siguen el orden de adquisición. Este ajuste
+describe la cadencia y no compensa movimiento ni latencia.
+
+### Compensación experimental por punto
+
+El proyector de Gazebo también declara 0,1 s a 10 Hz. En simulación y en el perfil real
+`enhanced` el filtro de suelo habilita `point_deskew` (booleano de inicio,
+sin unidad, por defecto false en el nodo independiente). Para comparar,
+usar false al iniciar el filtro. La versión XYZI instalada no tiene tiempos
+individuales y continúa sin corrección. No basta con cambiar este parámetro
+para convertir el SDK a XYZIRT.
+
+Se consume la transformación dinámica odom → base_footprint de /tf
+(tf2_msgs/TFMessage, best effort volátil, profundidad 5, mientras vive el
+nodo). Se guardan hasta 64 poses. La nube en lidar_link debe proporcionar
+timestamp FLOAT64 en segundos del mismo reloj que el sello ROS del primer
+disparo. No usar directamente el reloj absoluto del equipo sin sincronizar.
+El cálculo XY en C++ se ejecuta después del montaje rígido y antes de
+clasificar suelo, con la pose al sello como referencia y sin modificar Z.
+
+Para este banco se admiten barridos de hasta 105 ms y solapamientos de
+hasta 2 ms entre puntos. Se interpola en odom con intervalos de hasta
+85 ms y se descartan saltos superiores a 4 m/s o 1,5 rad/s. Si falta la
+última pose se limita la corrección al desplazamiento conocido, sin esperar
+ni extrapolar, con al menos 25 ms de cobertura o el barrido completo si
+es más corto. Si faltan tiempos válidos, poses suficientes o movimiento
+medible se conserva la geometría original. Sin cambios de alcance o
+umbrales de detección. Estos límites son experimentales para el RS16.
+
+### Sectores aislados del RS16
+
+`ring_support` es un booleano de inicio, desactivado por defecto en
+`scan_ground_filter` y `scan_noise_filter`. Lo habilitan simulación y el perfil
+real `enhanced`. El perfil real predeterminado `legacy` lo desactiva. Requiere clasificación nativa, compensación total o parcial
+y un campo `ring` UINT16 de 0 a 15 alineado con los puntos. Se presupone
+el orden de elevación creciente del perfil RS16. Con otro orden hay que
+verificar de nuevo el perfil antes de usarlo.
+
+Para un sector sin vecinos compatibles en ±2 sectores y hasta 12 m, se
+exigen tres posiciones distintas dentro de 15 cm de la distancia más
+corta. El retorno más cercano debe tener otro de un anillo adyacente,
+con al menos 5 cm de diferencia vertical en el sentido esperado.
+La proyección de referencia es la frontal de 360 sectores de 0,5°.
+
+El filtro de suelo publica antes de la nube, solo cuando hay evidencia,
+`/perception/rs16_ring_support` (sensor_msgs/LaserScan, QoS sensor_data,
+best effort volátil, profundidad 5). Los infinitos indican ausencia de
+evidencia. No usar este tópico como fuente de obstáculos o de limpieza.
+El filtro de ruido guarda hasta cuatro mensajes durante la vida del nodo.
+Consume una coincidencia por sello, marco y geometría del escaneo. Solo
+restituye la distancia original de /scan si coincide dentro de 0,1 mm.
+Si la evidencia falta o llega tarde, publica el filtrado habitual sin
+esperar. Los parámetros de limpieza personalizados deshabilitan el apoyo.

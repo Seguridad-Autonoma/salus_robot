@@ -150,7 +150,14 @@ def clean_ranges(ranges: Iterable[float], *, range_min: float = 0.4, range_max: 
     values = [v if math.isfinite(v) and range_min <= v <= range_max else math.inf for v in ranges]
     result = list(values)
     for index, value in enumerate(values):
-        if not math.isfinite(value) or value > speckle_max_range: continue
-        neighbours = [other for pos, other in enumerate(values[max(0,index-speckle_window):index+speckle_window+1], max(0,index-speckle_window)) if pos != index and math.isfinite(other) and abs(other-value) <= max_deviation_m]
-        if not neighbours: result[index] = math.inf
+        if not math.isfinite(value) or value > speckle_max_range:
+            continue
+        # Read the original scan. A rejected beam must not affect later decisions.
+        for pos in range(max(0, index - speckle_window),
+                         min(len(values), index + speckle_window + 1)):
+            other = values[pos]
+            if pos != index and math.isfinite(other) and abs(other - value) <= max_deviation_m:
+                break
+        else:
+            result[index] = math.inf
     return result

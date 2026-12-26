@@ -266,3 +266,14 @@ select adapter settings. `tools/start_real_runtime.sh` requires
 `SALUS_BATTERY_SERIAL_PORT` and maps that device into the runtime container.
 Simulation launches are unchanged. This composition has not been deployed on
 hardware as part of the battery backend change.
+
+## Selección del RS16
+
+El argumento de inicio `lidar_profile` en `real_mvp.launch.py` se reenvía a
+hardware y percepción. `tools/start_real_runtime.sh` acepta la variable
+`SALUS_LIDAR_PROFILE` con los mismos valores. El predeterminado `legacy`
+usa XYZI sin compensación. `enhanced` activa XYZIRT, compensación por punto
+y respaldo de anillos. El cambio requiere un nuevo arranque autorizado.
+Para revertir se selecciona `legacy` en el mismo punto de entrada.
+Los scripts de campo personalizados requieren verificar que reenvíen el
+argumento. No se cambia el perfil en caliente.

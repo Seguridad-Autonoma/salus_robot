@@ -7,7 +7,7 @@ find_package(Python3 REQUIRED COMPONENTS Development.Module)
 
 ament_python_install_package(${PROJECT_NAME})
 ament_get_python_install_dir(PYTHON_INSTALL_DIR)
-Python3_add_library(_radial_ground MODULE WITH_SOABI cpp/radial_ground.cpp)
+Python3_add_library(_radial_ground MODULE WITH_SOABI cpp/radial_ground.cpp cpp/deskew.cpp)
 target_compile_options(_radial_ground PRIVATE -O3 -ffp-contract=off)
 install(TARGETS _radial_ground LIBRARY DESTINATION "${PYTHON_INSTALL_DIR}/${PROJECT_NAME}")
 install(PROGRAMS scripts/cloud_normalizer scripts/scan_ground_filter scripts/scan_noise_filter
