@@ -1001,7 +1001,8 @@ def test_transit_rejoin_keeps_only_the_intended_corner_tangent():
 
 
 @pytest.mark.parametrize("cost,allowed", [(254, True), (253, False), (255, False), (0, False)])
-def test_failed_plan_requires_persistent_local_approach_obstruction(monkeypatch, cost, allowed):
+@pytest.mark.parametrize("health", ["new_goal_pending_path", "far_obstacle_persistent"])
+def test_failed_plan_requires_persistent_local_approach_obstruction(monkeypatch, cost, allowed, health):
     from salus_navigation.route_executor_node import RoutePhase
 
     point = RouteWaypoint(0., 0., 0., 36, map_x=0., map_y=0.)
@@ -1013,7 +1014,7 @@ def test_failed_plan_requires_persistent_local_approach_obstruction(monkeypatch,
         _observe_lookahead_checkpoint=Mock(), _event=Mock(), _arrival_dispatch_ns=9_000_000_000,
         _candidate_retry_at_ns=None, _collision_stop=False, _waypoint_bypass=None,
         _mission=SimpleNamespace(phase=RoutePhase.ACTIVE, parent_patrol_id="patrol"),
-        _path_health=SimpleNamespace(reason="new_goal_pending_path", stamp=SimpleNamespace(sec=10, nanosec=0)),
+        _path_health=SimpleNamespace(reason=health, stamp=SimpleNamespace(sec=10, nanosec=0)),
         _pose_sample_is_fresh=lambda: True, _pose_heading_deg=0., _pose_sample=SimpleNamespace(x=-10., y=0.),
         _recovery=SimpleNamespace(snapshot=lambda now: SimpleNamespace(attempt=0, reason="")),
         _begin_waypoint_bypass=Mock(return_value=True))
@@ -1030,6 +1031,9 @@ def test_failed_plan_requires_persistent_local_approach_obstruction(monkeypatch,
         assert not node._waypoint_occupancy.confirmed(key, now=stamp)
         if stamp == 10.:
             assert not preview(stamp)
+    node._nav_failure_code = ""
+    assert not preview(11.2)
+    node._nav_failure_code = "NO_VALID_PATH"
     assert preview(11.2) == allowed
     assert not preview(12.3)
     node._arrival_dispatch_ns += 1
@@ -1037,3 +1041,24 @@ def test_failed_plan_requires_persistent_local_approach_obstruction(monkeypatch,
     if allowed:
         node._begin_waypoint_bypass.assert_called_once_with(
             "NO_VALID_PATH", transit="PERSISTENT_APPROACH_BLOCKED")
+
+
+def test_held_approach_needs_fresh_persistent_evidence_after_target_disappears():
+    from salus_navigation.blocked_waypoint import held_approach
+
+    point = RouteWaypoint(0., 0., 0., 2, map_x=0., map_y=0.)
+    key = ('m', 0, 2)
+    evidence = WaypointOccupancy()
+
+    def check(stamp, cost):
+        return held_approach(evidence, key, point, (-10., 0.),
+                             grid((-1.25, .1, cost), stamp=stamp), stamp)
+
+    assert check(10., 254) == 'wait'
+    assert check(10.5, 255) == 'wait'
+    assert check(11., 254) == 'wait'
+    assert check(11.6, 254) == 'wait'
+    assert check(12.1, 254) == 'wait'
+    assert check(12.4, 254) == 'blocked'
+    assert check(12.7, 0) == 'clear'
+    assert check(13., 254) == 'wait'

@@ -107,6 +107,14 @@ class WaypointOccupancy:
                 and 0 <= now - self._received_at < 1.0)
 
 
+def held_approach(evidence, key, point, start, grid, now):
+    """Check the last metre again if a previously occupied target clears under hold."""
+    evidence.observe(key, approach_point(point, start), grid, received_at=now)
+    if evidence.cleared(key, now=now):
+        return "clear"
+    return "blocked" if evidence.ready_for_preview(key, now=now) else "wait"
+
+
 def bypass_checkpoint(route, chunk, occurrence, *, robot_xy, horizon_m, retain_suffix=False):
     """Start a provisional Nav2 request at the next real checkpoint.
 

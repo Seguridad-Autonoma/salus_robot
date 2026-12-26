@@ -23,7 +23,7 @@ from nav2_msgs.srv import ClearEntireCostmap
 
 from .blocked_waypoint import (
     TransitVisit, WaypointOccupancy, blocked_guide_count, bypass_checkpoint, transit_failure,
-    approach_point, eligible_checkpoint, next_checkpoint_occurrence, passage_guides,
+    approach_point, eligible_checkpoint, held_approach, next_checkpoint_occurrence, passage_guides,
 )
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
@@ -893,7 +893,8 @@ class RouteExecutorNode(Node):
                     self._approach_occupancy = WaypointOccupancy()
                     return
                 self._waypoint_occupancy.observe(key, point, grid, received_at=now)
-                if self._nav_failure_code == "NO_VALID_PATH":
+                if (self._nav_failure_code == "NO_VALID_PATH"
+                        and grid.stamp_s > getattr(self, "_plan_aborted_at", 0.)):
                     if (self._pose_sample_is_fresh() and eligible_checkpoint(point)
                             and point.map_x is not None and point.map_y is not None):
                         start = (self._pose_sample.x, self._pose_sample.y)
@@ -1264,6 +1265,9 @@ class RouteExecutorNode(Node):
             failure = str(failure_code or "")
             if result == "aborted":
                 self._nav_failure_code = failure or "NAV_ABORTED"
+                if failure == "NO_VALID_PATH":
+                    self._plan_aborted_at = self.get_clock().now().nanoseconds * 1e-9
+                    self._approach_occupancy = WaypointOccupancy()
                 return
             self._pause(f"navigation {result}")
 
@@ -1305,8 +1309,13 @@ class RouteExecutorNode(Node):
                 or self._pose_heading_deg is None):
             return False
         health = self._path_health
+        if blocked_approach and (reason != "NO_VALID_PATH" or self._nav_failure_code != reason):
+            return False
         if reason == "NO_VALID_PATH":
-            if health.reason not in ("new_goal_pending_path", "path_empty", "no_path"):
+            # An aborted action can leave the last active-path diagnosis in
+            # place. Only new lethal evidence on this approach can use it.
+            if (health.reason not in ("new_goal_pending_path", "path_empty", "no_path")
+                    and not (blocked_approach and health.reason == "far_obstacle_persistent")):
                 return False
         elif health.reason != reason:
             return False
@@ -1666,6 +1675,24 @@ class RouteExecutorNode(Node):
                     or self._waypoint_occupancy.cleared(job["key"], now=now)):
                 self._fail_waypoint_bypass("WAYPOINT_OCCUPANCY_UNCONFIRMED")
                 return
+            # A single boundary cell can disappear behind the truck.
+            # Keep the handshake deadline and require fresh, independent
+            # evidence before converting this single successor into transit.
+            if (not job.get("transit") and job.get("original_point") is not None
+                    and self._waypoint_occupancy.cleared(job["key"], now=now)
+                    and len(job["replacement"].waypoints) == 1
+                    and not self._collision_stop and self._mission.parent_patrol_id
+                    and self._pose_heading_deg is not None
+                    and 0 < hypot(pending[1].map_x - self._pose_sample.x,
+                                  pending[1].map_y - self._pose_sample.y) <= 18.):
+                state = held_approach(
+                    job.setdefault("access", WaypointOccupancy()), job["key"],
+                    job["original_point"], (self._pose_sample.x, self._pose_sample.y),
+                    self._guide_map[0], now)
+                if state == "wait":
+                    return
+                if state == "blocked":
+                    job["transit"] = "PERSISTENT_APPROACH_BLOCKED"
         if job["stage"] == "cancel":
             still_eligible = (
                 self._forward_bypass_allowed(job["key"]) if job.get("forward")
