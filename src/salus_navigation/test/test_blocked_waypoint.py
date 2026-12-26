@@ -119,8 +119,11 @@ def test_costmap_callback_reports_confirmed_occupancy_once(monkeypatch):
     assert all(call.args == (key,) for call in node._observe_lookahead_checkpoint.call_args_list)
 
 
-@pytest.mark.parametrize("transit", [None, "WAYPOINT_INSUFFICIENT_CLEARANCE"])
-def test_early_bypass_arms_timer_only_after_fresh_map(monkeypatch, transit):
+@pytest.mark.parametrize("transit, retain", [
+    (None, True), ("NO_VALID_PATH", True), ("WAYPOINT_INSUFFICIENT_CLEARANCE", False),
+    ("PLANNER_U_TURN", False), ("PERSISTENT_APPROACH_BLOCKED", False),
+])
+def test_early_bypass_arms_timer_only_after_fresh_map(monkeypatch, transit, retain):
     from salus_navigation.route_model import RouteChunk
 
     point = RouteWaypoint(0., 0., 0., 36, map_x=0., map_y=0.)
@@ -177,7 +180,7 @@ def test_early_bypass_arms_timer_only_after_fresh_map(monkeypatch, transit):
         node._waypoint_occupancy.ready_for_preview.return_value = True
     node._permit_timer.reset.assert_not_called()
     assert RouteExecutorNode._begin_waypoint_bypass(node, "", transit=transit)
-    assert select.call_args.kwargs["retain_suffix"] is (transit is None)
+    assert select.call_args.kwargs["retain_suffix"] is retain
     node._permit_timer.reset.assert_called_once_with()
     assert node._waypoint_bypass["stage"] == "cancel"
     assert node._waypoint_bypass["replacement"] is replacement

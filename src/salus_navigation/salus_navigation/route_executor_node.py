@@ -1344,7 +1344,9 @@ class RouteExecutorNode(Node):
         replacement = bypass_checkpoint(
             self._mission.prepared, self._chunk, occurrence,
             robot_xy=(self._pose.x, self._pose.y), horizon_m=self._nav_goal_horizon_m,
-            retain_suffix=early and occupied and not transit)
+            # Keep the next corner inside the window. TransitVisit still
+            # resolves the original visit only from odometry or its successor.
+            retain_suffix=early and ((occupied and not transit) or transit == "NO_VALID_PATH"))
         hold = self._early_hold if early and not forward else self._bypass_hold
         if replacement is None or not hold.service_is_ready():
             return False
