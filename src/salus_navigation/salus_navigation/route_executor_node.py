@@ -23,7 +23,7 @@ from nav2_msgs.srv import ClearEntireCostmap
 
 from .blocked_waypoint import (
     TransitVisit, WaypointOccupancy, blocked_guide_count, bypass_checkpoint, transit_failure,
-    approach_point, eligible_checkpoint, next_checkpoint_occurrence, passage_guide,
+    approach_point, eligible_checkpoint, next_checkpoint_occurrence, passage_guides,
 )
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
@@ -2803,7 +2803,7 @@ class RouteExecutorNode(Node):
         self._transit_hint.publish(hint)
 
     def _add_passage_guide(self, job, request):
-        """One planning-only pose. Keep the mission, its tracker and the terminal intact."""
+        """Planning-only poses. Keep the mission, its tracker and the terminal intact."""
         point = job["original_point"]
         goal = self._chunk.waypoints[0]
         grid, received = self._guide_map
@@ -2812,32 +2812,35 @@ class RouteExecutorNode(Node):
                 or not 0 <= now - grid.stamp_s < 1.
                 or not 0 <= self._steady_now() - received < 1.):
             return
-        guide = passage_guide(grid, point)
-        if guide is None:
+        guides = passage_guides(grid, point)
+        if not guides:
             return
-        x, y, yaw = guide
+        yaw = point.yaw_deg
         dx, dy = goal.map_x - point.map_x, goal.map_y - point.map_y
         length = hypot(dx, dy)
         if (length < 8. or dx*cos(radians(yaw)) + dy*sin(radians(yaw)) < .9*length
-                or not 2.5 < hypot(x-self._pose_sample.x, y-self._pose_sample.y)
-                <= self._nav_goal_horizon_m):
+                or any(not 2.5 < hypot(x-self._pose_sample.x, y-self._pose_sample.y)
+                       <= self._nav_goal_horizon_m for x, y in guides)
+                or (point.map_x-self._pose_sample.x)*cos(radians(yaw))
+                + (point.map_y-self._pose_sample.y)*sin(radians(yaw)) <= 6.):
             return
         # Map positions are authoritative. Interpolate the parallel LL arrays
         # in the local east/north frame of the same two converted checkpoints.
         scale = cos(radians(point.lat))
         if abs(scale) < 1e-6:
             return
-        offset = complex(x-point.map_x, y-point.map_y) / complex(dx, dy)
-        delta = offset * complex((goal.lon-point.lon)*scale, goal.lat-point.lat)
-        request.lat, request.lon = point.lat + delta.imag, point.lon + delta.real/scale
-        request.yaw_deg = yaw
-        for values, value in ((request.lats, request.lat), (request.lons, request.lon),
-                              (request.yaws_deg, yaw), (request.map_xs, x), (request.map_ys, y)):
-            values.insert(0, value)
+        for x, y in reversed(guides):
+            offset = complex(x-point.map_x, y-point.map_y) / complex(dx, dy)
+            delta = offset * complex((goal.lon-point.lon)*scale, goal.lat-point.lat)
+            request.lat, request.lon = point.lat + delta.imag, point.lon + delta.real/scale
+            request.yaw_deg = yaw
+            for values, value in ((request.lats, request.lat), (request.lons, request.lon),
+                                  (request.yaws_deg, yaw), (request.map_xs, x), (request.map_ys, y)):
+                values.insert(0, value)
         request.optional_prefix = True
         self._event(DiagnosticStatus.OK, "WAYPOINT_PASSAGE_GUIDE",
                     "temporary passage guide for held successor", input_index=job["key"][2],
-                    map_x=x, map_y=y, yaw_deg=yaw)
+                    poses_xy=json.dumps(guides), yaw_deg=yaw)
 
     def _send_confirmed_chunk(self, request, *, require_validated_path=False):
         rolling = getattr(self._chunk, "rolling", False)

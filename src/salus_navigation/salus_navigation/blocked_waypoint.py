@@ -204,7 +204,7 @@ class TransitVisit:
         return evidence if evidence.accepted else None
 
 
-def passage_guide(grid, point):
+def passage_guides(grid, point):
     """Midline of the nearest bounded, low-cost strip along the checkpoint tangent."""
     if (not .05 <= grid.resolution <= .25 or len(grid.data) != grid.width * grid.height
             or not all(math.isfinite(v) for v in (grid.origin_x, grid.origin_y,
@@ -243,11 +243,17 @@ def passage_guide(grid, point):
                     start = i
             elif start is not None:
                 if (i - start) * .25 >= .76:
-                    # Reserve half a sample on the obstacle side for the
-                    # front corner as the vehicle turns into the passage.
-                    choices.append(sign * (start + i - 1) * .125)
+                    choices.append(sign * (start + i - 2) * .125)
                 break
     if choices:
-        x, y = xy(4., min(choices, key=abs))
-        return x, y, point.yaw_deg
+        # Enter straight before the narrow section, then allow half a
+        # sample of extra offset for the front corner on the return curve.
+        side = min(choices, key=abs)
+        entry = xy(-6., side)
+        exit_xy = xy(4., side + math.copysign(.125, side))
+        for x, y in (entry, exit_xy):
+            cells = footprint_cells(grid, x, y, yaw, .35)
+            if not cells or max(cells) >= 253:
+                return None
+        return entry, exit_xy
     return None
