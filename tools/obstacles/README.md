@@ -7,6 +7,13 @@ sin instalar las bibliotecas de análisis. En modo corto inmediato, una cola
 ocupada devuelve 75 antes de cargar Shapely. Un ensayo admitido requiere
 Shapely antes de crear la salida o iniciar Gazebo.
 
+En un escritorio con el visor local instalado en
+`$SALUS_ROOT/tools/abrir-progreso-polo.sh`, la cola abre una sola ventana
+al preparar la primera ficha. La lista `queue.txt` de esa ficha distingue
+los casos actuales de los anteriores de la misma carpeta. Para ejecutar sin
+ventana, usar `SALUS_POLO_DISPLAY=false`. Cerrar el visor deja correr la cola.
+El visor es opcional y se ejecuta fuera del contenedor.
+
 ## Velocidad y reloj
 
 La batería pide **2×** sin variables de entorno. Para comparar a 1×, anteponé
@@ -229,6 +236,17 @@ partir de una trayectoria propuesta. El veredicto exige todos los puntos
 variantes con camión. Si falta la omisión, queda sin probar esa rama.
 Una intervención después del desvío puede ser protectora y a la vez
 impedir completar la misión. En cierre se exige bloqueo observado y reposo.
+
+El desvío de tránsito puede activarse tras un aborto completo por
+`NO_VALID_PATH` con evidencia persistente en la huella situada un metro
+antes del punto. Al analizar `PERSISTENT_APPROACH_BLOCKED`, comprobar
+por separado la aceptación del camino hacia el índice 3 bajo retención,
+la resolución de la visita pendiente por odometría o al acreditar el
+sucesor, y los créditos en orden de 3, 4 y 5. El 4 debe conservar la
+tangente de ruta al reanudar en esa vuelta si es un punto normal de
+orientación automática. Registrar la mayor pausa, el margen, los vetos
+de giro, la ventana inicial y el factor efectivo. Esta omisión por
+aproximación bloqueada sigue fallando el criterio de ocupación directa.
 
 La geometría local es una hipótesis de trabajo. Se emplea una caja de
 13 × 2,5 × 2 m con extremo este a 6,60 m y centro norte a 13,37 m.
