@@ -52,6 +52,8 @@ busy(){
     grep -Eq '^(ruby +.*(ign gazebo|gz sim)|gzserver |gz-sim-server|ign +.*gazebo|gz +.* sim |python3 +.*ros2 launch .*sim.*launch)' <<<"$jobs" ||
     grep -Eq '^(incident391final-|wait391-|ack-|nav100bench-|polo-|anticipacion-|salus-full-|salus-directed-|salus-control-)' <<<"$containers"
 }
+viewer=$root/tools/abrir-progreso-polo.sh
+manifest=
 run(){
     local name=$1
     if [[ $quick == true ]] && { busy || { sleep 4; busy; }; }; then short_busy; fi
@@ -59,6 +61,17 @@ run(){
     python3 tools/obstacles/fixture.py "$name" "$dir"
     git rev-parse HEAD > "$dir/sha"
     cp "$build"/polo.{commit,image} "$dir"
+    # Optional local desktop viewer. One manifest per invocation, even when
+    # output directories are reused. The viewer never owns the serial lock.
+    if [[ -x "$viewer" && ${SALUS_POLO_DISPLAY:-true} != false && -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]]; then
+        if [[ -z "$manifest" ]]; then
+            manifest="$dir/queue.txt"
+            printf '%s\n' "${dir##*/}" > "$manifest"
+            "$viewer" "$out" --queue "$manifest" "$$" "${#cases[@]}" || :
+        else
+            printf '%s\n' "${dir##*/}" >> "$manifest"
+        fi
+    fi
     echo "$(date -Is) En cola $dir"
     if [[ $quick != true ]]; then
         exec 9>>"$lock"
