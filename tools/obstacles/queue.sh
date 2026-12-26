@@ -52,7 +52,7 @@ busy(){
     grep -Eq '^(ruby +.*(ign gazebo|gz sim)|gzserver |gz-sim-server|ign +.*gazebo|gz +.* sim |python3 +.*ros2 launch .*sim.*launch)' <<<"$jobs" ||
     grep -Eq '^(incident391final-|wait391-|ack-|nav100bench-|polo-|anticipacion-|salus-full-|salus-directed-|salus-control-)' <<<"$containers"
 }
-viewer=$root/tools/abrir-progreso-polo.sh
+viewer=$PWD/tools/abrir-progreso-polo.sh
 manifest=
 run(){
     local name=$1
