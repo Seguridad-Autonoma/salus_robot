@@ -1390,8 +1390,8 @@ class RouteExecutorNode(Node):
             "key": key, "replacement": replacement, "stage": "cancel", "forward": forward,
             "early": early, "transit": transit,
             "original_point": pending[1], "reference": reference,
-            "passage": (occupied and getattr(self, "_clearance_rejected", False))
-            or transit == "PERSISTENT_APPROACH_BLOCKED",
+            "passage": ((occupied and getattr(self, "_clearance_rejected", False))
+                        or transit in ("PERSISTENT_APPROACH_BLOCKED", "WAYPOINT_INSUFFICIENT_CLEARANCE")),
             "original": (self._chunk, self._mission.target_index, self._mission.loop_iteration),
             "started_at": now, "costmap_age_s": costmap_age_s,
             "original_successor_yaw_deg": successor_yaw_deg,
