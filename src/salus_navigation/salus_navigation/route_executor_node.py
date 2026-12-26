@@ -975,8 +975,6 @@ class RouteExecutorNode(Node):
         self._path_health = message
         if candidate_rejected(message.reason):
             self._candidate_rejection = message.reason
-            if message.reason == "candidate_invalid:clearance_degraded":
-                self._clearance_rejected = True
         elif message.state == PathHealth.KEEP_PATH:
             self._candidate_rejection = ""
 
@@ -1390,8 +1388,8 @@ class RouteExecutorNode(Node):
             "key": key, "replacement": replacement, "stage": "cancel", "forward": forward,
             "early": early, "transit": transit,
             "original_point": pending[1], "reference": reference,
-            "passage": ((occupied and getattr(self, "_clearance_rejected", False))
-                        or transit in ("PERSISTENT_APPROACH_BLOCKED", "WAYPOINT_INSUFFICIENT_CLEARANCE")),
+            "passage": occupied or transit in (
+                "PERSISTENT_APPROACH_BLOCKED", "WAYPOINT_INSUFFICIENT_CLEARANCE"),
             "original": (self._chunk, self._mission.target_index, self._mission.loop_iteration),
             "started_at": now, "costmap_age_s": costmap_age_s,
             "original_successor_yaw_deg": successor_yaw_deg,
@@ -2429,7 +2427,6 @@ class RouteExecutorNode(Node):
         )
         self._nav_failure_code = ""
         self._candidate_rejection = ""
-        self._clearance_rejected = False
         self._target_offset = len(self._chunk.waypoints) - 1
         self._recovery_checkpoint_reached = False
         approach_xy = None
