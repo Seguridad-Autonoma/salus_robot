@@ -306,3 +306,32 @@ def test_optional_prefix_requires_real_destination_and_preserves_its_retries():
         result = policy.observe(replace(failure, optional_prefix=False, now_s=10.*attempt))
         assert result.action == RecoveryAction.BEGIN_RETRY
         assert result.attempt == attempt
+
+
+@pytest.mark.parametrize("clear,stale,expected", [
+    (True, False, [4.]), (True, True, [4., 22.]), (False, False, [4., 22.]),
+])
+def test_clearance_retry_preserves_near_checkpoint_before_narrow_section(rover, clear, stale, expected):
+    from types import SimpleNamespace
+    from salus_navigation.route_chunker import next_start
+
+    first = RouteWaypoint(-31.4, -64.2, 0., 1, map_x=4., map_y=0.)
+    second = RouteWaypoint(-31.4, -64.1, 0., 2, map_x=22., map_y=0.)
+    points = (first, second)
+    rover._mission.prepared = PreparedRoute(points, True, 2, 35., 60., 5)
+    rover._mission.parent_patrol_id = "patrol"
+    rover._chunk = RouteChunk(points, 0, 1, 0, (0, 0))
+    rover._early_occupied_bypass = True
+    rover._pose_sample = SimpleNamespace(x=0., y=0.)
+    rover._pose_sample_is_fresh = lambda: True
+    rover._waypoint_occupancy = Mock()
+    rover._waypoint_occupancy.cleared.return_value = clear
+    rover._waypoint_occupancy.confirmed.return_value = False
+    rover._guide_map = (SimpleNamespace(stamp_s=rover.get_clock().now().nanoseconds * 1e-9),
+                        0. if stale else 1.)
+    start_recovery(rover)
+    tick(rover, 1.2)
+    assert list(rover._set_goal.call_async.call_args.args[0].map_xs) == expected
+    assert rover._chunk.start == rover._mission.target_index == 0
+    assert next_start(rover._mission.prepared, rover._chunk) == len(expected) % 2
+    assert not rover._reached_occurrences

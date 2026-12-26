@@ -2093,6 +2093,31 @@ class RouteExecutorNode(Node):
                 pending = replace(pending, waypoints=pending.waypoints[first_key:])
                 replan_only = True
             clearance_cut = len(original.waypoints) - len(pending.waypoints) > credited_cut
+            # A later bottleneck must not cost us a nearby clear visit.
+            # Shorten only the retry, keeping the original route and lap.
+            prefix = len(original.waypoints) - len(pending.waypoints)
+            nearby = False
+            if (decision.reason == "candidate_invalid:clearance_degraded"
+                    and getattr(self, "_early_occupied_bypass", False)
+                    and self._mission.parent_patrol_id and not self._collision_stop
+                    and not pending.rolling and len(pending.waypoints) > 1
+                    and eligible_checkpoint(pending.waypoints[0])
+                    and self._pose_sample_is_fresh() and self._guide_map):
+                grid, received = self._guide_map
+                now = self._steady_now()
+                key = (self._mission.mission_id, pending.iteration, pending.waypoints[0].input_index)
+                if (0 <= now - received < 1.
+                        and 0 <= self.get_clock().now().nanoseconds * 1e-9 - grid.stamp_s < 1.
+                        and self._waypoint_occupancy.cleared(key, now=now)):
+                    route = self._mission.prepared
+                    start = (original.start + prefix) % len(route.waypoints)
+                    short = limit_chunk_to_horizon(
+                        route, replace(pending, start=start),
+                        robot_xy=(self._pose_sample.x, self._pose_sample.y),
+                        max_goal_distance_m=8.)
+                    if short and len(short.waypoints) == 1:
+                        pending = short
+                        nearby = True
             if (decision.reason == "NO_VALID_PATH" and getattr(self, "_early_occupied_bypass", False)
                     and self._mission.parent_patrol_id and pending.waypoints
                     and eligible_checkpoint(pending.waypoints[0])):
@@ -2127,14 +2152,15 @@ class RouteExecutorNode(Node):
                     retry_checkpoint_occurrences=json.dumps(
                         [[iteration, index] for _, index, iteration
                          in pending.checkpoint_occurrences]),
-                    trim_reason=("synthetic_prefix_no_path" if clearance_cut and decision.reason == "NO_VALID_PATH" else
+                    trim_reason=("nearby_clear_checkpoint" if nearby else
+                                 "synthetic_prefix_no_path" if clearance_cut and decision.reason == "NO_VALID_PATH" else
                                  "synthetic_prefix_clearance" if clearance_cut else
                                  "consecutive_credited_checkpoints" if credited_cut else
                                  "no_consecutive_credit"))
 
         if replan_only:
             # Preserve obstacle observations and the pending checkpoint.
-            self._dispatch_retry(pending, len(original.waypoints), require_validated_path=True)
+            self._dispatch_retry(pending, prefix + len(pending.waypoints), require_validated_path=True)
 
     def _check_recovery_clears(self) -> None:
         job = self._recovery_clears
