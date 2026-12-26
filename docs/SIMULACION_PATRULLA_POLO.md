@@ -1,6 +1,20 @@
 # Patrulla Sencilla Polo en Gazebo y RViz
 
-Guía actualizada el 18/12/2026. Desde una terminal del escritorio de SALUS, iniciá la ruta guardada de 51 puntos con un Rover virtual. La simulación corre aislada con Docker, red deshabilitada, ROS 2 Humble en dominio 118 y reloj simulado. La Jetson puede estar apagada.
+Guía actualizada el 26/12/2026. Desde una terminal del escritorio de SALUS, iniciá la ruta guardada de 51 puntos con un Rover virtual. La simulación corre aislada con Docker, red deshabilitada, ROS 2 Humble en dominio 118 y reloj simulado. La Jetson puede estar apagada.
+
+## Qué monitor usa cada simulación
+
+La patrulla de esta guía usa el monitor de colisión de la imagen. La
+[batería de obstáculos](../tools/obstacles/README.md#monitor-de-colisión-y-rearranque)
+también lo usa por defecto. Solo esa batería admite seleccionar el ensayo
+de rearranque lateral de Polo con `SALUS_POLO_OUTER_DIR`. Usá la variable
+en la orden concreta del ensayo. El lanzador de la patrulla habitual rechaza
+esa opción. El factor de reloj es independiente del monitor elegido.
+
+Para investigar un bloqueo en `slow_zone`, seguí la comparación de la batería
+y guardá las marcas de carga, la orden final y la velocidad medida. La
+[variante de campo](../tools/experiments/outer_slowdown/README.md#prueba-supervisada-de-campo)
+requiere señales adicionales y se prepara por separado.
 
 ## Referencia consolidada de Polo del 18/12/2026
 

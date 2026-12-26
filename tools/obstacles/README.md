@@ -21,6 +21,8 @@ El lanzador admite `POLO_VENV` y comparte la misma ventana con las colas directa
 Para consultar una campaña existente, ejecutar
 `tools/progreso-polo.py /ruta/a/la/campaña`.
 
+Antes de comparar bloqueos junto a una pared, verificá [qué monitor se cargó](#monitor-de-colisión-y-rearranque).
+
 ## Velocidad y reloj
 
 La batería pide **2×** sin variables de entorno. Para comparar a 1×, anteponé
@@ -149,6 +151,67 @@ bash tools/nav_eval.sh obstacles "$out/build" "$out/runs" all 2>&1 | tee -a "$ou
 | reingreso_wp2_cara, reingreso_wp2_extremo, reingreso_wp2_retraido | Sensibilidad a la superficie visible y la posición lateral |
 | reingreso_wp2_cierre | Barrera transversal sin salida |
 | reingreso_wp2_cara_cierre | Camión en WP1 y barrera creada al acreditar WP2 |
+
+## Monitor de colisión y rearranque
+
+Por defecto, la batería usa el **monitor de la imagen**. El ensayo de
+rearranque de [#434](https://github.com/Seguridad-Autonoma/salus_robot/pull/434)
+requiere `SALUS_POLO_OUTER_DIR` incluso si el checkout ya incluye el cambio.
+La selección es independiente del factor de reloj.
+
+En Polo, si la pared lateral entra en `slow_zone`, una solicitud de 1,333 m/s
+puede quedar en 1,00 m/s tras aplicar el factor 0,75. Si el robot ya se
+detuvo, esa orden queda por debajo de los 1,20 m/s que exige el rearranque.
+Esto puede ocurrir aunque el plan sea válido.
+
+El [ensayo de Polo](../experiments/outer_slowdown/README.md#regla) puede
+proponer 1,20 m/s en esa zona al retomar un giro tras haber avanzado.
+Exige reposo, odometría reciente y retornos exteriores al giro, fuera de
+la envolvente prevista. Un salto de más de 100 ms entre sellos de odometría
+borra el avance previo. Aunque lleguen muestras recientes en reposo, hace
+falta registrar avance otra vez. Los demás polígonos y el árbitro conservan
+el veto.
+La [variante de campo](../experiments/outer_slowdown/README.md#prueba-supervisada-de-campo)
+exige además telemetría y dirección medidas. Su preparación automática en
+[#435](https://github.com/Seguridad-Autonoma/salus_robot/pull/435) no cambia
+el monitor de Gazebo.
+
+Antes de atribuir un bloqueo a la zona exterior, buscá el polígono activo
+en `full.log`. Por ejemplo, `critical_slow_zone` aplica el factor 0,4375 y
+puede llevar 1,20 m/s a 0,525 m/s. El ensayo exterior conserva esa reducción.
+Un rechazo por `clearance_degraded` durante la planificación exige revisar
+el camino y su margen, aunque el robot también termine detenido.
+
+Para comparar, usá el mismo build, mapa y factor de reloj. Prepará y
+verificá el par de binarios según la [receta del ensayo](../experiments/outer_slowdown/README.md#reproducción).
+Si ya tenés el build de la sección anterior, seguí la receta solo hasta
+`check.sh`. Usá `OUT` para el directorio que contiene los binarios en
+`outer/` y conservá `out` para la campaña. Ejecutá las dos colas desde
+el mismo checkout limpio.
+
+```bash
+env -u SALUS_POLO_OUTER_DIR SALUS_TEST_RTF=2 bash tools/nav_eval.sh obstacles "$out/build" "$out/control" ancho60
+SALUS_POLO_OUTER_DIR="${OUT:?}/outer" SALUS_TEST_RTF=2 bash tools/nav_eval.sh obstacles "$out/build" "$out/exterior" ancho60
+```
+
+En cada carpeta de intento comprobá tres cosas.
+
+1. **Carga.** La variante deja las dos sumas en `outer.sha256` y el mensaje
+   `Polo trial: slow_zone restart only 1.20` en `full.log`. El control con
+   el monitor de la imagen carece de ambas marcas. Si faltan registros o
+   se contradicen, revisá el arranque antes de comparar.
+2. **Intervención.** `POLO_OUTER_RESTART` en `full.log` identifica una
+   propuesta. La variante puede estar cargada sin intervenir. Usá el tiempo
+   ROS de la marca para contrastar `/cmd_vel`, `/cmd_vel_safe`, `final` y
+   la velocidad de `truth` en `archive/signals.jsonl`. Si el árbitro registra
+   `BYPASS_RESTART` con `reason=restart_below_minimum`, la orden recibida
+   quedó por debajo del mínimo para liberar la retención. Los sellos de
+   `odom_local` son los que recibió el observador. Un hueco en esa serie
+   es un indicio y requiere confirmación en el monitor.
+3. **Resultado.** Revisá `status` y, en `result.json`, el RTF efectivo,
+   los puntos acreditados y omitidos, la separación y la clasificación.
+   Distinguí un rearranque observado de una misión completa. Si el intento
+   no llegó al bloqueo, no demuestra que el rearranque esté resuelto.
 
 ## Diagnóstico y conservación
 
