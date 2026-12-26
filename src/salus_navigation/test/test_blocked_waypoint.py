@@ -1003,7 +1003,7 @@ def test_transit_rejoin_keeps_only_the_intended_corner_tangent():
 
 
 @pytest.mark.parametrize("cost,allowed", [(254, True), (253, False), (255, False), (0, False)])
-@pytest.mark.parametrize("health", ["new_goal_pending_path", "far_obstacle_persistent"])
+@pytest.mark.parametrize("health", ["new_goal_pending_path", "far_obstacle_persistent", "clearance_degraded"])
 def test_failed_plan_requires_persistent_local_approach_obstruction(monkeypatch, cost, allowed, health):
     from salus_navigation.route_executor_node import RoutePhase
 

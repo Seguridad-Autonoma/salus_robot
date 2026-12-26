@@ -221,7 +221,8 @@ def transit_failure(reason, previous, attempt):
 class TransitVisit:
     """A provisional detour can credit the original point only from later odometry."""
 
-    def __init__(self, key, point, successor, reason, released_s, max_age_s):
+    def __init__(self, key, point, successor, reason, released_s, max_age_s, *, guided=False):
+        self.guide_point = point if guided else None
         self.key = key
         self.successor = successor
         self.reason = reason

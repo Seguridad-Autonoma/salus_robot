@@ -296,6 +296,11 @@ def test_optional_prefix_preserves_direct_tree_guards_and_controller_recovery():
     optional = ElementTree.parse(config / "navigation_optional_prefix.xml").getroot()
     for name in ("NavigateThroughPosesRecovery", "StablePathThroughPosesPlanning"):
         normal.find(f".//*[@name='{name}']").set("number_of_retries", "0")
+    # Only the optional guide tree tracks the entry closer to its centre.
+    pruning = optional.find(".//RemovePassedGoals")
+    assert pruning.get("radius") == "1.2"
+    assert normal.find(".//RemovePassedGoals").get("radius") == "2.5"
+    pruning.set("radius", "2.5")
     sequence = optional.find(".//*[@name='ComputeHealthyPathThroughPoses']")
     assert sequence[0].tag == "CheckRouteGuides" and sequence[1].tag == "TracePlanning"
     sequence.remove(sequence[0])

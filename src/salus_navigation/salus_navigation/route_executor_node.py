@@ -1316,7 +1316,8 @@ class RouteExecutorNode(Node):
             # An aborted action can leave the last active-path diagnosis in
             # place. Only new lethal evidence on this approach can use it.
             if (health.reason not in ("new_goal_pending_path", "path_empty", "no_path")
-                    and not (blocked_approach and health.reason == "far_obstacle_persistent")):
+                    and not (blocked_approach and health.reason in (
+                        "far_obstacle_persistent", "clearance_degraded"))):
                 return False
         elif health.reason != reason:
             return False
@@ -1803,7 +1804,8 @@ class RouteExecutorNode(Node):
                     self._mission.rejoin_tangent = (lap + int(start == 0), start)
                 self._transit_visit = TransitVisit(
                     job["key"], job["original_point"], (route_id, lap, following),
-                    reason, stamp * 1e-9, self._route_progress_pose_max_age_s)
+                    reason, stamp * 1e-9, self._route_progress_pose_max_age_s,
+                    guided=job.get("passage") and not job.get("reference"))
             else:
                 self._record_skip(job["key"], self._chunk.waypoints[0].input_index, reason)
             self._event(
@@ -2864,9 +2866,8 @@ class RouteExecutorNode(Node):
             hint.poses.append(pose)
         self._transit_hint.publish(hint)
 
-    def _add_passage_guide(self, job, request):
+    def _add_passage_guide(self, point, request):
         """Planning-only poses. Keep the mission, its tracker and the terminal intact."""
-        point = job["original_point"]
         goal = self._chunk.waypoints[0]
         grid, received = self._guide_map
         now = self.get_clock().now().nanoseconds / 1e9
@@ -2881,7 +2882,7 @@ class RouteExecutorNode(Node):
         dx, dy = goal.map_x - point.map_x, goal.map_y - point.map_y
         length = hypot(dx, dy)
         if (length < 8. or dx*cos(radians(yaw)) + dy*sin(radians(yaw)) < .9*length
-                or any(not 2.5 < hypot(x-self._pose_sample.x, y-self._pose_sample.y)
+                or any(not 1.2 < hypot(x-self._pose_sample.x, y-self._pose_sample.y)
                        <= self._nav_goal_horizon_m for x, y in guides)
                 or (point.map_x-self._pose_sample.x)*cos(radians(yaw))
                 + (point.map_y-self._pose_sample.y)*sin(radians(yaw)) <= 4.):
@@ -2901,7 +2902,7 @@ class RouteExecutorNode(Node):
                 values.insert(0, value)
         request.optional_prefix = True
         self._event(DiagnosticStatus.OK, "WAYPOINT_PASSAGE_GUIDE",
-                    "temporary passage guide for held successor", input_index=job["key"][2],
+                    "temporary passage guide for successor", input_index=point.input_index,
                     poses_xy=json.dumps(guides), yaw_deg=yaw)
 
     def _send_confirmed_chunk(self, request, *, require_validated_path=False):
@@ -2982,15 +2983,22 @@ class RouteExecutorNode(Node):
             self._candidate_goal_deadline_s = self._steady_now() + self._retry_goal_timeout_s
             request.dispatch_deadline_steady_ns = int(self._candidate_goal_deadline_s * 1e9)
         job = getattr(self, "_waypoint_bypass", None)
+        visit = getattr(self, "_transit_visit", None)
         if (job and job.get("early") and not job.get("reverted")
                 and self._chunk is job.get("replacement")):
             job["dispatch_epoch"] = epoch
             job.pop("admitted_terminal", None)
             if (job.get("passage") and len(self._chunk.waypoints) == 1
                     and not job.get("reference") and self._guide_map is not None):
-                self._add_passage_guide(job, request)
+                self._add_passage_guide(job["original_point"], request)
             if job.get("transit"):
                 self._publish_transit_hint(job)
+        elif (require_validated_path and not job and visit and visit.guide_point
+              and len(self._chunk.waypoints) == 1 and self._guide_map is not None
+              and visit.successor == (self._mission.mission_id, self._chunk.iteration,
+                                      self._chunk.waypoints[0].input_index)):
+            # Recompute on fresh geometry. Never carry old guide coordinates across retries.
+            self._add_passage_guide(visit.guide_point, request)
         self._arrival_dispatch_ns = self.get_clock().now().nanoseconds
         self._arrival_plan_ns = None
         self._arrival_measurement = None

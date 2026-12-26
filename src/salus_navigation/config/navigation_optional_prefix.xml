@@ -5,7 +5,7 @@
         <RateController hz="2.0">
           <RecoveryNode number_of_retries="0" name="StablePathThroughPosesPlanning">
             <ReactiveSequence name="TrackPassedGoalsWhileFollowing">
-              <RemovePassedGoals input_goals="{goals}" output_goals="{goals}" radius="2.5" global_frame="map" robot_base_frame="base_footprint"/>
+              <RemovePassedGoals input_goals="{goals}" output_goals="{goals}" radius="1.2" global_frame="map" robot_base_frame="base_footprint"/>
             <Fallback name="KeepOrReplanPathThroughPoses">
               <ReactiveSequence name="KeepHealthyPathThroughPoses">
                 <Inverter><GlobalUpdatedGoal/></Inverter>

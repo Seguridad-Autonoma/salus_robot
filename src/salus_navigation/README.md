@@ -467,6 +467,26 @@ primero. `optional_prefix_bt` es la ruta del XML para guías prescindibles
 (cadena vacía fuera del perfil). Ver [parámetros y reversión](../../docs/runbooks/real-mvp.md)
 y [escenario de prueba](../../docs/SIMULACION_PATRULLA_POLO.md).
 
+### Guías de paso y reintento de aproximación
+
+En un desvío ya autorizado por ocupación, acceso bloqueado, margen o bucle de
+planificación se comprueba también la huella un metro antes del paso. Se elige
+la franja más cercana con acceso, entrada y salida válidos. En el árbol de
+prefijo opcional, Nav2 retira las poses intermedias a 1,2 m para conservar
+la guía durante la aproximación. Esto también aplica a los demás prefijos
+opcionales. Los árboles normales y el radio de llegada de la misión conservan
+2,5 m. Un reintento de tránsito al mismo sucesor puede volver a calcular las
+guías con datos actuales. Una trayectoria con margen degradado no acredita
+ocupación. Tras un aborto sin camino, la comprobación exige evidencia letal
+persistente en el acceso y posterior al aborto.
+
+En el primer reintento por margen, si se acaba de acreditar una visita normal
+y la siguiente está a más de 18 m, se puede terminar el reintento en un punto
+sintético del tramo, a lo sumo a 8 m del robot. Se exige un mapa reciente,
+huella libre, misma vuelta y distancia suficiente para volver a comprobar
+la visita al llegar. El punto no acredita visitas ni modifica la ruta.
+El ejecutor solicita validación normal del camino antes del avance.
+
 ### Validación de salida durante el salto anticipado
 
 El ejecutor renueva la autorización de una única retención a 40 Hz mientras
