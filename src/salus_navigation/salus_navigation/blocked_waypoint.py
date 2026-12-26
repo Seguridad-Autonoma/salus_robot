@@ -253,13 +253,14 @@ def passage_guides(grid, point):
                 if (i - start) * .25 >= .76:
                     choices.append(sign * (start + i - 2) * .125)
                 break
-    if choices:
-        # A parallel segment keeps both corners centered on replans.
-        side = min(choices, key=abs)
+    for side in sorted(choices, key=abs):
         entry, exit_xy = xy(-4., side), xy(4., side)
-        for x, y in (entry, exit_xy):
+        # A low-cost strip can start behind an obstacle. Check the metre
+        # before entry too, then try the other side if access is blocked.
+        for x, y in (xy(-5., side), entry, exit_xy):
             cells = footprint_cells(grid, x, y, yaw, .35)
             if not cells or max(cells) >= 253:
-                return None
-        return entry, exit_xy
+                break
+        else:
+            return entry, exit_xy
     return None

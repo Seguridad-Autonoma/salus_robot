@@ -22,6 +22,26 @@ def test_center_bounded_opening_without_changing_checkpoint(side):
     assert point.key and point.map_y == 0.
 
 
+@pytest.mark.parametrize("side", [-1, 1])
+@pytest.mark.parametrize("cost", [253, 254, 255])
+def test_passage_checks_access_before_choosing_nearest_strip(side, cost):
+    point = RouteWaypoint(0., 0., 0., 2, map_x=0., map_y=0.)
+    grid = passage(lambda y: 254 if abs(y) < .5 or not -3. < y*side < 2.5 else 0)
+    assert passage_guides(grid, point)[0] == pytest.approx((-4., 1.5 * side))
+
+    # An obstacle just before the first guide lies outside the parallel strip.
+    cells = bytearray(grid.data)
+    col = int((-5. - grid.origin_x) / grid.resolution)
+
+    def block_access(y):
+        row = int((y - grid.origin_y) / grid.resolution)
+        cells[row * grid.width + col] = cost
+        return passage_guides(replace(grid, data=bytes(cells)), point)
+
+    assert block_access(1.5 * side) == ((-4., -1.75 * side), (4., -1.75 * side))
+    assert block_access(-1.75 * side) is None
+
+
 @pytest.mark.parametrize("cost", [0, 100, 254, 255])
 def test_no_guide_for_open_space_unknown_closed_or_too_narrow(cost):
     point = RouteWaypoint(0., 0., 0., 2, map_x=0., map_y=0.)
