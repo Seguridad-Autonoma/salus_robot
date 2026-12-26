@@ -79,6 +79,11 @@ autoridad de velocidad.
   original. Conserva ese checkpoint y todas las metas posteriores. Usa el
   presupuesto habitual de tres intentos, conserva el costmap y exige un plan
   validado antes de dar por recuperada la navegación.
+  En el perfil real y en la simulación con retención de colisión, el
+  controlador debe haber adoptado un plan posterior al despacho del reintento.
+  La evaluación favorable debe tener un sello igual o posterior al del plan.
+  Esto evita anunciar recuperación al reevaluar el camino anterior durante
+  una limpieza del mapa. La simulación básica carece de este observador.
   Si Nav2 aborta después de que `planner_server` informó que no pudo crear un
   plan para ese goal, `failure_code=NO_VALID_PATH` identifica ese diagnóstico
   y `blocked_reason_text` indica al operador que revise el camino. Un aborto

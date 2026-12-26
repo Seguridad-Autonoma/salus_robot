@@ -288,6 +288,9 @@ class RouteExecutorNode(Node):
         if not 0.0 < self._route_progress_pose_max_age_s <= 2.0:
             raise ValueError("route_progress_pose_max_age_s must be in (0, 2]")
         simulated = bool(self.get_parameter("use_sim_time").value)
+        # The real core always installs WaypointGoalChecker. In integration_sim
+        # the collision hold enables both that checker and waypoint evidence.
+        self._require_retry_adoption = not simulated or self._waypoint_occupancy_enabled
         sim_rolling = self.declare_parameter("sim_rolling_horizon", False).value
         real_rolling = self.declare_parameter("real_rolling_horizon", False).value
         if real_rolling and not simulated and not self.get_parameter("require_fresh_route_start_pose").value:
@@ -1093,12 +1096,17 @@ class RouteExecutorNode(Node):
 
     def _retry_path_validated(self, now: float) -> bool:
         health = self._path_health
-        return (
-            health is not None and health.state == PathHealth.KEEP_PATH
-            and health.checked_samples > 0
-            and health.stamp.sec * 1_000_000_000 + health.stamp.nanosec > self._candidate_retry_at_ns
-            and self._path_inputs_reason(now) == "inputs_fresh"
-        )
+        if health is None or health.state != PathHealth.KEEP_PATH or health.checked_samples <= 0:
+            return False
+        stamp = health.stamp.sec * 1_000_000_000 + health.stamp.nanosec
+        if self._require_retry_adoption:
+            # A costmap clear can make the previous path look healthy again.
+            plan = self._arrival_plan_ns
+            dispatch = self._arrival_dispatch_ns
+            if (plan is None or dispatch is None
+                    or not self._candidate_retry_at_ns <= dispatch < plan <= stamp):
+                return False
+        return stamp > self._candidate_retry_at_ns and self._path_inputs_reason(now) == "inputs_fresh"
 
     def _on_arrival_evidence(self, message: WaypointArrival) -> None:
         if message.header.frame_id != "map":

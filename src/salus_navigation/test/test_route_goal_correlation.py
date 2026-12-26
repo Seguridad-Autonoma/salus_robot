@@ -98,3 +98,48 @@ def test_shared_waypoint_arrival_rejects_stale_or_unrelated_evidence():
     record(confirmed, route._arrival_plan_ns)
     assert RouteExecutorNode._shared_arrival_pose(route) == (8., 0.)
     assert RouteExecutorNode._shared_arrival_pose(route) is None
+
+
+def test_retry_requires_health_for_a_newly_adopted_plan():
+    from types import SimpleNamespace
+
+    from salus_interfaces.msg import PathHealth
+    from salus_navigation.route_executor_node import RouteExecutorNode
+
+    health = PathHealth(state=PathHealth.KEEP_PATH, reason="path_healthy", checked_samples=73)
+    health.stamp.sec = 115
+    route = SimpleNamespace(
+        _path_health=health, _path_inputs_reason=lambda now: "inputs_fresh",
+        _require_retry_adoption=True, _candidate_retry_at_ns=96_000_000_000,
+        _arrival_dispatch_ns=97_000_000_000, _arrival_plan_ns=None,
+    )
+    validate = RouteExecutorNode._retry_path_validated
+    # Clearing the map can make an older plan look healthy again.
+    for stamp in (None, 7, 96, 97, 116):
+        route._arrival_plan_ns = None if stamp is None else stamp * 10**9
+        assert not validate(route, 115.)
+    route._arrival_plan_ns = 115_000_000_000
+    assert validate(route, 115.)
+    health.checked_samples = 0
+    assert not validate(route, 115.)
+    health.checked_samples = 73
+    route._path_inputs_reason = lambda now: "COSTMAP_STALE"
+    assert not validate(route, 115.)
+
+
+def test_retry_without_observed_controller_keeps_existing_simulation_contract():
+    from types import SimpleNamespace
+
+    from salus_interfaces.msg import PathHealth
+    from salus_navigation.route_executor_node import RouteExecutorNode
+
+    health = PathHealth(state=PathHealth.KEEP_PATH, checked_samples=1)
+    health.stamp.sec = 2
+    route = SimpleNamespace(
+        _path_health=health, _path_inputs_reason=lambda now: "inputs_fresh",
+        _require_retry_adoption=False, _candidate_retry_at_ns=1_000_000_000,
+        _arrival_plan_ns=None,
+    )
+    assert RouteExecutorNode._retry_path_validated(route, 2.)
+    health.stamp.sec = 1
+    assert not RouteExecutorNode._retry_path_validated(route, 2.)

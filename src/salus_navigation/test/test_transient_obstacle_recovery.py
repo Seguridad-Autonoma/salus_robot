@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 import rclpy
-from salus_interfaces.msg import NavTelemetry, PathHealth
+from salus_interfaces.msg import NavTelemetry, PathHealth, WaypointArrival
 from salus_interfaces.srv import SetNavGoalLL
 
 from salus_navigation.route_executor_node import RouteExecutorNode
@@ -68,6 +68,13 @@ def tick(node, now, input_reason="inputs_fresh"):
     node._tick_recovery()
 
 
+def adopt_plan(node):
+    evidence = WaypointArrival(kind=WaypointArrival.PLAN_ADOPTED)
+    evidence.header.frame_id = "map"
+    evidence.plan_stamp = node.get_clock().now().to_msg()
+    node._on_arrival_evidence(evidence)
+
+
 def accept_request(node, event_floor):
     response = Future()
     response.set_result(SetNavGoalLL.Response(ok=True, goal_event_id=event_floor))
@@ -94,7 +101,13 @@ def test_obstacle_removed_after_first_retry(rover):
     accept_request(rover, 4)
     rover._on_path_health(path_health(rover, "path_healthy", healthy=True))
     tick(rover, 2.5)
-    assert rover._recovery.snapshot(2.5).state.value == "CLEAR"
+    assert rover._recovery.snapshot(2.5).state.value == "RECOVERING"
+    adopt_plan(rover)
+    tick(rover, 2.6)
+    assert rover._recovery.snapshot(2.6).state.value == "RECOVERING"
+    rover._on_path_health(path_health(rover, "path_healthy", healthy=True))
+    tick(rover, 2.7)
+    assert rover._recovery.snapshot(2.7).state.value == "CLEAR"
     assert rover._mission.reached == 0
     rover._cancel_goal.call_async.assert_not_called()
 
@@ -233,6 +246,7 @@ def test_clearance_retry_omits_only_generated_point(rover, accept_last):
         assert rover._mission.reached == 0
         accept_request(rover, 2 * attempt)
         if accept_last and attempt == 4:
+            adopt_plan(rover)
             rover._on_path_health(path_health(rover, "path_healthy", healthy=True))
             tick(rover, 4.9)
         else:
