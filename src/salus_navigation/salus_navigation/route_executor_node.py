@@ -2846,7 +2846,7 @@ class RouteExecutorNode(Node):
                 or any(not 2.5 < hypot(x-self._pose_sample.x, y-self._pose_sample.y)
                        <= self._nav_goal_horizon_m for x, y in guides)
                 or (point.map_x-self._pose_sample.x)*cos(radians(yaw))
-                + (point.map_y-self._pose_sample.y)*sin(radians(yaw)) <= 6.):
+                + (point.map_y-self._pose_sample.y)*sin(radians(yaw)) <= 4.):
             return
         # Map positions are authoritative. Interpolate the parallel LL arrays
         # in the local east/north frame of the same two converted checkpoints.

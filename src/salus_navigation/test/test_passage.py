@@ -17,8 +17,8 @@ def test_center_bounded_opening_without_changing_checkpoint(side):
     point = RouteWaypoint(0., 0., 0., 2, map_x=0., map_y=0.)
     grid = passage(lambda y: 254 if -.5 <= y*side < .5 or y*side >= 2.5 else 0)
     guide = passage_guides(grid, point)
-    assert guide[0] == pytest.approx((-6., 1.5 * side))
-    assert guide[1] == pytest.approx((4., 1.625 * side))
+    assert guide[0] == pytest.approx((-4., 1.5 * side))
+    assert guide[1] == pytest.approx((4., 1.5 * side))
     assert point.key and point.map_y == 0.
 
 
@@ -51,7 +51,7 @@ def test_request_preserves_successor_and_limits_guide_to_fresh_map():
     assert list(request.map_xs) == [20.]
     node._guide_map = (grid, 10.)
     RouteExecutorNode._add_passage_guide(node, job, request)
-    assert request.optional_prefix and list(request.map_xs) == [-6., 4., 20.]
+    assert request.optional_prefix and list(request.map_xs) == [-4., 4., 20.]
     assert list(request.yaws_deg) == [0., 0., 3.]
-    assert request.lat > 0 and request.lon == pytest.approx(-.000054)
+    assert request.lat > 0 and request.lon == pytest.approx(-.000036)
     assert node._chunk.waypoints == (goal,)

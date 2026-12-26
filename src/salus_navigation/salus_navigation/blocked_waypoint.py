@@ -254,11 +254,9 @@ def passage_guides(grid, point):
                     choices.append(sign * (start + i - 2) * .125)
                 break
     if choices:
-        # Enter straight before the narrow section, then allow half a
-        # sample of extra offset for the front corner on the return curve.
+        # A parallel segment keeps both corners centered on replans.
         side = min(choices, key=abs)
-        entry = xy(-6., side)
-        exit_xy = xy(4., side + math.copysign(.125, side))
+        entry, exit_xy = xy(-4., side), xy(4., side)
         for x, y in (entry, exit_xy):
             cells = footprint_cells(grid, x, y, yaw, .35)
             if not cells or max(cells) >= 253:
