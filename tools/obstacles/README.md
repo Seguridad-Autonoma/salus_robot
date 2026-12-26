@@ -8,7 +8,7 @@ ocupada devuelve 75 antes de cargar Shapely. Un ensayo admitido requiere
 Shapely antes de crear la salida o iniciar Gazebo.
 
 En un escritorio con GTK 4, python3-gi y python3-cairo, el visor incluido
-en `tools/abrir-progreso-polo.sh` abre una sola ventana por cola
+en `tools/abrir-progreso-polo.sh` reutiliza la ventana de la sesión y cambia a la nueva cola
 al preparar la primera ficha. La lista `queue.txt` de esa ficha distingue
 los casos actuales de los anteriores de la misma carpeta. Para ejecutar sin
 ventana, usar `SALUS_POLO_DISPLAY=false`. Cerrar el visor deja correr la cola.
@@ -17,7 +17,7 @@ El visor es opcional y se ejecuta fuera del contenedor.
 Para campañas de varios perfiles, `tools/campana-polo.sh` usa el checkout
 con `nav_eval.sh campaign` indicado por `POLO_REPO`. Esta rama incluye
 las colas directas. El motor de campañas está en un checkout separado.
-El lanzador admite `POLO_VENV` y conserva una ventana por campaña.
+El lanzador admite `POLO_VENV` y comparte la misma ventana con las colas directas.
 Para consultar una campaña existente, ejecutar
 `tools/progreso-polo.py /ruta/a/la/campaña`.
 

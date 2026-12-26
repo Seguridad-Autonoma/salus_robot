@@ -1,6 +1,5 @@
 #!/usr/bin/python3
 """Ventana de solo lectura para las campañas de Polo."""
-import hashlib
 import json
 import math
 import os
@@ -257,14 +256,18 @@ def map_image(s):
 def show(root, task=None):
     import gi
     gi.require_version('Gtk', '4.0')
-    from gi.repository import Gtk, Gdk, GLib
-    key = str(task[0] if task else root).encode()
-    app = Gtk.Application(application_id='local.salus.polo.p' + hashlib.sha256(key).hexdigest()[:24])
+    from gi.repository import Gtk, Gdk, GLib, Gio
+    app = Gtk.Application(application_id='local.salus.polo.viewer',
+                          flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
 
-    def activate(app):
-        if app.get_active_window():
-            app.get_active_window().present()
-            return
+    def command(app, invocation):
+        _, folder, *args = invocation.get_arguments()
+        selected = (Path(args[0]), int(args[1]), int(args[2])) if args else None
+        window = app.get_active_window() or create_window(app)
+        window.watch(Path(folder), selected)
+        return 0
+
+    def create_window(app):
         window = Gtk.ApplicationWindow(application=app, title='SALUS · Polo')
         window.set_default_size(480, -1)
         style = Gtk.CssProvider()
@@ -306,12 +309,12 @@ def show(root, task=None):
         queue.add_css_class('queue')
         box.append(queue)
         caption = label()
-        link = Gtk.LinkButton.new_with_label((root / 'index.html').as_uri(), 'Abrir informe ↗')
+        link = Gtk.LinkButton.new_with_label('', 'Abrir informe ↗')
         box.append(link)
-        signals = None
+        signals = timer = None
 
         def refresh():
-            nonlocal signals
+            nonlocal signals, timer
             try:
                 signals, name, text, fraction, done, total, summary, closed = snapshot(root, signals, task)
                 if signals:
@@ -328,17 +331,36 @@ def show(root, task=None):
                 queue.set_fraction(ratio)
                 counter.set_text(f'{done} de {total} ensayos    ·    {ratio:.0%}')
                 caption.set_text(summary)
+                if closed:
+                    timer = None
                 return not closed
             except (OSError, ValueError, KeyError):
                 detail.set_text('Esperando actualización…')
                 return True
 
-        if refresh():
-            GLib.timeout_add_seconds(1, refresh)
-        window.present()
+        def watch(folder, selected):
+            nonlocal root, task, signals, timer
+            if timer:
+                GLib.source_remove(timer)
+            root, task, signals, timer = folder, selected, None, None
+            view.set_paintable(None)
+            title.set_text('Preparando ensayo…')
+            counter.set_text('')
+            caption.set_text('')
+            progress.set_fraction(0)
+            queue.set_fraction(0)
+            link.set_uri((root / 'index.html').as_uri())
+            link.set_visited(False)
+            if refresh():
+                timer = GLib.timeout_add_seconds(1, refresh)
+            window.present()
 
-    app.connect('activate', activate)
-    app.run([])
+        window.watch = watch
+        return window
+
+    app.connect('command-line', command)
+    args = [str(task[0].resolve()), str(task[1]), str(task[2])] if task else []
+    return app.run([sys.argv[0], str(root.resolve()), *args])
 
 
 if __name__ == '__main__':
@@ -350,4 +372,4 @@ if __name__ == '__main__':
     task = None
     if sys.argv[2:3] == ['--queue']:
         task = (Path(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5]))
-    show(root, task)
+    sys.exit(show(root, task))
