@@ -835,9 +835,11 @@ class NavCommandServer(Node):
                 or not self._goal_active_locked() or not self._arbiter.scan_is_fresh(now_s)
                 or self._arbiter.monitor_action == CollisionMonitorState.STOP
                 or self._arbiter.path_health_state != PathHealth.KEEP_PATH
-                or message.linear.x < 1.2 or not math.isfinite(message.linear.x)
+                or not math.isfinite(message.linear.x)
                 or not math.isfinite(message.angular.z)):
             return self._restart_wait("motion_or_safety_gate")
+        if message.linear.x < 1.2:
+            return self._restart_wait("restart_below_minimum")
         curvature, started, goal_epoch, expiry_ns = permission
         now_ns = self.get_clock().now().nanoseconds
         age_ns = now_ns - self._stamp_ns(odom.header.stamp)

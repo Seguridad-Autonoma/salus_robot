@@ -420,3 +420,19 @@ def test_retention_is_rechecked_after_clearance_and_before_handoff():
         component="nav_command_server", code="COLLISION_HOLD_RELEASED",
         stamp=Time(sec=12), details=[Obj(key="waypoint_hold_id", value="early-1")]))
     route._fail_waypoint_bypass.assert_called_once_with("WAYPOINT_BYPASS_INVALID_AT_HANDOFF")
+
+
+def test_slow_zone_never_authorizes_breakaway_below_minimum():
+    route, server, cmd = setup_transition()
+    route._publish_bypass_permit()
+    cmd.linear.x = 1.333 * .75  # Ancho60: left wall in the monitor's slowdown zone.
+    assert not server._try_restart_locked(cmd, 10.)
+    server._restart_wait.assert_called_once_with("restart_below_minimum")
+    server._publish.assert_not_called()
+    assert server._arbiter.predicted_collision_latched
+
+    # A later safe command still requires a valid permit for this goal.
+    cmd.linear.x = 1.2
+    server._goal_epoch += 1
+    assert not server._try_restart_locked(cmd, 10.)
+    server._publish.assert_not_called()
