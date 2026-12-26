@@ -1,0 +1,58 @@
+from dataclasses import replace
+
+import pytest
+
+from salus_navigation.blocked_waypoint import passage_guide
+from salus_navigation.path_health import CostmapView
+from salus_navigation.route_model import RouteWaypoint
+
+
+def passage(row):
+    return CostmapView(.25, 80, 80, -10., -10., 10.,
+                       bytes(row((i // 80 - 40 + .5) * .25) for i in range(6400)))
+
+
+@pytest.mark.parametrize("side", [-1, 1])
+def test_center_bounded_opening_without_changing_checkpoint(side):
+    point = RouteWaypoint(0., 0., 0., 2, map_x=0., map_y=0.)
+    grid = passage(lambda y: 254 if -.75 <= y*side < .75 or y*side >= 2.25 else 0)
+    guide = passage_guide(grid, point)
+    assert guide[0] > 0.
+    assert guide[1] == pytest.approx(1.5 * side, abs=.125)
+    assert guide[2] == 0.
+    assert point.key and point.map_y == 0.
+
+
+@pytest.mark.parametrize("cost", [0, 100, 254, 255])
+def test_no_guide_for_open_space_unknown_closed_or_too_narrow(cost):
+    point = RouteWaypoint(0., 0., 0., 2, map_x=0., map_y=0.)
+    grid = passage(lambda y: 0 if 1. <= y < 1.75 else cost)
+    assert passage_guide(grid, point) is None
+    assert passage_guide(replace(grid, data=b''), point) is None
+
+
+def test_request_preserves_successor_and_limits_guide_to_fresh_map():
+    from types import SimpleNamespace
+    from salus_navigation.route_executor_node import RouteExecutorNode
+    from salus_interfaces.srv import SetNavGoalLL
+
+    point = RouteWaypoint(0., 0., 0., 2, map_x=0., map_y=0.)
+    goal = replace(point, input_index=3, map_x=20., lon=.00018)
+    request = SetNavGoalLL.Request(lats=[0.], lons=[goal.lon], map_xs=[20.],
+                                   map_ys=[0.], yaws_deg=[3.])
+    grid = passage(lambda y: 254 if -.75 <= y < .75 or y >= 2.25 else 0)
+    job = dict(original_point=point, key=('m', 0, 2))
+    node = SimpleNamespace(
+        _guide_map=(grid, 8.), _chunk=SimpleNamespace(waypoints=(goal,)),
+        _pose_sample_is_fresh=lambda: True, _pose_sample=SimpleNamespace(x=-10., y=0.),
+        _nav_goal_horizon_m=120., _steady_now=lambda: 10.,
+        get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(nanoseconds=10**10)),
+        _event=lambda *a, **k: None)
+    RouteExecutorNode._add_passage_guide(node, job, request)
+    assert list(request.map_xs) == [20.]
+    node._guide_map = (grid, 10.)
+    RouteExecutorNode._add_passage_guide(node, job, request)
+    assert request.optional_prefix and list(request.map_xs) == [4., 20.]
+    assert list(request.yaws_deg) == [0., 3.]
+    assert request.lat > 0 and request.lon == pytest.approx(.000036)
+    assert node._chunk.waypoints == (goal,)

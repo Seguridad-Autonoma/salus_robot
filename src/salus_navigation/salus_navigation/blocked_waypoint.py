@@ -202,3 +202,52 @@ class TransitVisit:
             return None
         evidence = self.tracker.observe(sample, now_ros_s=now_ros_s, now_steady_s=now_steady_s)
         return evidence if evidence.accepted else None
+
+
+def passage_guide(grid, point):
+    """Midline of the nearest bounded, low-cost strip along the checkpoint tangent."""
+    if (not .05 <= grid.resolution <= .25 or len(grid.data) != grid.width * grid.height
+            or not all(math.isfinite(v) for v in (grid.origin_x, grid.origin_y,
+                       point.map_x, point.map_y, point.yaw_deg))):
+        return None
+    yaw = math.radians(point.yaw_deg)
+    dx, dy = math.cos(yaw), math.sin(yaw)
+
+    def xy(along, side):
+        return point.map_x + along*dx - side*dy, point.map_y + along*dy + side*dx
+
+    # Project one turning radius on either side of the obstruction. Open
+    # terrain does not need a guide. Unknown space cannot bound a passage.
+    def profile(side):
+        peak = 0
+        for step in range(-16, 17):
+            x, y = xy(step * .25, side)
+            col = math.floor((x - grid.origin_x) / grid.resolution)
+            row = math.floor((y - grid.origin_y) / grid.resolution)
+            if not (0 <= col < grid.width and 0 <= row < grid.height):
+                return 255
+            peak = max(peak, grid.data[row * grid.width + col])
+        return peak
+
+    if not 100 <= profile(0.) < 255:
+        return None
+    choices = []
+    for sign in (-1, 1):
+        start = None
+        for i in range(1, 17):
+            peak = profile(sign * (i - .5) * .25)
+            if peak == 255:
+                break
+            if peak < 100:
+                if start is None:
+                    start = i
+            elif start is not None:
+                if (i - start) * .25 >= .76:
+                    # Reserve half a sample on the obstacle side for the
+                    # front corner as the vehicle turns into the passage.
+                    choices.append(sign * (start + i - 1) * .125)
+                break
+    if choices:
+        x, y = xy(4., min(choices, key=abs))
+        return x, y, point.yaw_deg
+    return None
