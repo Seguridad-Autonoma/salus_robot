@@ -7,10 +7,34 @@ from .restart_clearance import footprint_cells
 from .route_checkpoint_tracker import CheckpointOccurrence, IntermediateCheckpointTracker
 from .route_chunker import limit_chunk_to_horizon
 from .route_model import RouteChunk
+from .route_preparation import expand
+
+TRANSIT_RANGE_M = 18.
+RETRY_RANGE_M = 8.
 
 
 def eligible_checkpoint(point):
     return point.key and point.role == "normal" and not point.action_json and not point.yaw_explicit
+
+
+def approach_retry(route, start, iteration, robot_xy, grid, *, refresh_range, tolerance):
+    """End a retry on the credited leg, so normal advancement still targets its successor."""
+    if not 0 < start < len(route.waypoints):
+        return None
+    previous, target = route.waypoints[start - 1:start + 1]
+    if (not eligible_checkpoint(previous) or not eligible_checkpoint(target)
+            or any(p.map_x is None or p.map_y is None for p in (previous, target))
+            or math.dist(robot_xy, (previous.map_x, previous.map_y)) > tolerance
+            or math.dist(robot_xy, (target.map_x, target.map_y)) <= TRANSIT_RANGE_M
+            or previous.distance_to(target) > RETRY_RANGE_M + refresh_range - tolerance):
+        return None
+    guide = expand([previous, target], RETRY_RANGE_M, False, curve_tangent=True)[1]
+    if guide.key or not tolerance < math.dist(robot_xy, (guide.map_x, guide.map_y)) <= RETRY_RANGE_M:
+        return None
+    cells = footprint_cells(grid, guide.map_x, guide.map_y, math.radians(guide.yaw_deg), .35)
+    if not cells or max(cells) >= 253:
+        return None
+    return RouteChunk((guide,), start - 1, start - 1, iteration)
 
 
 def approach_point(point, start):

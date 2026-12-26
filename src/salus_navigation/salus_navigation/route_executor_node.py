@@ -22,6 +22,7 @@ from nav2_msgs.msg import Costmap
 from nav2_msgs.srv import ClearEntireCostmap
 
 from .blocked_waypoint import (
+    RETRY_RANGE_M, TRANSIT_RANGE_M, approach_retry,
     TransitVisit, WaypointOccupancy, blocked_guide_count, bypass_checkpoint, transit_failure,
     approach_point, eligible_checkpoint, held_approach, next_checkpoint_occurrence, passage_guides,
 )
@@ -1331,7 +1332,7 @@ class RouteExecutorNode(Node):
                 or point.map_x is None or point.map_y is None
                 or self._waypoint_occupancy.confirmed(key, now=now)
                 or not 0.0 < hypot(self._pose_sample.x - point.map_x,
-                                   self._pose_sample.y - point.map_y) <= 18.0):
+                                   self._pose_sample.y - point.map_y) <= TRANSIT_RANGE_M):
             return False
         if blocked_approach and not self._approach_occupancy.ready_for_preview(
                 (key, dispatched), now=now):
@@ -2096,7 +2097,7 @@ class RouteExecutorNode(Node):
             # A later bottleneck must not cost us a nearby clear visit.
             # Shorten only the retry, keeping the original route and lap.
             prefix = len(original.waypoints) - len(pending.waypoints)
-            nearby = False
+            short_reason = ""
             if (decision.reason == "candidate_invalid:clearance_degraded"
                     and getattr(self, "_early_occupied_bypass", False)
                     and self._mission.parent_patrol_id and not self._collision_stop
@@ -2111,13 +2112,24 @@ class RouteExecutorNode(Node):
                         and self._waypoint_occupancy.cleared(key, now=now)):
                     route = self._mission.prepared
                     start = (original.start + prefix) % len(route.waypoints)
+                    xy = (self._pose_sample.x, self._pose_sample.y)
                     short = limit_chunk_to_horizon(
-                        route, replace(pending, start=start),
-                        robot_xy=(self._pose_sample.x, self._pose_sample.y),
-                        max_goal_distance_m=8.)
+                        route, replace(pending, start=start), robot_xy=xy,
+                        max_goal_distance_m=RETRY_RANGE_M)
                     if short and len(short.waypoints) == 1:
                         pending = short
-                        nearby = True
+                        short_reason = "nearby_clear_checkpoint"
+                    elif (short is None and decision.attempt == 1 and prefix == credited_cut > 0
+                          and original.iteration == pending.iteration
+                          and route.waypoints[start] == pending.waypoints[0]):
+                        approach = approach_retry(
+                            route, start, pending.iteration, xy, grid,
+                            refresh_range=self._checkpoint_refresh_range,
+                            tolerance=TERMINAL_CHECKPOINT_RADIUS_M)
+                        if approach:
+                            pending = approach
+                            prefix -= 1  # The temporary terminal consumes no pending visit.
+                            short_reason = "approach_pending_checkpoint"
             if (decision.reason == "NO_VALID_PATH" and getattr(self, "_early_occupied_bypass", False)
                     and self._mission.parent_patrol_id and pending.waypoints
                     and eligible_checkpoint(pending.waypoints[0])):
@@ -2152,7 +2164,7 @@ class RouteExecutorNode(Node):
                     retry_checkpoint_occurrences=json.dumps(
                         [[iteration, index] for _, index, iteration
                          in pending.checkpoint_occurrences]),
-                    trim_reason=("nearby_clear_checkpoint" if nearby else
+                    trim_reason=short_reason or (
                                  "synthetic_prefix_no_path" if clearance_cut and decision.reason == "NO_VALID_PATH" else
                                  "synthetic_prefix_clearance" if clearance_cut else
                                  "consecutive_credited_checkpoints" if credited_cut else
