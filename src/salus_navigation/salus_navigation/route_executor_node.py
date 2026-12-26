@@ -1352,9 +1352,7 @@ class RouteExecutorNode(Node):
         replacement = bypass_checkpoint(
             self._mission.prepared, self._chunk, occurrence,
             robot_xy=(self._pose.x, self._pose.y), horizon_m=self._nav_goal_horizon_m,
-            # Keep the next corner inside the window. TransitVisit still
-            # resolves the original visit only from odometry or its successor.
-            retain_suffix=early and ((occupied and not transit) or transit == "NO_VALID_PATH"))
+            retain_suffix=early and occupied and not transit)
         hold = self._early_hold if early and not forward else self._bypass_hold
         if replacement is None or not hold.service_is_ready():
             return False
@@ -1753,6 +1751,11 @@ class RouteExecutorNode(Node):
             if job.get("transit") or retained:
                 reason = job.get("transit") or "VALIDATED_SUCCESSOR_RETAINED"
                 _, following, lap = self._chunk.checkpoint_occurrences[0]
+                if reason == "NO_VALID_PATH" and eligible_checkpoint(self._chunk.waypoints[0]):
+                    # The window terminal can be close to the start of a loop.
+                    # Keep the single successor and only carry the next tangent.
+                    start = next_start(self._mission.prepared, self._chunk)
+                    self._mission.rejoin_tangent = (lap + int(start == 0), start)
                 self._transit_visit = TransitVisit(
                     job["key"], job["original_point"], (route_id, lap, following),
                     reason, stamp * 1e-9, self._route_progress_pose_max_age_s)
@@ -2414,7 +2417,11 @@ class RouteExecutorNode(Node):
             self._mission.prepared,
             approach_xy=approach_xy,
             approach_heading_deg=self._pose_heading_deg,
-            preserve_first_route_yaw=bool(
+            preserve_first_route_yaw=(
+                self._mission.rejoin_tangent == (self._chunk.iteration, self._chunk.start)
+                and self._mission.prepared.auto_yaw_policy == "route_tangent"
+                and eligible_checkpoint(self._chunk.waypoints[0])
+            ) or bool(
                 self._waypoint_bypass is not None
                 and self._waypoint_bypass.get("early")
                 and self._waypoint_bypass.get("stage") == "validating"

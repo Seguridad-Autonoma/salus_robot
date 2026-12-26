@@ -81,6 +81,7 @@ class RouteMission:
     reached: int = 0; pause_reason: str = ""; progress: RouteProgress = field(default_factory=RouteProgress)
 
     parent_patrol_id: str = ""
+    rejoin_tangent: tuple[int, int] | None = None  # lap, expanded route index
 
     @property
     def standalone_loop(self) -> bool:

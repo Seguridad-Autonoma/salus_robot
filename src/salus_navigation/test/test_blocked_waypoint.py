@@ -120,7 +120,7 @@ def test_costmap_callback_reports_confirmed_occupancy_once(monkeypatch):
 
 
 @pytest.mark.parametrize("transit, retain", [
-    (None, True), ("NO_VALID_PATH", True), ("WAYPOINT_INSUFFICIENT_CLEARANCE", False),
+    (None, True), ("NO_VALID_PATH", False), ("WAYPOINT_INSUFFICIENT_CLEARANCE", False),
     ("PLANNER_U_TURN", False), ("PERSISTENT_APPROACH_BLOCKED", False),
 ])
 def test_early_bypass_arms_timer_only_after_fresh_map(monkeypatch, transit, retain):
@@ -980,3 +980,21 @@ def test_occupied_suffix_skips_incoming_guides_but_keeps_action_and_horizon():
     assert request(20.) == RouteChunk((next_point, action), 2, 3, 0, (0, 0))
     assert request(9.).waypoints == (next_point,)
     assert request(6.) is None
+
+
+def test_transit_rejoin_keeps_only_the_intended_corner_tangent():
+    from salus_navigation.route_model import PreparedRoute, RouteChunk, RouteMission
+
+    corner = RouteWaypoint(0., 0., 123.51, 4, map_x=77.75, map_y=1.78)
+    after = replace(corner, input_index=5, map_x=58.37, map_y=3.87, yaw_deg=176.37)
+    route = PreparedRoute((corner, after), True, 2, 0., 60., 5, auto_yaw_policy="route_tangent")
+    node = SimpleNamespace(
+        _mission=RouteMission(prepared=route, rejoin_tangent=(1, 0)),
+        _pose=SimpleNamespace(x=72.36, y=-8.92), _pose_heading_deg=-13.95,
+        _waypoint_bypass=None, _preview_entry=False, _dispatch_chunk=Mock(),
+    )
+    for lap, expected in ((1, 123.51), (2, -13.95)):
+        node._chunk = RouteChunk(route.waypoints, 0, 1, lap)
+        RouteExecutorNode._send_chunk(node)
+        request = node._dispatch_chunk.call_args.args[0]
+        assert list(request.yaws_deg) == [expected, 176.37]
