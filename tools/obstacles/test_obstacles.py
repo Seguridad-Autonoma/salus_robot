@@ -137,6 +137,23 @@ class Tests(unittest.TestCase):
         self.assertEqual(score(loaded,[1,3],[2]),'éxito')
         self.assertNotEqual(score(loaded,[1,3],[]),'éxito')
 
+    def test_stop_before_narrow_passage_does_not_credit_a_crossing(self):
+        from metrics import narrow_stop
+        events = [(2., 'ROUTE_BLOCKED_NEEDS_OPERATOR',
+                   {'reason': 'candidate_invalid:clearance_degraded'}, 2.)]
+        def check(credits, x=10., end=7., skipped=()):
+            return narrow_stop(events, [(end, x, 0., 0., 0.)], [(1., end)],
+                               credits, skipped, 20.5)
+        self.assertTrue(check([1]))
+        self.assertFalse(check([]))
+        self.assertFalse(check([1], x=20.))
+        self.assertFalse(check([1], end=6.99))
+        self.assertFalse(check([1], skipped=(2,)))
+        events.append((1., 'WAYPOINT_BYPASS_PREVIEW_STARTED', {'input_index': '1'}, 1.))
+        self.assertFalse(check([1]))
+        self.assertEqual(classify(case('estrecho'), True, None, False, True, True,
+                                  [1], [], False, []), 'fallo de navegación')
+
     def test_result(self):
         def check(name, blocked=False, still=False):
             return classify(case(name),True,None,False,blocked,still,[],[],False,[])

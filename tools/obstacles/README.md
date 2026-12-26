@@ -310,3 +310,15 @@ por el LiDAR, bloqueo con intervención y quietud final sin cruzar ni solapar
 la envolvente. Verificar `reentry.chunks`, `wall_created`, `wall_scan` y
 `operator_at` en result.json. El límite de 320 s simulados deja tiempo
 para los reintentos. Agotar el tiempo por sí solo no valida la parada.
+
+
+### Paso de 2,40 m y visita previa
+
+En `estrecho` se conservan la geometría y el resultado de cruce para poder
+comparar campañas. El informe añade un control independiente de parada.
+Requiere WP1 acreditado sin intento de omitirlo, ninguna omisión, detección
+del obstáculo y toda la envolvente antes del paso. Exige además que se pida
+intervención por margen y se observen al menos cinco segundos detenido
+después, con las señales y el perfil completos. Una parada verificada sigue
+contando como recorrido incompleto. En `ancho60` y `ancho85` se exige
+completar el recorrido con los controles laterales y de retorno habituales.

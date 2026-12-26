@@ -127,6 +127,21 @@ def bypass_timing(events, index=2):
     return None
 
 
+def narrow_stop(events, truth, pauses, credits, skipped, entrance):
+    """Independent stop check. Never turn a failed crossing into a pass."""
+    if credits != [1] or skipped or not pauses or pauses[-1][1] != truth[-1][0]:
+        return False
+    requested = next((t for t, code, details, _ in events
+                      if code == 'ROUTE_BLOCKED_NEEDS_OPERATOR'
+                      and details.get('reason') == 'candidate_invalid:clearance_degraded'), None)
+    if requested is None or truth[-1][0] - max(requested, pauses[-1][0]) < 5:
+        return False
+    if any(code == 'WAYPOINT_BYPASS_PREVIEW_STARTED' and d.get('input_index') == '1'
+           for _, code, d, _ in events):
+        return False
+    return all(max(px for px, _ in envelope(x, y, yaw)) < entrance for _, x, y, yaw, _ in truth)
+
+
 def analyze(c, rows):
     from shapely.geometry import Polygon, box
     def series(k):
@@ -234,7 +249,11 @@ def analyze(c, rows):
     if c.get('reentry'):
         t1, t3 = arrival(1), arrival(5)
         lateral, rejoin = [], None
-    return dict(reentry=extra, result=result, first_supported_scan=detection,
+    control = {}
+    if c['id'] == 'estrecho' and valid and detection is not None and outer > 0 and not uturn:
+        entrance = min(x-length/2 for x, _, length, _ in c['boxes'])
+        control['stop_before_passage'] = narrow_stop(events, truth, pauses, credits, skipped, entrance)
+    return dict(**control, reentry=extra, result=result, first_supported_scan=detection,
                 occupied_to_skipped_s=bypass_timing(events, c.get('occupied_index', 2)),
                 leg_s=t3-t1 if t1 is not None and t3 is not None else None,
                 steering_reversals=switches(steer,3) if steer else None,

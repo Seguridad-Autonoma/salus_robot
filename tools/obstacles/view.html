@@ -18,6 +18,9 @@ summary,button{cursor:pointer}button{padding:7px 16px}td{padding:3px 10px;border
 const [c,m,s]=DATA_HERE, el=id=>document.getElementById(id), timer=el('timer'), end=s.truth.at(-1)?.[0]||1
 el('title').textContent=c.id+' · '+m.result
 el('desc').textContent=c.source+' · '+c.expect+' · '+c.profile+' ×'+c.rtf+' · semilla '+c.seed
+if(m.stop_before_passage && !m.missing.length && !m.profile_missing.length){
+ el('desc').textContent+=' · WP1 acreditado y parada verificada antes del paso durante al menos 5 s'
+}
 if(m.reentry?.chunks){
  const r=m.reentry
  const yaw=r.plans_wp3.find(p=>r.wp2!=null && p.t>=r.wp2)?.map_deg
