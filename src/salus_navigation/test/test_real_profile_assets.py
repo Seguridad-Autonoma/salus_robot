@@ -99,7 +99,7 @@ def test_real_core_has_exactly_the_frozen_processes_and_lifecycle_targets():
 def test_real_top_level_composes_zones_collision_core_and_one_command_server():
     source = (LAUNCH / "navigation_real.launch.py").read_text(encoding="utf-8")
     assert source.count("IncludeLaunchDescription(") == 6
-    assert source.count('executable="nav_command_server"') == 1
+    assert source.count('name="nav_command_server"') == 1
     assert '"zones_runtime_dir", default_value="runtime/zones"' in source
     assert '"patrol_runtime_dir", default_value="runtime/patrol"' in source
     assert '"use_keepout", default_value="true"' in source
@@ -199,7 +199,7 @@ def test_real_launches_are_software_only_and_have_no_second_authority():
     assert "rs16" not in sources
     assert "hardware" not in sources
     assert "salus_control" not in sources
-    assert sources.count('executable="nav_command_server"') == 1
+    assert sources.count('name="nav_command_server"') == 1
 
 
 def test_real_zones_launch_has_one_manager_and_fixed_wall_clock():

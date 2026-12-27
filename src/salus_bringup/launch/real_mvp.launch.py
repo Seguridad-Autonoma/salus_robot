@@ -5,10 +5,11 @@ from pathlib import Path
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.conditions import IfCondition
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
+from salus_navigation.real_dispatch_launch import validate_real_dispatch
 from launch_ros.parameter_descriptions import ParameterValue
 
 
@@ -41,8 +42,12 @@ def generate_launch_description() -> LaunchDescription:
     return LaunchDescription([
         DeclareLaunchArgument("lidar_profile", default_value="legacy",
                               choices=["legacy", "enhanced"]),
+        DeclareLaunchArgument("real_hybrid_dispatch", default_value="false",
+                              choices=["false", "true"]),
         DeclareLaunchArgument("real_rolling_horizon", default_value="true",
                               choices=["false", "true"]),
+        DeclareLaunchArgument("experimental_collision_hold", default_value="true"),
+        OpaqueFunction(function=validate_real_dispatch),
         DeclareLaunchArgument("patrol_recovery", default_value="false",
                               choices=["false", "true"]),
         DeclareLaunchArgument("incident_recording", default_value="false"),
@@ -101,7 +106,6 @@ def generate_launch_description() -> LaunchDescription:
                 "SALUS_WAYPOINT_OCCUPANCY_BYPASS", default_value="true"),
             choices=["false", "true"],
         ),
-        DeclareLaunchArgument("experimental_collision_hold", default_value="true"),
         DeclareLaunchArgument(
             "experimental_collision_restart",
             default_value=EnvironmentVariable("SALUS_COLLISION_RESTART", default_value="true"),
@@ -224,6 +228,7 @@ def generate_launch_description() -> LaunchDescription:
             {
                 "gnss_guard_mode": LaunchConfiguration("gnss_guard_mode"),
                 "experimental_collision_hold": LaunchConfiguration("experimental_collision_hold"),
+                "real_hybrid_dispatch": LaunchConfiguration("real_hybrid_dispatch"),
                 "real_rolling_horizon": LaunchConfiguration("real_rolling_horizon"),
                 "patrol_recovery": LaunchConfiguration("patrol_recovery"),
                 "early_occupied_bypass": LaunchConfiguration("early_occupied_bypass"),

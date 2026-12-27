@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import signal
 import threading
 import time
 import uuid
@@ -21,6 +22,7 @@ from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallb
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor, SingleThreadedExecutor
 from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
+from rclpy.signals import SignalHandlerOptions
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from robot_localization.srv import FromLL
 from rosgraph_msgs.msg import Clock as ClockMessage
@@ -1530,6 +1532,32 @@ class NavCommandServer(Node):
             message.failure_code = self._failure_code or self._navigation_failure_code
             message.failure_component = self._failure_component or self._navigation_failure_component
             self._telemetry_pub.publish(message)
+
+
+def spin_supervised(server_type, args=None):
+    # Join both receivers before invalidating their shared ROS context.
+    stopping = threading.Event()
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, lambda *_: stopping.set())
+    rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)
+    try:
+        node = server_type()
+    except BaseException:
+        rclpy.try_shutdown()
+        raise
+    executor = MultiThreadedExecutor(num_threads=3)
+    executor.add_node(node)
+    try:
+        node.start_odometry_receiver()
+        while not stopping.is_set() and rclpy.ok():
+            node.check_workers()
+            executor.spin_once(timeout_sec=.1)
+    finally:
+        # Humble tracks running callbacks but does not join queued pool jobs.
+        executor._executor.shutdown(wait=True)
+        executor.shutdown()
+        node.destroy_node()
+        rclpy.try_shutdown()
 
 
 def main(args=None) -> None:

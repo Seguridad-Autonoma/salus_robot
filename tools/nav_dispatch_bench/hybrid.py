@@ -2,11 +2,10 @@
 
 import os
 
-from salus_navigation.hybrid_dispatch import NativeInputs
-from salus_navigation.nav_command_server import NavCommandServer
+from salus_navigation.hybrid_dispatch import HybridRealServer
 
 
-class Hybrid(NativeInputs, NavCommandServer):
+class Hybrid(HybridRealServer):
     def __init__(self):
         if os.environ.get("ROS_LOCALHOST_ONLY") != "1" or set(os.listdir("/sys/class/net")) != {"lo"}:
             raise RuntimeError("requires isolated localhost")

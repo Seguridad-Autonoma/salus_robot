@@ -4,7 +4,7 @@ El objetivo es reducir el coste de las esperas del ejecutor de Humble sin trasla
 
 ## Contrato
 
-La opción sim_hybrid_dispatch sólo se ofrece en la composición simulada con detección de obstáculos. Predeterminado false. El perfil híbrido requiere reloj simulado, vigilancia del movimiento y detección de obstáculos. La composición real conserva el ejecutable de Python. Para revertir en simulación basta iniciar con el valor predeterminado.
+La opción sim_hybrid_dispatch sólo se ofrece en la composición simulada con detección de obstáculos. Predeterminado false. El híbrido de Gazebo requiere reloj simulado, vigilancia del movimiento y detección de obstáculos. La composición real conserva Python por defecto y tiene su propio selector de arranque. Para revertir en simulación basta iniciar con el valor predeterminado.
 
 El reloj de Polo mantiene el TimeSource de Humble en su propio ejecutor. Los receptores rclcpp entregan mensajes completos a las funciones originales sin pasar por el grupo de callbacks de servicios y acciones. Los bloqueos existentes ordenan las decisiones y la última lectura de odometría. El temporizador monótono sigue en 20 ms. La ventana de validez se mantiene en [0, 250 ms]. Una excepción del despachador enclava la salida de seguridad a 100 % y se propaga al ejecutor principal. No hay sustitución automática de ejecutores durante la misión.
 
@@ -35,4 +35,41 @@ SMOKE_HYBRID_DISPATCH=true bash tools/smoke_route_recovery_sim.sh
 SMOKE_HYBRID_DISPATCH=true SMOKE_ROUTE_SCENARIO=restart bash tools/smoke_route_executor_sim.sh
 ```
 
-Quedan pendientes un obstáculo sensorado que aparezca durante la marcha, la validación operativa bajo carga de patrulla y la atribución de los atrasos del incidente #439. La señal inyectada prueba la reacción del árbitro y del ejecutor de ruta, sin evaluar la detección física.
+En esa etapa quedaban pendientes un obstáculo percibido durante la marcha, la validación bajo carga de patrulla y la atribución de los atrasos del incidente #439. La señal inyectada prueba la reacción del árbitro y del ejecutor de ruta, sin evaluar la detección física.
+
+## Barrera en marcha y perfil real opcional
+
+En [la prueba de Gazebo sobre c72d664](https://github.com/Seguridad-Autonoma/salus_robot/issues/439#issuecomment-8125724171)
+el LiDAR detectó una caja creada en marcha a 1,59 m/s. Desde la marca del primer
+scan hasta la detención transcurrieron 0,585 s simulados. Quedó un margen
+estimado de 0,997 m. Se observaron dos órdenes de avance entre la recepción del
+primer scan y el primer freno. La retención por colisión predicha mantuvo 47
+órdenes de seguridad consecutivas hasta la reanudación tras retirar la caja.
+El tópico de estado del monitor carecía de publicador. No se atribuye el freno a
+un STOP de ese tópico.
+
+El perfil real usa `HybridRealServer` con el reloj del sistema, el servicio
+`rolling_goal_ll` y la misma política de publicación. No crea el receptor
+de reloj de Polo. El banco aislado usa esa clase con la salida interceptada.
+El tiempo de validez sigue en [0, 250 ms] y el período monótono en 20 ms.
+Las pruebas de [despacho](../../../src/salus_navigation/test/test_hybrid_dispatch.py)
+cubren entradas DDS remapeadas, fallo del trabajador, corte de odometría sin
+ejecutar el pool Python, rechazo de reloj simulado y cierre de hilos.
+[La integración local](../../../src/salus_bringup/test/test_real_stack_integration.py)
+compone los paquetes de software con sensores sintéticos y verifica
+autoridad única, avance despejado, obstáculo y pérdida de percepción.
+El [selector de servicio](../../runbooks/real-mvp.md#despacho-híbrido-opcional)
+se comprueba con un runtime falso. No hay despliegue ni validación de este
+perfil en ARM. El ahorro del banco sintético no mide la carga de patrulla.
+
+### Resultado local del perfil real
+
+El 27/12/2026 se compilaron los 16 paquetes en PC x86 con ROS 2 Humble y
+Cyclone DDS dentro de un contenedor sin red externa ni dispositivos del robot.
+Pasaron los dos perfiles Python (standard y r3) y r3 con recepción nativa.
+Los ocho casos del banco de límites confirmaron el corte con odometría
+ausente, futura, vencida o no finita y la aceptación de 250 ms exactos.
+El test de orden de arranque detectó que el registrador opcional de incidentes
+precedía al control de configuración. Se adelantó el control y se repitieron
+las pruebas afectadas. El informe agregado de colcon quedó sin errores ni
+fallos y con 13 omisiones. No se modificó el período ni el umbral del watchdog.

@@ -57,7 +57,7 @@ class DeploymentContractTests(unittest.TestCase):
         self.assertNotIn("password", text.lower())
         self.assertNotIn("--privileged", text)
 
-    def test_rolling_default_and_override_with_fake_runtime(self) -> None:
+    def test_rolling_and_hybrid_selection_with_fake_runtime(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             start = root / "tools" / START.name
@@ -69,22 +69,28 @@ class DeploymentContractTests(unittest.TestCase):
             config = root / "src" / "fixture.yaml"
             config.parent.mkdir()
             config.touch()
-            for value, expected in ((None, "true"), ("false", "false"),
-                                    ("true", "true"), ("invalid", None)):
-                with self.subTest(value=value):
+            for rolling, hybrid, valid in (
+                (None, None, True), ("false", "false", True), ("true", "true", True),
+                (None, "true", True), ("false", "true", False),
+                ("invalid", None, False), (None, "invalid", False),
+            ):
+                with self.subTest(rolling=rolling, hybrid=hybrid):
                     env = {"PATH": os.defpath, "SALUS_BATTERY_SERIAL_PORT": "fixture",
                            "SALUS_NTRIP_CONFIG_PATH": str(config)}
-                    if value is not None:
-                        env["SALUS_REAL_ROLLING_HORIZON"] = value
+                    if rolling is not None:
+                        env["SALUS_REAL_ROLLING_HORIZON"] = rolling
+                    if hybrid is not None:
+                        env["SALUS_REAL_HYBRID_DISPATCH"] = hybrid
                     result = subprocess.run(["bash", str(start)], env=env,
                                             capture_output=True, text=True)
-                    if expected is None:
+                    if not valid:
                         self.assertEqual(result.returncode, 2)
                         self.assertEqual(result.stdout, "")
                     else:
                         self.assertEqual(result.returncode, 0, result.stderr)
-                        self.assertIn(f"real_rolling_horizon:={expected}",
-                                      result.stdout.splitlines())
+                        args = result.stdout.splitlines()
+                        self.assertIn(f"real_rolling_horizon:={rolling or 'true'}", args)
+                        self.assertIn(f"real_hybrid_dispatch:={hybrid or 'false'}", args)
 
     def test_real_runtime_waits_for_clock_sync_before_launch(self) -> None:
         runtime = ROOT / "tools/real_runtime_exec.sh"

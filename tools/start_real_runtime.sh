@@ -18,6 +18,16 @@ case "${SALUS_REAL_ROLLING_HORIZON}" in
   true|false) ;;
   *) echo "SALUS_REAL_ROLLING_HORIZON must be true or false" >&2; exit 2 ;;
 esac
+SALUS_REAL_HYBRID_DISPATCH="${SALUS_REAL_HYBRID_DISPATCH:-false}"
+case "${SALUS_REAL_HYBRID_DISPATCH}" in
+  false) ;;
+  true)
+    if [[ "${SALUS_REAL_ROLLING_HORIZON}" != true ]]; then
+      echo "SALUS_REAL_HYBRID_DISPATCH requires SALUS_REAL_ROLLING_HORIZON=true" >&2
+      exit 2
+    fi ;;
+  *) echo "SALUS_REAL_HYBRID_DISPATCH must be true or false" >&2; exit 2 ;;
+esac
 SALUS_USE_KEEPOUT="${SALUS_USE_KEEPOUT:-true}"
 SALUS_PATROL_TURN_PROFILE="${SALUS_PATROL_TURN_PROFILE:-r3}"
 case "${SALUS_PATROL_TURN_PROFILE}" in
@@ -79,6 +89,7 @@ exec "${runtime_exec}" "${runtime_args[@]}" -- \
     camera_channel:=${SALUS_CAMERA_CHANNEL} \
     camera_presets_file:=${SALUS_CAMERA_PRESETS_FILE} \
     \"\$@\"" salus-real-launch \
+    "real_hybrid_dispatch:=${SALUS_REAL_HYBRID_DISPATCH}" \
     "real_rolling_horizon:=${SALUS_REAL_ROLLING_HORIZON}" \
     "enable_remote_link_monitor:=${SALUS_ENABLE_REMOTE_LINK_MONITOR}" \
     "operator_health_url:=${SALUS_OPERATOR_HEALTH_URL}" \
