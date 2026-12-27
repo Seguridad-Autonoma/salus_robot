@@ -1,19 +1,15 @@
 """Polo only: deliver the original ROS TimeSource callbacks outside the worker pool."""
 
-import signal
 import threading
 
-import rclpy
 from rclpy.executors import (
     ExternalShutdownException,
-    MultiThreadedExecutor,
     SingleThreadedExecutor,
 )
 from rclpy.node import Node
-from rclpy.signals import SignalHandlerOptions
 from rosgraph_msgs.msg import Clock
 
-from salus_navigation.nav_command_server import NavCommandServer
+from salus_navigation.nav_command_server import NavCommandServer, spin_supervised
 
 
 class PoloClockServer(NavCommandServer):
@@ -62,6 +58,7 @@ class PoloClockServer(NavCommandServer):
         if self._clock_thread is None:
             self._clock_thread = threading.Thread(target=self._spin_clock, name="polo_clock")
             self._clock_thread.start()
+            self.get_logger().info("Polo simulation: dedicated /clock executor")
         super().start_odometry_receiver()
 
     def destroy_node(self):
@@ -78,23 +75,4 @@ class PoloClockServer(NavCommandServer):
 
 
 def spin_simulation(server_type, args=None):
-    # Join both receivers before invalidating their shared ROS context.
-    stopping = threading.Event()
-    for signum in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(signum, lambda *_: stopping.set())
-    rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)
-    node = server_type()
-    executor = MultiThreadedExecutor(num_threads=3)
-    executor.add_node(node)
-    try:
-        node.start_odometry_receiver()
-        node.get_logger().info("Polo simulation: dedicated /clock executor")
-        while not stopping.is_set() and rclpy.ok():
-            node.check_workers()
-            executor.spin_once(timeout_sec=.1)
-    finally:
-        # Humble tracks running callbacks but does not join queued pool jobs.
-        executor._executor.shutdown(wait=True)
-        executor.shutdown()
-        node.destroy_node()
-        rclpy.try_shutdown()
+    spin_supervised(server_type, args)

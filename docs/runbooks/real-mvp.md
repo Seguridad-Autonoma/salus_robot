@@ -379,6 +379,23 @@ supervisada en hardware. El ejecutor, el servicio de metas geográficas y
 sus consumidores deben usar el mismo overlay de `salus_interfaces`, ya
 que el servicio admite coordenadas de mapa preparadas.
 
+## Despacho híbrido opcional
+
+La variable de arranque `SALUS_REAL_HYBRID_DISPATCH` admite `false` (predeterminado,
+Python) o `true` (recepción rclcpp y arbitraje Python). Corresponde al argumento
+`real_hybrid_dispatch` de ambos lanzamientos reales. Requiere el módulo compilado
+`salus_navigation_dispatch`, horizonte deslizante, retención por colisión,
+detección de obstáculos y reloj del sistema. Una combinación incompatible
+se rechaza. El proceso no cambia de ejecutor si falla un trabajador.
+
+Hasta ahora el perfil se probó en PC con entradas sintéticas. Para una futura
+activación autorizada con el robot detenido, comprobar el mensaje
+`Hybrid real: rclcpp inputs and steady watchdog`, un único publicador
+`nav_command_server` en `/cmd_vel_final`, los [receptores esperados](../../src/salus_navigation/README.md#despacho-híbrido-en-el-perfil-real)
+y la frescura de la odometría y la percepción. Conservar el resto del perfil de
+campo. Para volver a Python, dejar la variable en `false` en el siguiente
+arranque autorizado. No desactivar el horizonte para cambiar de ejecutor.
+
 ## Horizonte deslizante de patrulla
 
 El servicio activa el horizonte en rutas compatibles si se omite

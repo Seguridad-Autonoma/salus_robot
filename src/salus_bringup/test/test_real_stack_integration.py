@@ -403,11 +403,11 @@ def _publishers(harness: Node, topic: str) -> set[str]:
     return {info.node_name for info in harness.get_publishers_info_by_topic(topic)}
 
 
-def _run_integration(log_root: Path, runtime_dir: Path, turn_profile: str) -> None:
+def _run_integration(log_root: Path, runtime_dir: Path, turn_profile: str, hybrid: bool) -> None:
     # Keep discovery from the previous profile out of the TF authority check.
     domain_id = int(_DOMAIN_ID)
     if turn_profile == "r3":
-        domain_id = domain_id + 1 if domain_id < 232 else domain_id - 1
+        domain_id += (2 if hybrid else 1) * (1 if domain_id <= 230 else -1)
     rclpy.init(domain_id=domain_id)
     harness = RealStackIntegrationHarness()
     executor = SingleThreadedExecutor()
@@ -420,6 +420,7 @@ def _run_integration(log_root: Path, runtime_dir: Path, turn_profile: str) -> No
             processes.append(_start_launch(command, log_root / f"{name}.log", domain_id))
         navigation_command = NAVIGATION_LAUNCH[1] + (
             "use_keepout:=true",
+            *(("real_hybrid_dispatch:=true",) if hybrid else ()),
             f"zones_runtime_dir:={runtime_dir}",
             f"patrol_turn_profile:={turn_profile}",
             *(("route_preference:=false", "early_occupied_bypass:=false")
@@ -578,7 +579,14 @@ def _run_integration(log_root: Path, runtime_dir: Path, turn_profile: str) -> No
             )
         assert harness.count_publishers("/clock") == 0
         assert _publishers(harness, "/cmd_vel_safe") == {"collision_monitor"}
-        assert _publishers(harness, "/cmd_vel_final") == {"nav_command_server"}
+        final = harness.get_publishers_info_by_topic("/cmd_vel_final")
+        assert [p.node_name for p in final] == ["nav_command_server"]
+        odom_owner = "salus_dispatch_odom" if hybrid else "polo_odometry_receiver"
+        input_owner = "salus_dispatch_inputs" if hybrid else "nav_command_server"
+        for topic, owner in (("/odometry/local", odom_owner), ("/cmd_vel_safe", input_owner),
+                             ("/scan_clean", input_owner), ("/salus/gps/fix", input_owner)):
+            names = [s.node_name for s in harness.get_subscriptions_info_by_topic(topic)]
+            assert names.count(owner) == 1, (topic, names)
         graph_names = set(harness.get_node_names())
         assert not any(
             any(
@@ -703,11 +711,14 @@ def _run_integration(log_root: Path, runtime_dir: Path, turn_profile: str) -> No
             rclpy.shutdown()
 
 
-@pytest.mark.parametrize("turn_profile", ["standard", "r3"])
-def test_real_stack_integration_pc_runtime(tmp_path: Path, turn_profile: str) -> None:
+@pytest.mark.parametrize("turn_profile,hybrid", [
+    pytest.param("standard", False, id="standard"), pytest.param("r3", False, id="r3"),
+    pytest.param("r3", True, id="r3-hybrid"),
+])
+def test_real_stack_integration_pc_runtime(turn_profile: str, hybrid: bool) -> None:
     """Exercise real owners end-to-end using only synthetic physical inputs."""
     with tempfile.TemporaryDirectory(
         prefix="salus-real-stack-integration-", dir="/tmp"
     ) as temp:
         root = Path(temp)
-        _run_integration(root, root / "empty-zones", turn_profile)
+        _run_integration(root, root / "empty-zones", turn_profile, hybrid)

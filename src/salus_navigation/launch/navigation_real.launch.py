@@ -1,10 +1,11 @@
 """Compose the software-only real navigation, safety and arbitration profile."""
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
+from salus_navigation.real_dispatch_launch import validate_real_dispatch
 from launch_ros.parameter_descriptions import ParameterValue
 from ament_index_python.packages import get_package_share_directory
 
@@ -51,6 +52,8 @@ def generate_launch_description() -> LaunchDescription:
         conditions.extend([" and '", LaunchConfiguration(guard), "' == 'true'"])
     recovery = PythonExpression(["'true' if ", *conditions, " else 'false'"])
     return LaunchDescription([
+        DeclareLaunchArgument("real_hybrid_dispatch", default_value="false",
+                              choices=["false", "true"]),
         DeclareLaunchArgument("real_rolling_horizon", default_value="true",
                               choices=["false", "true"]),
         DeclareLaunchArgument("patrol_recovery", default_value="false",
@@ -96,6 +99,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("adaptive_dense_horizon_m", default_value="60.0"),
         DeclareLaunchArgument(
             "route_progress_pose_max_age_s", default_value="0.5"),
+        OpaqueFunction(function=validate_real_dispatch),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(zones_launch),
             launch_arguments={
@@ -154,7 +158,10 @@ def generate_launch_description() -> LaunchDescription:
         ),
         Node(
             package="salus_navigation",
-            executable="nav_command_server",
+            executable=PythonExpression([
+                "'nav_command_server_hybrid_real' if '", LaunchConfiguration("real_hybrid_dispatch"),
+                "' == 'true' else 'nav_command_server'",
+            ]),
             name="nav_command_server",
             output="screen",
             parameters=[{

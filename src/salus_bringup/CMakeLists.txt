@@ -36,8 +36,9 @@ if(BUILD_TESTING)
     test_real_observation_launch test/test_real_observation_launch.py)
   ament_add_pytest_test(
     test_ros_observability_probe test/test_ros_observability_probe.py)
+  # Three sequential software profiles, 30 seconds per profile as before.
   ament_add_pytest_test(
-    test_real_stack_integration test/test_real_stack_integration.py)
+    test_real_stack_integration test/test_real_stack_integration.py TIMEOUT 90)
   find_package(ament_lint_auto REQUIRED)
   set(ament_cmake_copyright_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()

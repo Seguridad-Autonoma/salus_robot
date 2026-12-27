@@ -1,16 +1,18 @@
 """Opt-in receive path. All decisions and final publications stay in NavCommandServer."""
 
 from nav_msgs.msg import Odometry
+from rcl_interfaces.msg import SetParametersResult
 from rclpy.qos import QoSProfile, ReliabilityPolicy
 
 from salus_interfaces.msg import CmdVelFinal
 from salus_navigation_dispatch import MotionDispatch
 
+from .nav_command_server import NavCommandServer, spin_supervised
 from .polo_clock import PoloClockServer, spin_simulation
 
 
 class NativeInputs:
-    """Shared by the guarded simulation profile and the network-isolated bench."""
+    """Receive inputs for the guarded profiles and the isolated bench."""
 
     def __init__(self):
         self.dispatch = MotionDispatch()
@@ -58,6 +60,10 @@ class NativeInputs:
         super().start_odometry_receiver()
         self.dispatch.start(self._fail_dispatch)
 
+    def check_workers(self):
+        if self.dispatch_error is not None:
+            raise RuntimeError("hybrid dispatch failed") from self.dispatch_error
+
     def destroy_node(self):
         self.dispatch.close()
         return super().destroy_node()
@@ -71,8 +77,33 @@ class HybridSimServer(NativeInputs, PoloClockServer):
     def check_workers(self):
         if not self._clock_thread.is_alive():
             self._fail_dispatch(RuntimeError("simulation clock executor stopped"))
-        if self.dispatch_error is not None:
-            raise RuntimeError("hybrid simulation dispatch failed") from self.dispatch_error
+        super().check_workers()
+
+
+class HybridRealServer(NativeInputs, NavCommandServer):
+    """Use system time and the real rolling guard, never the Polo clock receiver."""
+
+    def __init__(self):
+        super().__init__()
+        if (self.get_parameter("use_sim_time").value
+                or not self.get_parameter("real_rolling_horizon").value):
+            self.destroy_node()
+            raise RuntimeError("real hybrid requires system time and real rolling horizon")
+        self.add_on_set_parameters_callback(self._guard_clock)
+
+    @staticmethod
+    def _guard_clock(parameters):
+        if any(p.name == "use_sim_time" and p.value is not False for p in parameters):
+            return SetParametersResult(successful=False, reason="real hybrid requires system time")
+        return SetParametersResult(successful=True)
+
+    def start_odometry_receiver(self):
+        super().start_odometry_receiver()
+        self.get_logger().info("Hybrid real: rclcpp inputs and steady watchdog")
+
+
+def main_real(args=None):
+    spin_supervised(HybridRealServer, args)
 
 
 def main(args=None):

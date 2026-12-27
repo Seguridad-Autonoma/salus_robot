@@ -77,7 +77,7 @@ packages:
     build_type: ament_cmake
     language: cpp
     may_depend_on: []
-    status: opt_in_simulation_and_isolated_benchmark
+    status: opt_in_sim_and_real_rolling_pc_validated
   salus_navigation_bt:
     owner: autonomy_bt
     transit_hint: optional_single_goal_visit_preference_with_final_path_admission

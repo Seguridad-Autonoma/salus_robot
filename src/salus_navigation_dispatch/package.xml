@@ -2,7 +2,7 @@
 <package format="3">
   <name>salus_navigation_dispatch</name>
   <version>0.1.0</version>
-  <description>In-process rclcpp dispatch for simulation and isolated arbitration trials.</description>
+  <description>In-process rclcpp dispatch for guarded navigation profiles and isolated arbitration trials.</description>
   <maintainer email="leonel.sole423@gmail.com">SALUS maintainers</maintainer>
   <license>MIT</license>
   <buildtool_depend>ament_cmake</buildtool_depend>

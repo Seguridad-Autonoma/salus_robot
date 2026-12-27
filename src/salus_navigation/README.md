@@ -652,7 +652,7 @@ se puede indicar SALUS_POLO_BUILD_IMAGE al ejecutar build_polo.sh.
 
 ## Despacho híbrido en Gazebo
 
-El argumento de lanzamiento `sim_hybrid_dispatch` es booleano, sin unidad y predeterminado en `false`. En `integration_sim.launch.py` con detección de obstáculos y tiempo simulado, `true` selecciona `nav_command_server_hybrid_sim` en lugar del ejecutable habitual. Conserva el nombre ROS `nav_command_server` y la única salida `/cmd_vel_final`. No se habilita en el perfil real ni en el de simulación sin obstáculos.
+El argumento de lanzamiento `sim_hybrid_dispatch` es booleano, sin unidad y predeterminado en `false`. En `integration_sim.launch.py` con detección de obstáculos y tiempo simulado, `true` selecciona `nav_command_server_hybrid_sim` en lugar del ejecutable habitual. Conserva el nombre ROS `nav_command_server` y la única salida `/cmd_vel_final`. Esta opción de simulación no afecta al perfil real ni a la simulación sin obstáculos.
 
 [El adaptador C++](../salus_navigation_dispatch/README.md) resuelve las entradas con los remapeos del nodo y mantiene estos perfiles volátiles.
 
@@ -666,3 +666,21 @@ El argumento de lanzamiento `sim_hybrid_dispatch` es booleano, sin unidad y pred
 El reloj de simulación tiene su propio ejecutor. La política Python permanece bajo el bloqueo del árbitro. El watchdog usa un temporizador monótono de 20 ms y conserva la validación de odometría al publicar. Si falla un trabajador se enclava el freno de seguridad al 100 % y se informa el error. [Contrato y verificación](../../docs/migration-evidence/intent/nav-hybrid-dispatch.md).
 
 Para los ensayos aislados, solicitar un turno por corrida en la cola compartida. Con `SMOKE_HYBRID_DISPATCH=true`, los scripts de recuperación y rutas habilitan también la retención por colisión. El primero comprueba el límite de cancelación tras recuperar el tramo pendiente. El segundo verifica el recorrido de reemplazo completo con `SMOKE_ROUTE_SCENARIO=restart`.
+
+## Despacho híbrido en el perfil real
+
+En `navigation_real.launch.py` y `real_mvp.launch.py`, el argumento booleano
+`real_hybrid_dispatch` (sin unidad, valores `false` o `true`) se fija al arrancar.
+Por defecto vale `false` y arranca el ejecutable Python `nav_command_server`.
+Con `true` se selecciona exclusivamente `nav_command_server_hybrid_real`. Ambos
+publican con el mismo nombre de nodo y usan el mismo árbitro. La única salida
+de mando sigue siendo `/cmd_vel_final`.
+
+El híbrido real requiere `real_rolling_horizon:=true`, retención por colisión,
+detección de obstáculos y reloj del sistema. Rechaza activar el reloj simulado
+durante la ejecución. Conserva los QoS de la tabla anterior y recibe GPS en
+`/salus/gps/fix`. Los suscriptores visibles son `salus_dispatch_odom` para la
+odometría y `salus_dispatch_inputs` para velocidad segura, scan y GPS. El
+temporizador de `salus_dispatch_watch` es monótono. Una avería del despachador
+enclava el freno y se propaga al ejecutor. El retorno a Python requiere un nuevo
+arranque explícito. Ver [operación y límites](../../docs/runbooks/real-mvp.md#despacho-híbrido-opcional).

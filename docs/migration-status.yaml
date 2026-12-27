@@ -16,8 +16,11 @@ components:
       - docs/migration-evidence/intent/nav-hybrid-dispatch.md
       - src/salus_navigation/test/test_hybrid_dispatch.py
       - tools/nav_dispatch_bench/README.md
+      - src/salus_bringup/test/test_real_stack_integration.py
+      - src/salus_navigation/test/test_rolling_protection.py
     note: >-
-      Opt-in Gazebo and isolated bench only. Python owns all final publications.
+      Opt-in Gazebo and real rolling profiles. Python owns all final publications.
+      The real composition is tested on PC with synthetic sensors.
       Field deployment and verification under patrol load are pending.
   field_outer_restart:
     source: Polo outer slow zone restart experiment
