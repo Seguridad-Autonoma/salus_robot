@@ -1,6 +1,6 @@
 # Patrulla Sencilla Polo en Gazebo y RViz
 
-Guía actualizada el 26/12/2026. Desde una terminal del escritorio de SALUS, iniciá la ruta guardada de 51 puntos con un Rover virtual. La simulación corre aislada con Docker, red deshabilitada, ROS 2 Humble en dominio 118 y reloj simulado. La Jetson puede estar apagada.
+Guía actualizada el 27/12/2026. Desde una terminal del escritorio de SALUS, iniciá la ruta guardada de 51 puntos con un Rover virtual. La simulación corre aislada con Docker, red deshabilitada, ROS 2 Humble en dominio 118 y reloj simulado. La Jetson puede estar apagada.
 
 ## Qué monitor usa cada simulación
 
@@ -15,6 +15,81 @@ Para investigar un bloqueo en `slow_zone`, seguí la comparación de la batería
 y guardá las marcas de carga, la orden final y la velocidad medida. La
 [variante de campo](../tools/experiments/outer_slowdown/README.md#prueba-supervisada-de-campo)
 requiere señales adicionales y se prepara por separado.
+
+## Cómo verificar el horizonte de patrulla
+
+Elegí el objetivo antes de comparar resultados. La cola estándar de obstáculos
+sirve para repetir la referencia de 23 escenarios. El caso `polo` aproxima
+WP35–37. Para evaluar el cierre de vuelta usá un tramo que cruce del último
+índice al cero de la siguiente iteración. El caso `cierre` prueba una calle
+bloqueada. Los dos casos son distintos de la patrulla completa de 51 puntos.
+
+**Una ruta en bucle con alcance de 120 m puede ejecutarse sin horizonte
+deslizante.** La simulación lo desactiva por defecto. El perfil real lo
+activa por defecto y admite cambios locales. En el lanzador consolidado,
+`SALUS_SIM_CONTINUITY=true` no selecciona el árbol deslizante.
+[run_polo.sh](../tools/experiments/smac_hybrid_api_probe/run_polo.sh)
+no reenvía `SALUS_SIM_ROLLING_HORIZON` desde la terminal al contenedor.
+Tampoco alcanza con exportarla en la terminal que llama a la cola.
+
+### Activación para un ensayo dirigido
+
+Si el banco ya pasa `-e SALUS_SIM_ROLLING_HORIZON=true` al crear el contenedor
+de simulación, verificá los registros de abajo. Para usar la cola estándar
+sin cambiar sus valores predeterminados, podés crear una imagen local que
+añada esa variable a la imagen de referencia. Usá la misma base local y otra
+carpeta de compilación. Desde la raíz del checkout limpio, después de
+[preparar la campaña](../tools/obstacles/README.md#crear-una-campaña) y
+conservar `out` y el entorno Python en la misma terminal, ejecutá lo siguiente.
+
+```bash
+(
+  set -eu
+  docker image inspect salus-robot:humble-dev --format '{{.Id}}' > "${out:?}/base-horizonte.id"
+  imagen=$(docker build --pull=false --network=none -q - <<'IMAGE'
+FROM salus-robot:humble-dev
+ENV SALUS_SIM_ROLLING_HORIZON=true
+IMAGE
+  )
+  SALUS_POLO_BUILD_IMAGE="$imagen" bash tools/experiments/curved_restart/build_polo.sh "$out/build-horizonte"
+)
+```
+
+Guardá `base-horizonte.id`, `build-horizonte/polo.image` y
+`build-horizonte/polo.commit`. El lanzador usa la imagen fijada al compilar.
+En las [órdenes de la cola](../tools/obstacles/README.md#compilar-y-lanzar)
+usá `"$out/build-horizonte"` y `"$out/runs-horizonte"` en lugar de las
+carpetas del control. Conservá el mismo mundo, misión, sensor, monitor,
+dinámica y reloj. Usá la cola compartida y su visor habitual. Para la patrulla consolidada usá ese build con la receta
+de 51 puntos. Guardá los resultados por separado de la batería estándar.
+
+### Comprobación de cada intento
+
+Asigná a `intento` la carpeta que contiene `params` y `archive` de la
+prueba terminada. El archivo `queue.txt` del primer caso de una cola con
+visor enumera las carpetas de esa invocación.
+
+```bash
+grep -E 'route_execution_mode:|nav_goal_horizon_m:|sim_rolling_horizon:|sim_rolling_bt:' "${intento:?}/params"
+grep -F '"ROUTE_CHUNK_DISPATCHED"' "$intento/archive/signals.jsonl" | grep -F '"rolling": "True"'
+```
+
+1. **Configuración.** En `/route_executor` buscá `adaptive_dense`,
+   `nav_goal_horizon_m: 120.0` y `sim_rolling_horizon: true`. En
+   `/nav_command_server`, `sim_rolling_bt` debe terminar en
+   `navigation_rolling.xml`. Un `false` con árbol vacío identifica el
+   control convencional. Datos ausentes o contradictorios dejan el
+   perfil sin confirmar.
+2. **Uso efectivo.** Identificá el despacho con `rolling=True` del tramo
+   estudiado. Si el segundo comando no muestra filas, revisá la
+   [elegibilidad del tramo](migration-evidence/intent/rolling-horizon-sim.md).
+   Una opción activa no garantiza una extensión. Para validar un reintento,
+   contrastá los despachos antes y después de `ROUTE_BLOCKED_RETRYING`.
+   Compará misión, iteración e índice para descartar visitas duplicadas.
+3. **Alcance.** La patrulla consolidada sin `--obstacles` no genera el
+   archivo de señales de la cola. En ese caso guardá los parámetros de ambos
+   nodos y los eventos de `/nav_command_server/events` durante la ejecución. Sin la traza
+   de despacho, dejá el uso efectivo sin verificar.
 
 ## Referencia consolidada de Polo del 18/12/2026
 
