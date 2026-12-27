@@ -108,6 +108,10 @@ def generate_launch_description() -> LaunchDescription:
             choices=["false", "true"],
         ),
         DeclareLaunchArgument(
+            "ota_firmware_revision",
+            default_value=EnvironmentVariable("SALUS_OTA_FIRMWARE_REVISION", default_value=""),
+        ),
+        DeclareLaunchArgument(
             "steering_firmware_revision",
             default_value=EnvironmentVariable(
                 "SALUS_STEERING_FIRMWARE_REVISION", default_value=""),
@@ -185,6 +189,7 @@ def generate_launch_description() -> LaunchDescription:
                 "serial_port": serial_port,
                 "enable_wheel_samples": "true",
                 "steering_firmware_revision": LaunchConfiguration("steering_firmware_revision"),
+                "ota_firmware_revision": LaunchConfiguration("ota_firmware_revision"),
                 "steering_maintenance_enabled": LaunchConfiguration(
                     "steering_maintenance_enabled"
                 ),

@@ -1,5 +1,6 @@
 """Temporary ESP32 maintenance AP via the controller's existing UART owner."""
 import argparse
+import re
 import time
 
 from .rpy_esp32_comms.steering_wire import OTA_CLOSE, OTA_OPEN, OTA_STATUS
@@ -15,7 +16,11 @@ def exchange(request, action):
         return reply
 
     # The transport compares this reply with its configured firmware revision.
-    request(11)
+    revision = request(11)
+    if not re.fullmatch(b'[0-9a-f]{8}', revision):
+        raise RuntimeError('invalid ESP32 firmware revision')
+    if action == 'probe':
+        return revision
     status = query(OTA_STATUS)
     if action == 'status':
         return status
@@ -50,7 +55,7 @@ def main():
     from .steering_maintenance_cli import Observer
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('status', 'open', 'close'))
+    parser.add_argument('action', choices=('probe', 'status', 'open', 'close'))
     args = parser.parse_args()
     rclpy.init()
     node = rclpy.create_node('ota_window')
@@ -59,7 +64,7 @@ def main():
         if not observer.client.wait_for_service(timeout_sec=3):
             raise RuntimeError('controller maintenance service unavailable')
         status = exchange(observer.request, args.action)
-        print(describe(status))
+        print(f"firmware={status.decode('ascii')}" if args.action == 'probe' else describe(status))
     finally:
         node.destroy_node()
         rclpy.shutdown()

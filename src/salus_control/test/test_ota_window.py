@@ -30,10 +30,12 @@ def test_confirm_open_without_reissuing(monkeypatch):
     from salus_control.ota_window import exchange
     monkeypatch.setattr('salus_control.ota_window.time.sleep', lambda _: None)
     calls = []
-    states = iter((0, 0, 1, 1, 2))
+    states = iter((0, 1, 1, 2))
 
     def request(operation, payload=b''):
         calls.append((operation, payload))
+        if operation == 11:
+            return b'74f5e235'
         return bytes([0, next(states), 3, 0]) + b'ABCD'
 
     assert exchange(request, 'open')[1] == 2
@@ -46,7 +48,7 @@ def test_status_only_and_reject_bad_reply():
 
     def request(operation, payload=b''):
         calls.append(operation)
-        return bytes(8)
+        return b'74f5e235' if operation == 11 else bytes(8)
 
     assert exchange(request, 'status') == bytes(8)
     assert calls == [11, 32]
@@ -61,7 +63,8 @@ def test_actual_transport_requires_revision_and_matches_ticket():
 
     client = CommsClient()
     client.steering_maintenance_enabled = True
-    client.steering_firmware_revision = b'1234abcd'
+    client.steering_firmware_revision = b'f16f7d09'
+    client.ota_firmware_revision = b'74f5e235'
     client._running = True  # No thread, socket or serial port.
 
     def transaction(op, data, result):
@@ -79,10 +82,25 @@ def test_actual_transport_requires_revision_and_matches_ticket():
     transaction(11, b'', b'bad00000')
     with pytest.raises(ValueError, match='compatibility'):
         client.steering_transaction(0, 33, b'abcd')
-    transaction(11, b'', b'1234abcd')
+    # A known steering revision must not authorize any radio operations.
+    transaction(11, b'', b'f16f7d09')
+    transaction(5, b'', bytes(8))
+    for op in (32, 33, 34):
+        with pytest.raises(ValueError, match='compatibility'):
+            client.steering_transaction(0, op, b'')
+    transaction(11, b'', b'74f5e235')
+    with pytest.raises(ValueError, match='compatibility'):
+        client.steering_transaction(0, 5, b'')
     transaction(32, b'', bytes(4)+b'abcd')
     transaction(33, b'abcd', bytes([0, 1])+bytes(6))
     transaction(34, b'abcd', bytes([0, 3])+bytes(6))
+    # Same UART owner, ESP32 rolled back to the field image.
+    transaction(11, b'', b'bdb10b82')
+    transaction(0, b'', bytes.fromhex('000000006e9d0300'))
+    for op in (5, 32, 33, 34):
+        with pytest.raises(ValueError, match='compatibility'):
+            client.steering_transaction(0, op, b'')
+        assert client._steering_transaction is None
     client._running = False
 
 
@@ -91,3 +109,48 @@ def test_ready_ap_never_claims_upload_available(trial, upload):
     from salus_control.ota_window import describe
     status = bytes([0, 2, 3, trial]) + bytes(4)
     assert describe(status) == f'AP=ready reset_reason=3 upload={upload}'
+
+
+def test_probe_uses_only_legacy_revision():
+    from salus_control.ota_window import exchange
+    calls = []
+
+    def legacy(op):
+        calls.append(op)
+        return b'bdb10b82'
+
+    assert exchange(legacy, 'probe') == b'bdb10b82'
+    assert calls == [11]
+    with pytest.raises(RuntimeError, match='revision'):
+        exchange(lambda op: b'bad', 'open')
+
+
+def test_radio_disabled_by_default_and_expires(monkeypatch):
+    from salus_control.rpy_esp32_comms import transport
+
+    now = 100
+    monkeypatch.setattr(transport.time, 'monotonic', lambda: now)
+    client = transport.CommsClient()
+    client._running = client.steering_maintenance_enabled = True
+    client.steering_firmware_revision = b'bdb10b82'
+
+    def revision(value):
+        ticket, _ = client.steering_transaction(0, 11, b'')
+        client._steering_transaction.sent = True
+        frame = b'\xf2' + encode_request(ticket, 11, value)[2:]
+        client._read_steering_response(frame)
+        assert client.steering_transaction(ticket, 11, b'')[1] == value
+
+    revision(b'bdb10b82')
+    with pytest.raises(ValueError, match='compatibility'):
+        client.steering_transaction(0, 32, b'')
+    client.ota_firmware_revision = b'74f5e235'
+    revision(b'74f5e235')
+    now += 10
+    with pytest.raises(ValueError, match='compatibility'):
+        client.steering_transaction(0, 33, b'abcd')
+    revision(b'74f5e235')
+    client.steering_transaction(0, 32, b'')
+    now += 1  # Lost reply, abandoned ticket.
+    with pytest.raises(ValueError, match='compatibility'):
+        client.steering_transaction(0, 34, b'abcd')

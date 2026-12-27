@@ -337,6 +337,7 @@ class ControllerServerNode(Node):
             "allow_steering_friction_trial", False).value
         self.declare_parameter("steering_maintenance_enabled", False)
         self.declare_parameter("steering_firmware_revision", "")
+        self.declare_parameter("ota_firmware_revision", "")
         self._client = create_transport_backend(
             node=self,
             transport_backend=self._transport_backend,
@@ -382,7 +383,10 @@ class ControllerServerNode(Node):
                 raise ValueError(
                     "steering maintenance requires the expected eight-digit firmware SHA"
                 )
-            self._client.enable_steering_maintenance(revision)
+            ota_revision = str(self.get_parameter("ota_firmware_revision").value)
+            if ota_revision and not re.fullmatch("[0-9a-f]{8}", ota_revision):
+                raise ValueError("OTA maintenance requires the expected eight-digit firmware SHA")
+            self._client.enable_steering_maintenance(revision, ota_revision)
             self._steering_maintenance_service = self.create_service(
                 SteeringMaintenance, "/controller/steering_maintenance",
                 self._steering_maintenance_request,
