@@ -169,3 +169,24 @@ elegido, el primer destino es el extremo más cercano a Frente.
 Recuperación automática: espera 5 s, hasta 3 intentos por sesión,
 retoma destino/fase interrumpidos; Stop, PTZ manual y shutdown cancelan la
 espera. Stop fallido cancela recuperación. No se reinicia al arrancar el nodo.
+
+## RS16
+
+`rs16_real.launch.py` recibe `lidar_profile` como texto de inicio.
+El valor predeterminado `legacy` selecciona `rslidar_sdk_node` con XYZI.
+`enhanced` selecciona `salus_rs16_xyzirt` con XYZIRT. Ambos publican
+`sensor_msgs/PointCloud2` en `/scan_3d`, marco `lidar_link`, QoS reliable,
+volatile, profundidad 30. Se mantiene el YAML de campo y la geometría.
+Para XYZIRT son necesarios `use_lidar_clock: false` y
+`ts_first_point: true`. Se usa la hora del host al corte de vuelta y los
+intervalos del sensor entre disparos. El alcance sigue siendo 0,4 a 20 m.
+
+La preparación real aplica `rs16/sdk.meta` solo a la dependencia fijada
+`rslidar_sdk`. Genera encabezados privados en el directorio de compilación,
+con comprobación de hash. La corrección de cierre del hilo se aplica a ambos
+ejecutables. Solo XYZIRT lleva la corrección de reloj. Revisar los hashes y
+el código antes de cambiar de SDK. Una instalación externa del SDK estándar
+puede carecer del segundo ejecutable. No hay arranque de un segundo driver
+ni sustitución automática si falta el ejecutable seleccionado.
+
+[Contrato y pruebas de perfiles](../../docs/migration-evidence/intent/rs16-profiles.md)

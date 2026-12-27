@@ -1,0 +1,9 @@
+{
+  "names": {
+    "rslidar_sdk": {
+      "cmake-args": [
+        "-DCMAKE_PROJECT_rslidar_sdk_INCLUDE=/ros2_ws/src/salus_hardware/rs16/enhanced.cmake"
+      ]
+    }
+  }
+}

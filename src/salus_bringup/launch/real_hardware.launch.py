@@ -26,6 +26,8 @@ def generate_launch_description() -> LaunchDescription:
     rs16_config_path = LaunchConfiguration("rs16_config_path")
 
     return LaunchDescription([
+        DeclareLaunchArgument("lidar_profile", default_value="legacy",
+                              choices=["legacy", "enhanced"]),
         DeclareLaunchArgument("fcu_url", default_value="/dev/ttyACM0:921600"),
         DeclareLaunchArgument(
             "ntrip_config_path",
@@ -69,6 +71,7 @@ def generate_launch_description() -> LaunchDescription:
         _include(
             "salus_hardware",
             "rs16_real.launch.py",
-            {"config_path": rs16_config_path},
+            {"config_path": rs16_config_path,
+             "lidar_profile": LaunchConfiguration("lidar_profile")},
         ),
     ])

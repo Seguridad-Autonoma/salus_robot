@@ -27,6 +27,7 @@ if(BUILD_TESTING)
   ament_add_pytest_test(
     test_real_gnss_antenna_native test/test_real_gnss_antenna_native.py TIMEOUT 75)
   ament_add_pytest_test(test_real_mvp_launch test/test_real_mvp_launch.py)
+  ament_add_pytest_test(test_lidar_profiles test/test_lidar_profiles.py)
   ament_add_pytest_test(
     test_early_occupied_bypass_launch test/test_early_occupied_bypass_launch.py)
   ament_add_pytest_test(

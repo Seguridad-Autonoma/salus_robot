@@ -13,7 +13,7 @@ _radial.argtypes = [ctypes.c_void_p] * 3 + [ctypes.c_int, ctypes.c_void_p] + [ct
 _radial.restype = None
 
 
-def classify(points, radii, indices, breaks, width, config):
+def classify(points, radii, indices, breaks, width, config, *, selected=None):
     xyz = np.ascontiguousarray(points[indices], dtype=np.float64)
     distances = np.ascontiguousarray(radii[indices], dtype=np.float64)
     offsets = np.asarray([0, *breaks, len(indices)], dtype=np.int32)
@@ -26,4 +26,7 @@ def classify(points, radii, indices, breaks, width, config):
         config.split_points_distance_tolerance, config.split_height_distance,
         config.vehicle_wheel_base_m if config.use_virtual_ground_point else math.inf,
     )
-    return points[indices[mask != 0]]
+    kept = indices[mask != 0]
+    if selected is not None:
+        selected.append(kept)
+    return points[kept]

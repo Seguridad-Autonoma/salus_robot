@@ -258,6 +258,7 @@ if [[ "${needs_build}" == true ]]; then
       colcon build \
         --base-paths /ros2_ws/src /ros2_external/src \
         --symlink-install \
+        --metas /ros2_ws/src/salus_hardware/rs16/sdk.meta \
         --event-handlers console_direct+
     '
   salus_atomic_write "${state_file}" <<EOF

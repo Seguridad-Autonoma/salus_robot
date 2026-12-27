@@ -1,12 +1,20 @@
 """Real RS16 perception pipeline, without owning the sensor or TF."""
 
 from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import EqualsSubstitution, LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description() -> LaunchDescription:
+    enhanced = ParameterValue(
+        EqualsSubstitution(LaunchConfiguration("lidar_profile"), "enhanced"), value_type=bool
+    )
     return LaunchDescription(
         [
+            DeclareLaunchArgument("lidar_profile", default_value="legacy",
+                                  choices=["legacy", "enhanced"]),
             Node(
                 package="salus_perception",
                 executable="scan_ground_filter",
@@ -15,6 +23,8 @@ def generate_launch_description() -> LaunchDescription:
                 parameters=[
                     {
                         "native_classifier": True,
+                        "point_deskew": enhanced,
+                        "ring_support": enhanced,
                         "input_topic": "/scan_3d",
                         "output_topic": "/obstacles_cloud",
                         "target_frame": "base_footprint",
@@ -46,6 +56,8 @@ def generate_launch_description() -> LaunchDescription:
                         "transform_tolerance": 0.1,
                         "min_height": -0.1,
                         "max_height": 1.6,
+                        # Nominal RS16 revolution at 10 Hz. Bins are not acquisition order.
+                        "scan_time": 0.1,
                         "angle_min": -1.5707963,
                         "angle_max": 1.5707963,
                         "angle_increment": 0.00872665,
@@ -63,6 +75,7 @@ def generate_launch_description() -> LaunchDescription:
                 output="screen",
                 parameters=[
                     {
+                        "ring_support": enhanced,
                         "input_topic": "/scan",
                         "output_topic": "/scan_clean",
                         "range_min": 0.4,

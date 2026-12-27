@@ -2,7 +2,9 @@
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import (
+    EqualsSubstitution, IfElseSubstitution, LaunchConfiguration, PathJoinSubstitution,
+)
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
@@ -15,6 +17,8 @@ def generate_launch_description():
 
     return LaunchDescription(
         [
+            DeclareLaunchArgument("lidar_profile", default_value="legacy",
+                                  choices=["legacy", "enhanced"]),
             DeclareLaunchArgument(
                 "config_path",
                 default_value=default_config,
@@ -22,7 +26,10 @@ def generate_launch_description():
             ),
             Node(
                 package="rslidar_sdk",
-                executable="rslidar_sdk_node",
+                executable=IfElseSubstitution(
+                    EqualsSubstitution(LaunchConfiguration("lidar_profile"), "enhanced"),
+                    "salus_rs16_xyzirt", "rslidar_sdk_node",
+                ),
                 output="screen",
                 parameters=[{"config_path": config_path}],
             ),

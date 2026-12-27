@@ -66,6 +66,7 @@ def test_real_perception_launch_fixes_the_184_parameters() -> None:
         '"transform_tolerance": 0.1',
         '"min_height": -0.1',
         '"max_height": 1.6',
+        '"scan_time": 0.1',
         '"angle_min": -1.5707963',
         '"angle_max": 1.5707963',
         '"angle_increment": 0.00872665',
@@ -257,6 +258,10 @@ def test_synthetic_cloud_produces_fresh_plausible_clean_scan(tmp_path: Path) -> 
             message.header.stamp.sec + message.header.stamp.nanosec * 1.0e-9
             for message in harness.clean_scans
         ]
+        for scan in harness.scans + harness.clean_scans:
+            assert math.isclose(scan.scan_time, 0.1, abs_tol=1e-6)
+            assert scan.time_increment == 0.0
+            assert (scan.header.stamp.sec, scan.header.stamp.nanosec) in harness.input_stamps
         assert stamps == sorted(stamps)
         assert stamps[-1] > stamps[0]
         assert all(

@@ -5,6 +5,11 @@ repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 runtime_exec="${repo_dir}/tools/real_runtime_exec.sh"
 
 SALUS_NTRIP_CONFIG_PATH="${SALUS_NTRIP_CONFIG_PATH:-${repo_dir}/src/salus_hardware/config/rtk_sources.local.yaml}"
+SALUS_LIDAR_PROFILE="${SALUS_LIDAR_PROFILE:-legacy}"
+case "${SALUS_LIDAR_PROFILE}" in
+  legacy|enhanced) ;;
+  *) echo "SALUS_LIDAR_PROFILE must be legacy or enhanced" >&2; exit 2 ;;
+esac
 SALUS_FCU_URL="${SALUS_FCU_URL:-/dev/ttyACM0:921600}"
 SALUS_SERIAL_PORT="${SALUS_SERIAL_PORT:-/dev/ttyUSB0}"
 SALUS_BATTERY_SERIAL_PORT="${SALUS_BATTERY_SERIAL_PORT:?Set an explicit battery device path}"
@@ -59,6 +64,7 @@ fi
 
 exec "${runtime_exec}" "${runtime_args[@]}" -- \
   bash -lc "exec ros2 launch salus_bringup real_mvp.launch.py \
+    lidar_profile:=${SALUS_LIDAR_PROFILE} \
     fcu_url:=${SALUS_FCU_URL} \
     ntrip_config_path:=${ntrip_config_container} \
     serial_port:=${SALUS_SERIAL_PORT} \

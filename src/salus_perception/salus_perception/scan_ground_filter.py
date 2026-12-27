@@ -15,6 +15,9 @@ from .scan_filters import rotate_translate_point, rotate_translate_points
 from .radial_ground import RadialGroundConfig, non_ground_points
 from dataclasses import replace
 from array import array
+from functools import partial
+from sensor_msgs.msg import LaserScan
+from .ring_support import TOPIC, evidence, ring_rows, support_scan
 
 
 def ground_filter_input_qos() -> QoSProfile:
@@ -62,6 +65,13 @@ class ScanGroundFilter(Node):
             self.get_logger().info("Using native C++ radial ground classifier")
         else:
             self.classifier = None
+        if self.declare_parameter("point_deskew", False).value:
+            from tf2_msgs.msg import TFMessage
+            from .deskew import PointMotion
+            self.motion = PointMotion()
+            self.create_subscription(TFMessage, "/tf", self.motion.observe, qos_profile_sensor_data)
+        if self.declare_parameter("ring_support", False).value:
+            self.support_pub = self.create_publisher(LaserScan, TOPIC, qos_profile_sensor_data)
         input_qos=ground_filter_input_qos()
         self.buffer=Buffer(); self.listener=TransformListener(self.buffer,self);self.pub=self.create_publisher(PointCloud2,str(self.get_parameter("output_topic").value),qos_profile_sensor_data);self.create_subscription(PointCloud2,str(self.get_parameter("input_topic").value),self.on_cloud,input_qos)
         self.add_on_set_parameters_callback(self.on_parameters)
@@ -95,7 +105,19 @@ class ScanGroundFilter(Node):
             quaternion_xyzw=(rotation.x, rotation.y, rotation.z, rotation.w),
             translation_xyz=(translation.x, translation.y, translation.z),
         )
+        status = None
+        if hasattr(self, "motion") and self.target == "base_footprint":
+            transformed, status = self.motion.apply(msg, transformed)
+            if status in ("full", "partial"):
+                self.get_logger().info("Point deskew applied: " + status, throttle_duration_sec=2.)
         classifier = getattr(self, "classifier", None)
+        rings = None
+        selected = []
+        if (status in ("full", "partial") and classifier is not None
+                and hasattr(self, "support_pub")):
+            rings = ring_rows(msg, len(transformed))
+            if rings is not None:
+                classifier = partial(classifier, selected=selected)
         obstacles = non_ground_points(transformed, self.config, classifier=classifier)
         header=Header();header.stamp=msg.header.stamp;header.frame_id=self.target
         if classifier is None:
@@ -110,8 +132,19 @@ class ScanGroundFilter(Node):
                 fields=[PointField(name=name, offset=4 * offset, datatype=PointField.FLOAT32, count=1)
                         for offset, name in enumerate(("x", "y", "z"), start=0)],
             )
+        if selected:
+            proof = evidence(obstacles, rings[selected[0]])
+            if proof:
+                self.support_pub.publish(support_scan(header, proof))
         self.pub.publish(cloud)
-def main(args=None)->None:
-    rclpy.init(args=args);node=ScanGroundFilter()
-    try:rclpy.spin(node)
-    finally:node.destroy_node();rclpy.shutdown()
+def main(args=None) -> None:
+    from rclpy.executors import ExternalShutdownException
+    rclpy.init(args=args)
+    node = ScanGroundFilter()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
