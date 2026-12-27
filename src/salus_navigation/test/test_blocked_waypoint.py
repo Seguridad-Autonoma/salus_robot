@@ -87,7 +87,7 @@ def test_costmap_callback_reports_confirmed_occupancy_once(monkeypatch):
         _pending_waypoint_for_occupancy=lambda: (key, point),
         _steady_now=Mock(side_effect=[10., 11., 11.1]),
         get_clock=Mock(),
-        _reported_occupied_waypoint=None, _nav_failure_code="",
+        _reported_occupied_waypoint=None, _nav_failure_code="", _arrival_dispatch_ns=None,
         _waypoint_occupancy=WaypointOccupancy(),
         _observe_lookahead_checkpoint=Mock(),
         _event=Mock(),

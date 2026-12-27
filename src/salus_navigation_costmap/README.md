@@ -41,6 +41,21 @@ tramo. Una capa deshabilitada o una referencia sin al menos dos poses
 no produce confirmación.
 [Configuración y evidencia](../../docs/migration-evidence/intent/polo-route-preference-recovery.md).
 
+### Elección del lado de desvío
+
+Con la continuidad activa, se prueba primero el lado sugerido por la posición
+lateral del robot respecto del frente detectado. Antes de fijarlo se muestrea
+el eje del paso paralelo, desde 3 m antes hasta 5 m después del centro del
+frente, con un paso máximo de media celda. Un costo superior al máximo de
+la preferencia (96), una celda desconocida o una salida del mapa descartan
+ese lado. Solo entonces se prueba el opuesto con su propio desplazamiento.
+
+Si ambos fallan, la preferencia es neutra en la zona del obstáculo
+(`side 0` en el registro). Se mantiene la continuidad de la decisión hasta
+que caduque la detección o cambie el rumbo de la ruta. Esta comprobación
+usa la inflación del mapa global y solo orienta la planificación. La
+validación de la trayectoria y las protecciones de colisión siguen activas.
+
 ## Planificación experimental con separación adicional
 
 Los lanzamientos de navegación real y de simulación mantienen Smac oficial

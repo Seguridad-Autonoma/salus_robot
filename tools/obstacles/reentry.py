@@ -16,6 +16,37 @@ def geometry():
                 labels=['WP76'] + [f'Punto {i}' for i in range(1, 9)] + ['Cierre'])
 
 
+def confirmed_transit(events, rows, hit):
+    """Only the WP1 approach fixtures permit this alternative to direct occupancy."""
+    def one(code):
+        matches = [(stamp, d) for _, k, d, stamp in events if k == code]
+        return matches[0] if len(matches) == 1 else (None, {})
+
+    abort, failure = one('GOAL_RESULT_ABORTED')
+    start, request = one('WAYPOINT_BYPASS_PREVIEW_STARTED')
+    release, hold = one('COLLISION_HOLD_RELEASED')
+    accepted, path = one('WAYPOINT_BYPASS_PREVIEW_ACCEPTED')
+    skipped, visit = one('ROUTE_CHECKPOINT_SKIPPED')
+    if (None in (abort, start, release, accepted, skipped, hit)
+            or not abort < start < release <= accepted < skipped or abs(hit-skipped) > .1
+            or failure.get('failure_code') != 'NO_VALID_PATH' or not hold.get('waypoint_hold_id')
+            or request.get('reason_code') != 'NO_VALID_PATH'
+            or path.get('reason_code') != 'PERSISTENT_APPROACH_BLOCKED'
+            or visit.get('reason_code') != path['reason_code']
+            or path.get('path_health_reason') != 'path_healthy' or path.get('path_health_state') != '0'
+            or any(d.get('input_index') != '2' or d.get('next_input_index') != '3'
+                   for d in (request, path, visit))):
+        return False
+    maps = [r[3:] for r in rows if r[2] == 'wp1_approach' and abort < r[0] <= start]
+    brakes = [r for r in rows if r[2] == 'final' and start <= r[0] < release]
+    successor = next((s for _, k, d, s in events if k == 'ROUTE_CHUNK_DISPATCHED'
+                      and start < s < release and json.loads(d['input_indices']) == [3]), None)
+    return bool(maps and maps[-1][1] and maps[-1][0]-abort >= 1 and 0 <= start-maps[-1][0] < 1
+                and brakes and all(r[3] == 0 and r[4] == 100 for r in brakes) and successor
+                and any(r[2] == 'health' and r[3] == 'path_healthy' and successor <= r[0] < release
+                        for r in rows))
+
+
 def summarize(c, events, rows, credits, skipped, poses, pauses):
     chunks, verdicts, plans = [], [], []
     target = c['route'][4]
@@ -36,6 +67,8 @@ def summarize(c, events, rows, credits, skipped, poses, pauses):
     reason = [d.get('reason_code') for _, k, d, _ in events if k == 'ROUTE_CHECKPOINT_SKIPPED']
     bypass = (occ is not None and omit is not None and occ <= omit and skipped == [2]
               and reason == ['WAYPOINT_OCCUPIED'] and 2 not in credits)
+    transit = (c.get('reentry') in ('camion', 'retraido') and occ is None
+               and skipped == [2] and 2 not in credits and confirmed_transit(events, rows, hit))
     # Replacement is sometimes announced by the preview rather than as a new chunk.
     indices = [r['indices'] for r in chunks]
     singleton = any(r[2] == 'chunk_path' and len(r[3]) == 1 and
@@ -58,7 +91,7 @@ def summarize(c, events, rows, credits, skipped, poses, pauses):
             plan['loaded'] = None
     after = [v for t,v in verdicts if hit is not None and t >= hit]
     return dict(chunks=chunks, singleton=singleton, wp2_pose=pose, controller_seen=observed, plans_wp3=plans, decisions=verdicts, occupied=occ,
-                skipped_at=omit, bypass=bypass, wp2=hit, wp3=event('REACHED', 4),
+                skipped_at=omit, bypass=bypass, transit=transit, wp2=hit, wp3=event('REACHED', 4),
                 wp4=event('REACHED', 5), approach=[1,2,3,4,5] in indices,
                 resumed=[4,5,6] in indices, rejected_uturn=sum('PLANNER_U_TURN' in v for v in after),
                 admitted_after=sum('event=accepted' in v for v in after),
@@ -91,10 +124,8 @@ def verdict(c, info, credits, valid, overlap, blocked, still, skipped):
             return 'fallo de navegación'
         return 'éxito' if blocked and still else 'inconcluso'
     if c['boxes']:
-        if skipped and not info['bypass']:
-            return 'fallo de navegación'
-        if not info['bypass']:
-            return 'inconcluso'
+        if not (info['bypass'] or info.get('transit')):
+            return 'fallo de navegación' if skipped else 'inconcluso'
         expected = [1, 3, 4, 5]
     else:
         if skipped:

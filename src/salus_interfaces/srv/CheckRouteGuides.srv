@@ -2,3 +2,5 @@
 geometry_msgs/PoseStamped[] goals
 ---
 uint32 skip_count
+# Advisory only. End futile planning retries, never skip a checkpoint.
+bool approach_blocked

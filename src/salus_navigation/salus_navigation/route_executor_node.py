@@ -217,6 +217,7 @@ class RouteExecutorNode(Node):
         self._pose = None
         self._pose_heading_deg = None
         self._pose_sample = None
+        self._pose_stopped = False
         self._chunk = None
         self._checkpoint_tracker = None
         self._checkpoint_tracker_key = None
@@ -468,6 +469,8 @@ class RouteExecutorNode(Node):
             self._pose = position
             self._pose_heading_deg = heading_deg
             self._pose_sample = sample
+            twist = message.twist.twist if hasattr(message, "twist") else None
+            self._pose_stopped = twist is not None and hypot(twist.linear.x, twist.linear.y) < .05
             visit = getattr(self, "_transit_visit", None)
             if (visit and self._mission.phase == RoutePhase.ACTIVE
                     and self._mission.mission_id == visit.key[0]):
@@ -896,16 +899,20 @@ class RouteExecutorNode(Node):
                     self._approach_occupancy = WaypointOccupancy()
                     return
                 self._waypoint_occupancy.observe(key, point, grid, received_at=now)
-                if (self._nav_failure_code == "NO_VALID_PATH"
-                        and grid.stamp_s > getattr(self, "_plan_aborted_at", 0.)):
-                    if (self._pose_sample_is_fresh() and eligible_checkpoint(point)
-                            and point.map_x is not None and point.map_y is not None):
-                        start = (self._pose_sample.x, self._pose_sample.y)
-                        self._approach_occupancy.observe(
-                            (key, self._arrival_dispatch_ns), approach_point(point, start),
-                            grid, received_at=now)
-                    else:
-                        self._approach_occupancy = WaypointOccupancy()
+                # Before abort this is only a retry hint. The abort handler
+                # discards it and requires new maps for any actual bypass.
+                dispatched = self._arrival_dispatch_ns
+                aborted = self._nav_failure_code == "NO_VALID_PATH"
+                if (dispatched is not None and grid.stamp_s > dispatched * 1e-9
+                        and self._pose_sample_is_fresh() and eligible_checkpoint(point)
+                        and point.map_x is not None and point.map_y is not None
+                        and ((aborted and grid.stamp_s > getattr(self, "_plan_aborted_at", 0.))
+                             or (not aborted and self._early_occupied_bypass and self._pose_stopped))):
+                    start = (self._pose_sample.x, self._pose_sample.y)
+                    self._approach_occupancy.observe(
+                        (key, dispatched), approach_point(point, start), grid, received_at=now)
+                else:
+                    self._approach_occupancy = WaypointOccupancy()
                 if (key != self._reported_occupied_waypoint
                         and self._waypoint_occupancy.confirmed(key, now=now)):
                     self._reported_occupied_waypoint = key
@@ -2369,9 +2376,26 @@ class RouteExecutorNode(Node):
                     for g, p in zip(goals, points)):
                 return response
             grid, received = self._guide_map
-            if not 0 <= self._steady_now() - received < 1.:
+            steady = self._steady_now()
+            if not 0 <= steady - received < 1.:
                 return response
             now = self.get_clock().now().nanoseconds / 1e9
+            if (eligible_checkpoint(points[0]) and self._early_occupied_bypass
+                    and self._mission.phase == RoutePhase.ACTIVE and self._mission.parent_patrol_id
+                    and self._pose_stopped and not self._nav_failure_code
+                    and self._candidate_retry_at_ns is None
+                    and not self._waypoint_bypass and not self._transit_visit and not self._action
+                    and not self._goal_request_pending and not self._candidate_rejection
+                    and 0 <= now - grid.stamp_s < 1. and not self._retry_data_block(steady)):
+                pending = self._pending_waypoint_for_occupancy(require_leading=True)
+                if pending and pending[1] == points[0]:
+                    key, point = pending
+                    distance = hypot(self._pose_sample.x - point.map_x, self._pose_sample.y - point.map_y)
+                    response.approach_blocked = (
+                        0 < distance <= TRANSIT_RANGE_M
+                        and not self._waypoint_occupancy.suspected(key, now=steady)
+                        and self._approach_occupancy.ready_for_preview(
+                            (key, self._arrival_dispatch_ns), now=steady))
             response.skip_count = blocked_guide_count(points, grid, now_s=now)
             if response.skip_count:
                 self.get_logger().info(

@@ -82,6 +82,7 @@ packages:
   salus_navigation_bt:
     owner: autonomy_bt
     transit_hint: optional_single_goal_visit_preference_with_final_path_admission
+    approach_recovery: stop_repeated_planning_only_after_executor_confirms_obstruction
     simulation_controller_evidence: observed_rpp_publishes_plan_receipt_and_predicted_collision
     rolling_horizon_sim: fresh_map_pose_ordered_prefix_and_checked_terminal
     maneuver_admission: guarded_pipeline_cancels_old_follower_during_replan_wait
@@ -96,6 +97,7 @@ packages:
     may_depend_on: [salus_interfaces]
     status: bounded_vector_keepout_layer_active_in_nav2_runtime
     planner_clearance: experimental_opt_in_gridbased_smac_adapter
+    detour_continuity: check_parallel_passage_on_inflated_master_before_fixing_side
   salus_web:
     remote_stop: bridges_stop_and_rearm_in_integrated_simulation
     owner: operator_bridge

@@ -55,3 +55,55 @@ TEST(RollingClock, WallClockPluginRejectsStaleTransformAndAdvancesWindow)
   }
   rclcpp::shutdown();
 }
+
+TEST(PlanningRecovery, CountsOnlyTwoCompleteFailuresForTheSameGoals)
+{
+  rclcpp::init(0, nullptr);
+  auto node = std::make_shared<rclcpp::Node>("planning_recovery_test");
+  BT::BehaviorTreeFactory factory;
+  factory.registerFromPlugin(ROLLING_PLUGIN);
+  auto board = BT::Blackboard::create();
+  board->set("node", node);
+  salus_navigation_bt::WindowGoals goals(2);
+  board->set("goals", goals);
+  bool direct = false;
+  factory.registerSimpleAction(
+    "ComputeDirect", [&direct](BT::TreeNode &) {
+      return direct ? BT::NodeStatus::SUCCESS : BT::NodeStatus::FAILURE;
+    });
+  auto tree = factory.createTreeFromText(
+    R"(<root main_tree_to_execute="Test"><BehaviorTree ID="Test">
+      <TracePlanning goals="{goals}">
+        <Fallback>
+          <Sequence>
+            <TracePlannerAttempt planner_id="DirectCandidate"><ComputeDirect/></TracePlannerAttempt>
+            <AlwaysFailure/>
+          </Sequence>
+          <TracePlannerAttempt planner_id="GridBased"><AlwaysFailure/></TracePlannerAttempt>
+        </Fallback>
+      </TracePlanning>
+      </BehaviorTree></root>)",
+    board);
+  auto failed_twice = [&]() {
+      EXPECT_EQ(tree.tickRoot(), BT::NodeStatus::FAILURE);
+      return board->get<bool>("salus_repeat_no_path");
+    };
+  EXPECT_FALSE(failed_twice());
+  EXPECT_TRUE(failed_twice());
+  goals.front().pose.position.x = 1.;
+  board->set("goals", goals);
+  EXPECT_FALSE(failed_twice());
+  direct = true;  // A path rejected by the probe is not a compute failure.
+  EXPECT_FALSE(failed_twice());
+  direct = false;
+  EXPECT_FALSE(failed_twice());
+  EXPECT_TRUE(failed_twice());
+  // An unavailable route executor must not disable ordinary recovery.
+  auto retry = factory.createTreeFromText(
+    R"(<root main_tree_to_execute="Test"><BehaviorTree ID="Test">
+      <ShouldRetryPlanning goals="{goals}"/>
+      </BehaviorTree></root>)",
+    board);
+  EXPECT_EQ(retry.tickRoot(), BT::NodeStatus::SUCCESS);
+  rclcpp::shutdown();
+}

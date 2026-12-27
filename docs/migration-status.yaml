@@ -102,6 +102,7 @@ components:
     evidence:
       - docs/migration-evidence/intent/occupied-suffix.md
       - docs/migration-evidence/wp2-continuity/README.md
+      - docs/migration-evidence/intent/wp1-approach-recovery.md
       - src/salus_bringup/test/test_real_stack_integration.py
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass.md
       - docs/migration-evidence/intent/early-occupied-waypoint-bypass-gazebo-followup.md

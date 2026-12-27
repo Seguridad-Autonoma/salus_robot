@@ -197,6 +197,14 @@ autoridad de velocidad.
   ejecutor conserva el sucesor si el controlador ya adoptó el plan admitido
   para ese destino y la evaluación sigue vigente y favorable. La opción
   está desactivada por defecto.
+  En patrulla coordinada, el árbol directo de varias poses puede terminar la
+  planificación tras dos fallos consecutivos de ambos planificadores para el
+  mismo tramo con limpieza intermedia. El ejecutor debe confirmar reposo
+  (<0,05 m/s), datos vigentes y obstrucción persistente de la aproximación
+  a un checkpoint elegible a 18 m o menos. Una sospecha de ocupación del
+  propio punto o un reintento de recuperación mantienen el presupuesto normal.
+  Al abortar se descarta la evidencia previa. El desvío por aproximación
+  requiere nuevas observaciones y validación del sucesor bajo freno.
   En un desvío de tránsito, la visita al punto original se resuelve cuando
   la odometría fresca posterior a la liberación confirma el paso por su radio.
   Desde entonces se puede evaluar otro desvío con los controles habituales.

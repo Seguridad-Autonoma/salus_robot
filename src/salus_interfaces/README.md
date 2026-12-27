@@ -57,7 +57,9 @@
 
 
 `SetNavGoalLL.optional_prefix` y `CheckRouteGuides` permiten revisar las guías
-iniciales sin alterar el crédito de misión. Actualizar consumidores junto con
+iniciales sin alterar el crédito de misión. El campo de respuesta
+`approach_blocked` permite terminar reintentos de planificación sin conceder
+una omisión ni modificar `skip_count`. Actualizar consumidores junto con
 los contratos según [ADR 0019](../../docs/decisions/0019-polo-navigation-contract.md).
 
 ### Permiso para el salteo anticipado
