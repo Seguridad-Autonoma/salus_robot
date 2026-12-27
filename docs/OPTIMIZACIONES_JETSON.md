@@ -182,6 +182,14 @@ incluyen todo el proceso y no estiman el ahorro posible.
 | Controlador UART | 22,50 | 22,70 | 3,78 |
 | `nav_snapshot_server` | 21,68 | 21,66 | 3,61 |
 
+### Receptor opcional del grabador
+
+El [banco de #452](../tools/incident_dispatch_bench/README.md) compara las dos
+opciones de [incident_recorder](../src/salus_incident/README.md#receptor-configurable)
+en PC. La carga sintética permite verificar las filas contra lo publicado.
+El ahorro en ARM y el efecto sobre la patrulla siguen pendientes. El cambio
+de receptor requiere activación explícita e independiente del árbitro.
+
 ### Supervisión con Nav Live
 
 En [dos patrullas de cinco minutos](https://github.com/Seguridad-Autonoma/salus_robot/issues/439#issuecomment-8108373706)

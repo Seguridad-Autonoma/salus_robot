@@ -17,6 +17,7 @@
   <exec_depend>rosbag2_py</exec_depend>
   <exec_depend>rosbag2_storage_default_plugins</exec_depend>
   <exec_depend>salus_interfaces</exec_depend>
+  <exec_depend>salus_navigation_dispatch</exec_depend>
   <exec_depend>diagnostic_msgs</exec_depend>
   <test_depend>python3-pytest</test_depend>
   <export><build_type>ament_python</build_type></export>

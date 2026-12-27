@@ -20,8 +20,7 @@ def recorder(tmp_path, request):
     try:
         yield node
     finally:
-        node.stopping.set()
-        node.worker.join(timeout=5)
+        node.close()
         node.destroy_node()
         rclpy.shutdown()
 
@@ -133,6 +132,7 @@ def test_invalid_patch_is_retained_but_cannot_seed_the_next_segment(recorder, re
     assert next(records(third.parent))[1] == topic
 
 
+@pytest.mark.parametrize("recorder", [[], ["-p", "hybrid_dispatch:=true"]], indirect=True)
 def test_clock_reset_forgets_prior_map(recorder):
     topic = "/local_costmap/costmap"
     send(recorder, topic, 100, full(100))
@@ -142,6 +142,7 @@ def test_clock_reset_forgets_prior_map(recorder):
     assert json.loads(segment.read_text())["map_issues"][topic + "_updates"] == {"missing_base": 1}
 
 
+@pytest.mark.parametrize("recorder", [[], ["-p", "hybrid_dispatch:=true"]], indirect=True)
 def test_queue_loss_invalidates_only_the_affected_base(recorder):
     local, glob = "/local_costmap/costmap", "/global_costmap/costmap"
     send(recorder, local, 100, full(100))
@@ -345,7 +346,10 @@ def wait_until(condition):
         time.sleep(.01)
 
 
-@pytest.mark.parametrize("recorder", [["-p", "costmap_max_hz:=0.0"]], indirect=True)
+@pytest.mark.parametrize("recorder", [
+    ["-p", "costmap_max_hz:=0.0"],
+    ["-p", "costmap_max_hz:=0.0", "-p", "hybrid_dispatch:=true"],
+], indirect=True)
 @pytest.mark.parametrize("hold", [False, True])
 def test_real_sqlite_reader_does_not_kill_writer(recorder, monkeypatch, hold):
     import sqlite3

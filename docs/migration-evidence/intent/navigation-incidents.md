@@ -116,3 +116,19 @@ de energía. Sin validación física.
   estado al reconectar. Se verificó el contrato de datos, sin prueba visual.
 - El ensayo sintético de 17 minutos completó captura y replay. El smoke
   web validó la composición con la grabación opcional desactivada.
+
+## Recepción híbrida opcional · #452
+
+Reducir el coste de recibir mensajes frecuentes sin alterar las condiciones
+de disparo, las cuotas, los mapas, los límites de memoria ni los comandos.
+Python sigue siendo el valor inicial. El grabador puede delegar sus entradas
+opacas a un ejecutor rclcpp independiente del árbitro. El orden protegido
+incluye los sellos de las respuestas de planificación. Un fallo del lector
+señala la pérdida y termina el grabador tras drenar la cola. La selección se
+registra en el contexto de cada incidente.
+
+El [banco aislado](../../../tools/incident_dispatch_bench/README.md) contrasta
+el flujo sintético conocido con las filas SQLite y el bag reconstruido.
+Las pruebas cubren además descubrimiento tardío, cambios de reloj, contención
+SQLite, interrupción y reinicio. El servicio de campo conserva su configuración.
+Queda pendiente la validación en ARM.

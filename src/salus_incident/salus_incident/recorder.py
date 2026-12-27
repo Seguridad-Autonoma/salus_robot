@@ -6,12 +6,13 @@ import os
 import subprocess
 from pathlib import Path
 from queue import Empty, Full, Queue
-from threading import Event, Lock, Thread
+from threading import Event, Lock, RLock, Thread
 from collections import Counter
 from copy import deepcopy
 import time
 
 import rclpy
+from rcl_interfaces.msg import ParameterDescriptor
 from rcl_interfaces.srv import GetParameters
 from rclpy.node import Node
 from rclpy.parameter import parameter_value_to_python
@@ -30,6 +31,7 @@ from .archive import Archive
 from .contention import attempt, sqlite_busy
 from .costmaps import FULL_COSTMAPS, PATCHES, MapBase
 from .losses import Losses
+from .native import NativeReceiver, PASSIVE
 from .policy import NS, SteeringJump, navigation_reason
 
 
@@ -174,8 +176,38 @@ class Recorder(Node):
             self.read_config()
         self.progress = self.create_publisher(Bool, "/salus/incident/write_progress", 1)
         self.last_progress = None
+        # Do not start either worker until configuration and native loading succeed.
+        self.arrival = RLock()
+        hybrid = self.declare_parameter(
+            "hybrid_dispatch", False, ParameterDescriptor(read_only=True),
+        ).value
+        self.receiver = NativeReceiver(self.reception_failed) if hybrid else None
         self.worker = Thread(target=self.run_guarded, name="incident-sqlite-writer")
         self.worker.start()
+        if self.receiver:
+            try:
+                self.receiver.thread.start()
+            except BaseException:
+                self.stopping.set()
+                self.worker.join()
+                raise
+
+    def reception_failed(self):
+        with self.arrival, self.byte_lock:
+            self.losses.add("incident_receiver", "native_failure")
+            self.stopping.set()
+
+    def close(self):
+        # Stop all producers before signalling the writer to drain the queues.
+        try:
+            if self.receiver:
+                self.receiver.close()
+        finally:
+            self.expire_planning_maps(shutdown=True)
+            self.stopping.set()
+            self.worker.join()
+            if self.receiver and self.receiver.failure:
+                self.report_write(False)
 
     def positive(self, name, default):
         value = self.declare_parameter(name, default).value
@@ -202,10 +234,16 @@ class Recorder(Node):
                 reliability=ReliabilityPolicy.RELIABLE if reliable else ReliabilityPolicy.BEST_EFFORT,
                 durability=DurabilityPolicy.TRANSIENT_LOCAL if durable else DurabilityPolicy.VOLATILE,
             )
+
+            def callback(raw, name=topic, kind=type_name, cls=message_type):
+                self.receive(name, kind, cls, raw)
+
+            if self.receiver and topic in PASSIVE:
+                self.receiver.subscribe(topic, self.resolve_topic_name(topic), type_name, qos, callback)
+                self.subscriptions_by_topic[topic] = self.receiver
+                continue
             self.subscriptions_by_topic[topic] = self.create_subscription(
-                message_type, topic,
-                lambda raw, name=topic, kind=type_name, cls=message_type: self.receive(name, kind, cls, raw),
-                qos, raw=True,
+                message_type, topic, callback, qos, raw=True,
                 # Humble adds one incompatible-QoS waitable per subscription.
                 # Volatile best-effort readers accept both durability and
                 # reliability offers. Keep warnings for stricter readers.
@@ -260,16 +298,22 @@ class Recorder(Node):
                 return  # The watchdog already accounted for this request.
             if response.cancelled() or response.exception() is not None or response.result() is None:
                 return self.snapshot_loss("response_error", phase)
-            received = self.get_clock().now()
-            snapshot = PlannerSnapshot(
-                trace=trace, received_at=received.to_msg(), costmap=response.result().map)
-            raw = serialize_message(snapshot)
-            self.enqueue(received.nanoseconds, SNAPSHOT, "salus_interfaces/msg/PlannerSnapshot",
-                         raw, SNAPSHOT, None)
+            with self.arrival:
+                received = self.get_clock().now()
+                snapshot = PlannerSnapshot(
+                    trace=trace, received_at=received.to_msg(), costmap=response.result().map)
+                raw = serialize_message(snapshot)
+                self.enqueue(received.nanoseconds, SNAPSHOT, "salus_interfaces/msg/PlannerSnapshot",
+                             raw, SNAPSHOT, None)
 
         future.add_done_callback(save)
 
     def receive(self, topic, kind, cls, raw):
+        # A stamp inversion would reset the ring. Include service replies in this order.
+        with self.arrival:
+            self._receive(topic, kind, cls, raw)
+
+    def _receive(self, topic, kind, cls, raw):
         stamp = self.now_ns()
         if stamp <= 0 or self.stopping.is_set():
             return
@@ -343,6 +387,7 @@ class Recorder(Node):
 
     def capture_context(self):
         return {"source_version": self.version, "config": self.effective,
+                "hybrid_dispatch": self.receiver is not None,
                 "operator_context": self.operator_context, "active_queries": self.active_queries,
                 "costmap_max_hz": NS / self.costmap_period if self.costmap_period else 0,
                 "wall_time_ns": time.time_ns(), "ros_time_ns": self.now_ns()}
@@ -355,7 +400,8 @@ class Recorder(Node):
         message.severity = 1
         message.details = [KeyValue(key=key, value=str(info.get(key, ""))) for key in
                            ("id", "status", "mission_id", "trigger_ns")]
-        self.publisher.publish(message)
+        if rclpy.ok():
+            self.publisher.publish(message)
 
     def report_write(self, ok):
         now = time.monotonic()
@@ -548,15 +594,22 @@ class Recorder(Node):
 def main():
     os.nice(10)
     rclpy.init()
-    node = Recorder()
     try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
+        node = Recorder()
+        try:
+            executor = rclpy.get_global_executor()
+            executor.add_node(node)
+            while rclpy.ok() and not node.stopping.is_set():
+                executor.spin_once(timeout_sec=.25)
+            if rclpy.ok() and node.stopping.is_set():
+                raise RuntimeError("Incident recording stopped unexpectedly")
+        except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
+            pass
+        finally:
+            try:
+                node.close()
+            finally:
+                node.destroy_node()
     finally:
-        node.expire_planning_maps(shutdown=True)
-        node.stopping.set()
-        node.worker.join()
-        node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
