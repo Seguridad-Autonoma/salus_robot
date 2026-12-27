@@ -14,7 +14,7 @@ decidir si conviene subir la frecuencia de la IMU.
 | PR | Problema observado | Cambio y condición de uso |
 |---|---|---|
 | #386 · mapas | Cada parche reconstruía la lista completa de celdas. | `nav_snapshot_server` actualiza la copia del mapa directamente. Se conserva el original. |
-| #387 · Netdata | Las consultas frecuentes al motor Docker consumían CPU. | El [colector Docker](../deploy/netdata/README.md) consulta cada 15 s. Puede perder eventos breves. Se configura por separado y el arranque de SALUS no lo instala. |
+| #387 · Netdata | Las consultas frecuentes al motor Docker consumían CPU. | El [colector Docker](../deploy/netdata/README.md) pasó a 15 s y después a 60 s en #439. Puede perder eventos breves. Se configura por separado y el arranque de SALUS no lo instala. |
 | #388 · Cockpit | El puente copiaba telemetría sin clientes y repetía la codificación del LiDAR. | [Web Bridge](../src/salus_web/README.md) evita copias sin oyentes y comparte la vista previa del escáner. Conserva permisos y estado por cliente. |
 | #395 · rutas | El permiso de evasión despertaba al ejecutor cada 25 ms en reposo. | Con evasión anticipada habilitada, `route_executor` activa los 40 Hz para esa maniobra y cancela la renovación al terminar o revocar el permiso. |
 | #396 · comandos | La comprobación de reanudación se ejecutaba cada 10 ms sin solicitud pendiente. | `nav_command_server` activa los 100 Hz ante una validación elegible. Vuelve a comprobar objetivo, cancelación y mando manual antes de liberar la espera. |
@@ -102,10 +102,63 @@ pendientes. Separar resultados de simulación, banco, reposo y patrulla.
 ## Picos de Docker y odometría del 26 de diciembre de 2026
 
 Investigación [#439](https://github.com/Seguridad-Autonoma/salus_robot/issues/439).
-La evidencia apunta al inventario periódico de Netdata como candidato para
-la ráfaga. Sigue abierta la causa de la frenada. El cambio local reduce el
-trabajo del renderizador de instantáneas. No modifica el colector, la
-grabación, el perfil RS16, los comandos ni el watchdog.
+La cadencia de las ráfagas siguió al intervalo del colector Docker de
+Netdata. Sigue abierta la causa de la frenada. La optimización local del
+renderizador de instantáneas no se instaló en la Jetson.
+
+### Colector Docker a 60 s en patrulla
+
+Se conserva el [intervalo de 60 s](../deploy/netdata/README.md) en el
+volumen persistente de Netdata. Con el robot detenido se cambió solo
+`update_every` y se reinició solo Netdata. La API confirmó 60 s para
+Docker y 1 s para CPU del equipo y del contenedor SALUS. El estado de los
+contenedores puede demorar un ciclo o perder eventos breves. Si afecta
+las alertas, revisar la reversión a 15 s en una parada autorizada.
+
+[Mediciones del 26/12](https://github.com/Seguridad-Autonoma/salus_robot/issues/439#issuecomment-8107908437)
+con el mismo servicio `96f1ae3`, sin reinicio de SALUS ni cambios de
+watchdog. Ventanas de 21:33:19 a 21:38:19 y 21:44:13 a 21:49:13 UTC−3.
+
+| Indicador en 300 s | 15 s | 60 s |
+|---|---:|---:|
+| Ráfagas de dockerd y containerd | 20 | 5 |
+| CPU media de ambos, % de un núcleo | 5,85 | 1,84 |
+| CPU total del equipo, incluida espera de E/S | 85,14 % | 83,79 % |
+| CPU del contenedor SALUS, % de un núcleo | 418,90 | 419,68 |
+| Avisos de ciclo incumplido del controlador Nav2 a 20 Hz | 47 | 13 |
+| Segundos interiores con hueco de sellos locales superior a 100 ms | 37/298 | 11/298 |
+| Edad de odometría en el grabador, p99 en ms | 251,85 | 130,96 |
+| Segundos con orden de avance automático | 257 | 300 |
+| Avisos `ROLLING_ODOM_STOP` | 0 | 0 |
+
+Se agruparon segundos consecutivos con más del 20 % de un núcleo entre
+ambos procesos Docker. Los resultados se mantienen entre 15 y 25 %.
+Los tramos difieren en carga y conducción. La edad vista por el grabador
+no mide la que vio el árbitro. Para evaluar frenadas hacen falta episodios
+identificados por causa y horas de avance automático.
+
+### Dónde medir el siguiente ahorro
+
+Para los procesos seleccionados se compararon los últimos 250 s de cada
+ventana con las diferencias de tiempo de usuario y sistema en `/proc/PID/stat`.
+Se dividió por seis para expresar el peso sobre el equipo. Las cifras
+incluyen todo el proceso y no estiman el ahorro posible.
+
+| Proceso | 15 s, % de un núcleo | 60 s, % de un núcleo | 60 s, % del equipo |
+|---|---:|---:|---:|
+| `nav_command_server` | 46,79 | 49,96 | 8,33 |
+| `incident_recorder` | 32,78 | 35,65 | 5,94 |
+| `route_executor` | 28,49 | 31,32 | 5,22 |
+| `web_bridge` | 29,63 | 28,53 | 4,75 |
+| Controlador UART | 22,50 | 22,70 | 3,78 |
+| `nav_snapshot_server` | 21,68 | 21,66 | 3,61 |
+
+Primero aislar cuánto cuesta la vista en vivo con la misma ruta y
+supervisión. Comparar el puente y las instantáneas por separado. En rutas,
+medir los temporizadores de preparación, vista previa y confirmación de
+preferencias cuando no tienen trabajo. Perfilar el hilo principal del
+árbitro antes de cambiarlo. Mantener los plazos de control, la grabación
+de incidentes y las protecciones.
 
 ### Qué se puede reconstruir
 
