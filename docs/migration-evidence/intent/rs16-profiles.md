@@ -1,6 +1,6 @@
 ## #429 · Perfiles del RS16 y compatibilidad de /scan_3d
 
-Ensayo inicial en agent/lidar-coverage-offline, base 89fae56. Staging independiente en Jetson bajo el workspace preparado para 7e10be1, imagen 3601eeb4be47. No se integró en main ni se activó en el servicio.
+Ensayo inicial en agent/lidar-coverage-offline, base 89fae56. Staging independiente en Jetson bajo el workspace preparado para 7e10be1, imagen 3601eeb4be47. Ese primer ensayo se realizó antes de integrar los perfiles en main y de probar enhanced en campo.
 
 ### Contrato
 
@@ -56,3 +56,35 @@ atribuirles las decisiones ni concluir que fueran falsos positivos.
 Siguen pendientes la comparación en movimiento con evidencia sincronizada
 y la verificación de esos retornos. El retraso de odometría se investiga
 por separado en #439.
+
+### Cierre de la etapa RS16
+
+La implementación se integró en [#440](https://github.com/Seguridad-Autonoma/salus_robot/pull/440).
+Para el robot de esta prueba se recomienda conservar `enhanced`, ya probado en
+campo. `legacy` sigue siendo el respaldo y el valor predeterminado del launch
+real. El perfil elegido se aplica al arrancar. La validación documental no
+actualiza la Jetson. En [Gazebo](rs16-gazebo.md) se mantiene `light` por
+defecto y `rs16` para las pruebas de tiempo por punto y anillos
+([#444](https://github.com/Seguridad-Autonoma/salus_robot/pull/444)).
+
+- Se conserva el **semicírculo frontal de 180°**. El [driver](../../../src/salus_hardware/config/rs16.yaml)
+  toma de 270° a 90° pasando por 0°. La [proyección](../../../src/salus_perception/launch/perception_real.launch.py)
+  publica 360 sectores de 0,5° entre −90° y +90° en `base_footprint`.
+  Con el sensor a 0,65 m de altura e inclinado 10° hacia delante, el haz
+  nominal inferior de −15° apuntaría solo 5° hacia abajo justo detrás.
+  En suelo plano sin oclusiones cortaría el suelo a unos 7,4 m del sensor.
+  No se ha validado cobertura trasera.
+- Se mantienen los límites de alcance. El scan abarca 0,4–20 m. Los
+  [dos costmaps](../../../src/salus_navigation/config/nav2_core_real.yaml)
+  marcan hasta 15 m y trazan rayos hasta 20 m. Los 12 m de la limpieza de
+  puntos aislados son un parámetro del filtro.
+- La [reconstrucción de tres avisos](../../../tools/rs16_validation/README.md)
+  explica su geometría. La [prueba en movimiento](../../../tools/rs16_validation/PATRULLA.md)
+  comparó ambos perfiles sobre 1.598 nubes comunes. No se identificó una
+  frenada exclusiva de `enhanced`. Quedó sin reproducir la decisión de punto
+  de ruta ocupado. No se demostró una reducción de marcas residuales en giro.
+
+La etapa documenta la comparación y sus límites. Se conserva el estado
+`ported`. No se declara paridad física completa, ni se clasifican los
+retornos ambiguos como ruido. Se dejan fuera cambios de alcance, umbrales
+de obstáculos bajos, lógica de recuperación y nuevos modelos de sensor.
