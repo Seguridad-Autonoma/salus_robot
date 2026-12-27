@@ -1,0 +1,89 @@
+// Isolated benchmark. No ROS command publisher and no second arbitration policy.
+#include <chrono>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <pybind11/pybind11.h>
+#include <rclcpp/rclcpp.hpp>
+
+namespace py = pybind11;
+using namespace std::chrono_literals;
+
+class Runtime {
+ public:
+  Runtime() : context_(std::make_shared<rclcpp::Context>()) {
+    context_->init(0, nullptr);
+  }
+  ~Runtime() { context_->shutdown("benchmark complete"); }
+  rclcpp::Context::SharedPtr context_;
+};
+
+class Dispatcher {
+ public:
+  Dispatcher(std::shared_ptr<Runtime> runtime, const std::string & name)
+      : runtime_(std::move(runtime)),
+        node_("bench439_" + name, rclcpp::NodeOptions().context(runtime_->context_)
+                  .use_global_arguments(false).enable_rosout(false)
+                  .start_parameter_services(false).start_parameter_event_publisher(false)),
+        executor_(options(runtime_->context_)) {
+    executor_.add_node(node_.get_node_base_interface());
+  }
+
+  void listen(const std::string & topic, const std::string & type, int depth,
+              bool reliable, py::function callback) {
+    if (topic.rfind("/bench439/", 0) != 0 || depth <= 0) {
+      throw std::invalid_argument("only benchmark topics with bounded history");
+    }
+    auto qos = rclcpp::QoS(depth);
+    if (!reliable) qos.best_effort();
+    // Keep Python references here. ROS may copy callbacks without the GIL.
+    const auto index = callbacks_.size();
+    callbacks_.push_back(std::move(callback));
+    subscriptions_.push_back(node_.create_generic_subscription(
+        topic, type, qos, [this, index](std::shared_ptr<rclcpp::SerializedMessage> msg) {
+          const auto & data = msg->get_rcl_serialized_message();
+          py::gil_scoped_acquire guard;
+          callbacks_.at(index)(py::bytes(
+              reinterpret_cast<const char *>(data.buffer), data.buffer_length));
+        }));
+  }
+
+  void watchdog(py::function callback) {
+    if (timer_) throw std::logic_error("watchdog already installed");
+    tick_ = std::move(callback);
+    timer_ = node_.create_wall_timer(20ms, [this]() {
+      py::gil_scoped_acquire guard;
+      tick_();
+    });
+  }
+
+  void next() {
+    py::gil_scoped_release release;
+    executor_.spin_once(100ms);  // bounded idle shutdown, wakes on DDS or timer
+  }
+
+ private:
+  static rclcpp::ExecutorOptions options(const rclcpp::Context::SharedPtr & context) {
+    rclcpp::ExecutorOptions opts;
+    opts.context = context;
+    return opts;
+  }
+
+  std::shared_ptr<Runtime> runtime_;
+  std::vector<py::function> callbacks_;
+  py::function tick_;
+  rclcpp::Node node_;
+  std::vector<rclcpp::GenericSubscription::SharedPtr> subscriptions_;
+  rclcpp::TimerBase::SharedPtr timer_;
+  rclcpp::executors::SingleThreadedExecutor executor_;
+};
+
+PYBIND11_MODULE(nav_dispatch, module) {
+  py::class_<Runtime, std::shared_ptr<Runtime>>(module, "Runtime").def(py::init<>());
+  py::class_<Dispatcher>(module, "Dispatcher")
+      .def(py::init<std::shared_ptr<Runtime>, const std::string &>())
+      .def("listen", &Dispatcher::listen)
+      .def("watchdog", &Dispatcher::watchdog)
+      .def("next", &Dispatcher::next);
+}
