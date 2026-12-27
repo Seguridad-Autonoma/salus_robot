@@ -64,7 +64,7 @@ def test_actual_transport_requires_revision_and_matches_ticket():
     client = CommsClient()
     client.steering_maintenance_enabled = True
     client.steering_firmware_revision = b'f16f7d09'
-    client.ota_firmware_revision = b'74f5e235'
+    client.ota_revisions = (b'74f5e235',)
     client._running = True  # No thread, socket or serial port.
 
     def transaction(op, data, result):
@@ -144,7 +144,7 @@ def test_radio_disabled_by_default_and_expires(monkeypatch):
     revision(b'bdb10b82')
     with pytest.raises(ValueError, match='compatibility'):
         client.steering_transaction(0, 32, b'')
-    client.ota_firmware_revision = b'74f5e235'
+    client.ota_revisions = (b'74f5e235',)
     revision(b'74f5e235')
     now += 10
     with pytest.raises(ValueError, match='compatibility'):
@@ -154,3 +154,20 @@ def test_radio_disabled_by_default_and_expires(monkeypatch):
     now += 1  # Lost reply, abandoned ticket.
     with pytest.raises(ValueError, match='compatibility'):
         client.steering_transaction(0, 34, b'abcd')
+
+
+def test_managed_pair_is_strict_and_reloadable(tmp_path):
+    from salus_control.transport_backends import ota_revisions
+
+    path = tmp_path / 'ota-revisions'
+    assert ota_revisions('') == ()
+    assert ota_revisions('1111abcd') == (b'1111abcd',)
+    assert ota_revisions(path) == ()
+    for bad in ('', '*', 'aaaaaaaa', '12345678 12345678 12345678\n',
+                'aaaaaaaa\ncccccccc\n', 'aaaaaaaa bbbbbbbb\nX', '1234567X\n'):
+        path.write_text(bad)
+        assert ota_revisions(path) == ()
+    path.write_text('abcdef01\n')
+    assert ota_revisions(path) == (b'abcdef01',)
+    path.write_text('abcdef01 01234567\n')
+    assert ota_revisions(path) == (b'abcdef01', b'01234567')

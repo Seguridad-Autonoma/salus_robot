@@ -4,6 +4,7 @@ import json
 import math
 import re
 import time
+from pathlib import Path
 from dataclasses import asdict
 from copy import deepcopy
 
@@ -384,7 +385,11 @@ class ControllerServerNode(Node):
                     "steering maintenance requires the expected eight-digit firmware SHA"
                 )
             ota_revision = str(self.get_parameter("ota_firmware_revision").value)
-            if ota_revision and not re.fullmatch("[0-9a-f]{8}", ota_revision):
+            if ota_revision == "managed":
+                if not uart_remote_stop:
+                    raise ValueError("managed OTA requires persistent UART stop")
+                ota_revision = Path(stop_state_file).with_name("ota-revisions")
+            elif ota_revision and not re.fullmatch("[0-9a-f]{8}", ota_revision):
                 raise ValueError("OTA maintenance requires the expected eight-digit firmware SHA")
             self._client.enable_steering_maintenance(revision, ota_revision)
             self._steering_maintenance_service = self.create_service(

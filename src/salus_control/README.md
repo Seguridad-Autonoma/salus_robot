@@ -251,6 +251,13 @@ que se debe hacer fuera de un ensayo de dirección.
 El parámetro de arranque `ota_firmware_revision` es un string sin unidades,
 vacío por defecto (radio deshabilitada desde el controlador) o los ocho
 primeros dígitos hexadecimales en minúscula del commit de firmware autorizado.
+El modo opcional `managed` exige parada UART persistente y lee `ota-revisions`
+junto al archivo de parada en cada consulta de revisión. Admite una revisión
+o dos separadas por un espacio y terminadas en LF. La herramienta sustituye
+el archivo de forma atómica antes de actualizar y conserva el par para la
+recuperación. Si falta o es inválido se deniega la radio. No se consulta el
+disco desde los hilos UART ni se cambia la autorización para dirección.
+
 Se propaga desde `SALUS_OTA_FIRMWARE_REVISION` en el perfil real. En campo
 se configuró `f1cad313` para la versión permanente el 27/12/2026. El valor
 `74f5e235` corresponde al ensayo temporal de reversión. Este permiso es independiente de
