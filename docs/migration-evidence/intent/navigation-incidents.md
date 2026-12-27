@@ -131,4 +131,6 @@ El [banco aislado](../../../tools/incident_dispatch_bench/README.md) contrasta
 el flujo sintético conocido con las filas SQLite y el bag reconstruido.
 Las pruebas cubren además descubrimiento tardío, cambios de reloj, contención
 SQLite, interrupción y reinicio. El servicio de campo conserva su configuración.
-Queda pendiente la validación en ARM.
+El [ensayo ARM de #455](../../../tools/incident_dispatch_bench/README.md)
+mostró pérdidas anteriores a la cola en ambos modos. El híbrido sigue siendo
+opcional hasta validar la integridad de extremo a extremo.

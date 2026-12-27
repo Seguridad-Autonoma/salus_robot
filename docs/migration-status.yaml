@@ -90,7 +90,10 @@ components:
       - src/salus_incident/test/test_contention.py
       - src/salus_incident/test/test_archive.py
       - src/salus_web/test/test_incident_watch.py
-    note: Python by default. Optional rclcpp receiver tested on PC. Jetson deployment and resource acceptance pending.
+    note: >-
+      Python by default. Isolated Jetson bench reduced recorder CPU but missed
+      IMU samples with both receivers. Hybrid remains opt-in pending loss-free
+      validation. No service change or field acceptance.
   early_occupied_waypoint_bypass:
     source: PatrullaSencillaPolo incident 2026-12-13, occupied checkpoint 22
     target: salus_navigation route executor bypass and successor heading

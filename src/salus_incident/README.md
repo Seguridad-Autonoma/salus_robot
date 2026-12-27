@@ -256,6 +256,9 @@ falta, el modo solicitado falla al iniciar. Una excepción en recepción
 detiene la captura, drena el escritor, informa el fallo y termina con error.
 Un incidente interrumpido queda parcial.
 
-Consultar las [pruebas de integridad y CPU en PC](../../tools/incident_dispatch_bench/README.md).
+En el [banco de PC y Jetson](../../tools/incident_dispatch_bench/README.md)
+el híbrido redujo CPU, pero en ARM faltaron dos muestras de IMU en cinco
+minutos y 201 con carga elevada. Se mantiene Python por defecto. También
+hubo pérdidas en Python.
 La entrega DDS best effort puede perder muestras antes del encolado. El
 manifiesto por sí solo no acredita que se recibió todo lo publicado.

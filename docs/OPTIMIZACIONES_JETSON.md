@@ -187,7 +187,10 @@ incluyen todo el proceso y no estiman el ahorro posible.
 El [banco de #452](../tools/incident_dispatch_bench/README.md) compara las dos
 opciones de [incident_recorder](../src/salus_incident/README.md#receptor-configurable)
 en PC. La carga sintética permite verificar las filas contra lo publicado.
-El ahorro en ARM y el efecto sobre la patrulla siguen pendientes. El cambio
+En el banco aislado de ARM el híbrido usó un 36,53 % menos de CPU del proceso
+durante 300 s. Faltaron dos muestras de IMU y el manifiesto indicó disponible.
+La prueba de carga elevada también perdió muestras. Se mantiene Python como
+valor inicial. El efecto en patrulla sigue pendiente. El cambio
 de receptor requiere activación explícita e independiente del árbitro.
 
 ### Supervisión con Nav Live
