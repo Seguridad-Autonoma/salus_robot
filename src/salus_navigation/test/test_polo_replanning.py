@@ -106,6 +106,7 @@ def test_recovery_checks_current_approach_without_skipping_or_spending_abort_evi
                         ("_arrival_dispatch_ns", 11_000_000_000), ("_steady_now", lambda: 12.2),
                         ("_retry_data_block", lambda now: "TF_STALE"),
                         ("_candidate_rejection", "candidate_invalid:clearance_degraded"),
+                        ("_candidate_retry_at_ns", 9_000_000_000),
                         ("_pose_sample_is_fresh", lambda: False), ("_early_occupied_bypass", False)]:
         with monkeypatch.context() as patch:
             patch.setattr(node, name, value)
@@ -114,4 +115,15 @@ def test_recovery_checks_current_approach_without_skipping_or_spending_abort_evi
     assert not blocked()
     req.goals[1].pose.position.x -= 1.
     observe(11.4, 0)
+    assert not blocked()
+
+    observe(11.6)
+    observe(12.7)
+    assert blocked()
+    RouteExecutorNode._apply_terminal_result(node, "aborted", "NO_VALID_PATH")
+    dispatch = (key, node._arrival_dispatch_ns)
+    observe(12.9)
+    assert not node._approach_occupancy.ready_for_preview(dispatch, now=12.9)
+    observe(14.)
+    assert node._approach_occupancy.ready_for_preview(dispatch, now=14.)
     assert not blocked()

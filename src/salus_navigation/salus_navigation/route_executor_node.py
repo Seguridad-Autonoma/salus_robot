@@ -2383,6 +2383,7 @@ class RouteExecutorNode(Node):
             if (eligible_checkpoint(points[0]) and self._early_occupied_bypass
                     and self._mission.phase == RoutePhase.ACTIVE and self._mission.parent_patrol_id
                     and self._pose_stopped and not self._nav_failure_code
+                    and self._candidate_retry_at_ns is None
                     and not self._waypoint_bypass and not self._transit_visit and not self._action
                     and not self._goal_request_pending and not self._candidate_rejection
                     and 0 <= now - grid.stamp_s < 1. and not self._retry_data_block(steady)):
