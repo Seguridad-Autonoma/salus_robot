@@ -114,3 +114,10 @@ def test_persistence_smoke_restarts_minimal_contract_and_not_full_operational() 
         "smoke_web_cockpit.py",
     ):
         assert unrelated not in contents
+
+
+def test_simulated_lidar_profile_is_opt_in_and_forwarded() -> None:
+    for launch in (LAUNCH, INTEGRATION):
+        contents = launch.read_text(encoding="utf-8")
+        assert '"sim_lidar_profile", default_value="light", choices=["light", "rs16"]' in contents
+        assert '"sim_lidar_profile": LaunchConfiguration("sim_lidar_profile")' in contents

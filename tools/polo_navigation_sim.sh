@@ -53,6 +53,7 @@ if [[ ${SALUS_POLO_CONSOLIDATED:-false} == true ]]; then
                 --launch-prefix-filter '^nav_command_server$')
 fi
 exec ros2 launch "${clock_args[@]}" salus_bringup sim_operational.launch.py "${args[@]}" \
+  sim_lidar_profile:="${SALUS_SIM_LIDAR_PROFILE:-light}" \
   headless:=true rviz:=false runtime_dir:="$runtime" nav2_params_file:="$profile" \
   require_fresh_route_start_pose:=true patrol_turn_profile:=r3 \
   orientation_source:="${SALUS_POLO_ORIENTATION_SOURCE:-external_heading}" \

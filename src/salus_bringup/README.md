@@ -159,6 +159,13 @@ Con Gazebo y RViz visibles:
 El helper también carga automáticamente ROS dentro del contenedor. Para CI o
 depuración sin ventanas se puede usar `./tools/sim.sh --headless`.
 
+El LiDAR ligero se mantiene por defecto. Para probar el barrido RS16 en el
+mismo mundo, usar `./tools/sim.sh --rs16`, también con `--headless` o
+`--cockpit`. La opción equivalente de ROS es `sim_lidar_profile:=rs16`.
+En Polo y en la cola de obstáculos, anteponer `SALUS_SIM_LIDAR_PROFILE=rs16`
+al comando habitual con una compilación que incluya el perfil.
+Ver [perfiles de simulación](../salus_simulation/README.md).
+
 En Linux x86_64, los lanzadores `sim.sh`, `sim_operational.sh` y Polo prefieren
 NVIDIA si la imagen abre un contexto OpenGL mediante EGL. Si la comprobación
 falla, usan llvmpipe con dos hilos. Para comparar, anteponer

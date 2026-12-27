@@ -150,6 +150,8 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument(
                 "gnss_guard_mode", default_value="off", choices=["off", "shadow", "active"]),
             DeclareLaunchArgument(
+                "sim_lidar_profile", default_value="light", choices=["light", "rs16"]),
+            DeclareLaunchArgument(
                 "sim_sensor_profile",
                 default_value="clean",
                 choices=["clean", "independent_nominal", "degraded"],
@@ -322,6 +324,7 @@ def generate_launch_description() -> LaunchDescription:
                 {
                     "use_sim_time": use_sim_time,
                     "gz_args": gz_args,
+                    "sim_lidar_profile": LaunchConfiguration("sim_lidar_profile"),
                     "world": world,
                     "spawn_x": spawn_x,
                     "spawn_y": spawn_y,

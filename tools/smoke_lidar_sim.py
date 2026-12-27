@@ -76,6 +76,20 @@ def main() -> int:
             raise RuntimeError("raw LiDAR cloud is not publishing continuously")
         if node.normalized[-1].header.frame_id != "lidar_link":
             raise RuntimeError("normalized LiDAR cloud does not use lidar_link")
+        if node.count_publishers("/scan_3d_raw") != 1 or node.count_publishers("/scan_3d") != 1:
+            raise RuntimeError("expected a single publisher for each 3D LiDAR topic")
+        if os.environ.get("SALUS_SIM_LIDAR_PROFILE") == "rs16":
+            cloud = node.normalized[-1]
+            if cloud.point_step != 26 or [f.name for f in cloud.fields] != [
+                "x", "y", "z", "intensity", "ring", "timestamp"
+            ]:
+                raise RuntimeError("expected packed XYZIRT data")
+            points = point_cloud2.read_points(cloud, field_names=("ring", "timestamp"))
+            times = points["timestamp"]
+            if len(set(times)) != 4 or (times[1:] < times[:-1]).any():
+                raise RuntimeError("expected four ordered RS16 sectors in the test world")
+            if set(points["ring"]) != set(range(16)):
+                raise RuntimeError("expected all RS16 rings in the test world")
         if not _has_point_in_front(raw):
             raise RuntimeError("raw LiDAR cloud does not contain the collision obstacle")
         if not _has_point_in_front(node.obstacles[-1]):

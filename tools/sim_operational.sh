@@ -10,8 +10,10 @@ adaptive_dense=false
 adaptive_dense_leg_max_m="20.0"
 adaptive_dense_horizon_m="60.0"
 generic_world=false
+sim_lidar_profile=light
 for option in "$@"; do
   case "${option}" in
+    --rs16) sim_lidar_profile=rs16 ;;
     --headless) headless=true ;;
     --rviz) rviz=true ;;
     --adaptive-dense) adaptive_dense=true ;;
@@ -23,7 +25,7 @@ for option in "$@"; do
       ;;
     --generic) generic_world=true ;;
     *)
-      echo "Usage: ./tools/sim_operational.sh [--headless] [--rviz] [--adaptive-dense] [--adaptive-dense-leg-max-m=<meters>] [--adaptive-dense-horizon-m=<meters>] [--generic]" >&2
+      echo "Usage: ./tools/sim_operational.sh [--headless] [--rviz] [--adaptive-dense] [--adaptive-dense-leg-max-m=<meters>] [--adaptive-dense-horizon-m=<meters>] [--generic] [--rs16]" >&2
       exit 2
       ;;
   esac
@@ -76,5 +78,5 @@ sim_run bash -lc "
   cd /ros2_ws
   colcon build --symlink-install --packages-up-to salus_bringup
   source /ros2_ws/install/setup.bash
-  exec ros2 launch salus_bringup sim_operational.launch.py headless:=${headless} rviz:=${rviz}${route_args}${georeferenced_args}
+  exec ros2 launch salus_bringup sim_operational.launch.py headless:=${headless} rviz:=${rviz} sim_lidar_profile:=${sim_lidar_profile}${route_args}${georeferenced_args}
 "

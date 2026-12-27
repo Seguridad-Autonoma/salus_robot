@@ -20,6 +20,7 @@ sed -E 's@^world:=.*@world:=/trial/replay.world@;s@^web_waypoints_file:=.*@web_w
 source "$repo/tools/polo/renderer.sh"
 polo_select_renderer salus-robot:humble-dev
 docker run -d --name salus-polo-sim --network none --shm-size=1g \
+    -e SALUS_SIM_LIDAR_PROFILE="${SALUS_SIM_LIDAR_PROFILE:-light}" \
     -e SALUS_POLO_OBSTACLES="$obstacles" -e SALUS_SIM_CONTINUITY="$obstacles" \
     "${polo_dds_args[@]}" \
     -e ROS_DOMAIN_ID=118 -e ROS_LOCALHOST_ONLY=0 -e DISPLAY="${DISPLAY:?Se requiere una sesión gráfica}" \

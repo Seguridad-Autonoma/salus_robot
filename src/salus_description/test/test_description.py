@@ -10,10 +10,10 @@ DESCRIPTION_DIR = Path(__file__).resolve().parents[1]
 XACRO = DESCRIPTION_DIR / "urdf" / "salus_robot.urdf.xacro"
 
 
-def _expanded_robot() -> ET.Element:
+def _expanded_robot(*args: str) -> ET.Element:
     with tempfile.NamedTemporaryFile(suffix=".urdf") as output:
         subprocess.run(
-            ["xacro", str(XACRO), "use_sim:=true", "-o", output.name],
+            ["xacro", str(XACRO), "use_sim:=true", *args, "-o", output.name],
             check=True,
             capture_output=True,
             text=True,
@@ -66,3 +66,20 @@ def test_simulation_plugin_keeps_ackermann_dimensions() -> None:
     assert plugin.findtext("wheel_radius") == "0.24"
     assert plugin.findtext("topic") == "/cmd_vel_steer"
     assert plugin.findtext("publish_odom_tf") == "false"
+
+
+def test_simulated_lidar_geometry_and_default() -> None:
+    for args, hz, width, height, angle in (
+        ((), 10, 360, 8, 0.1745329),
+        (("sim_lidar_profile:=light",), 10, 360, 8, 0.1745329),
+        (("sim_lidar_profile:=rs16",), 40, 901, 16, 0.26179939),
+    ):
+        robot = _expanded_robot(*args)
+        sensor, = robot.findall(".//sensor[@type='gpu_lidar']")
+        assert sensor.findtext("topic") == "/lidar"
+        assert int(sensor.findtext("update_rate")) == hz
+        scan = sensor.find("lidar/scan")
+        assert int(scan.findtext("horizontal/samples")) == width
+        assert int(scan.findtext("vertical/samples")) == height
+        assert float(scan.findtext("vertical/min_angle")) == -angle
+        assert float(scan.findtext("vertical/max_angle")) == angle

@@ -12,4 +12,6 @@
 - Prueba: `colcon test --packages-select salus_description`; el runtime real
   del paquete no inicia hardware, localización, navegación ni movimiento.
 - Migración: la geometría física se conserva aquí; los plugins de Gazebo viven
-  en un componente Xacro separado y los sensores simulados aún no se migraron.
+  en un componente Xacro separado. Con `use_sim:=true`, el LiDAR admite
+  `sim_lidar_profile:=light` (predeterminado) o `sim_lidar_profile:=rs16`.
+  La composición temporal pertenece a [salus_simulation](../salus_simulation/README.md).

@@ -10,8 +10,10 @@ adaptive_dense=false
 adaptive_dense_leg_max_m="20.0"
 adaptive_dense_horizon_m="60.0"
 generic_world=false
+sim_lidar_profile=light
 for option in "$@"; do
   case "${option}" in
+    --rs16) sim_lidar_profile=rs16 ;;
     --headless)
       visual=false
       ;;
@@ -31,7 +33,7 @@ for option in "$@"; do
       generic_world=true
       ;;
     *)
-      echo "Usage: ./tools/sim.sh [--headless] [--cockpit] [--adaptive-dense] [--adaptive-dense-leg-max-m=<meters>] [--adaptive-dense-horizon-m=<meters>] [--generic]" >&2
+      echo "Usage: ./tools/sim.sh [--headless] [--cockpit] [--adaptive-dense] [--adaptive-dense-leg-max-m=<meters>] [--adaptive-dense-horizon-m=<meters>] [--generic] [--rs16]" >&2
       exit 2
       ;;
   esac
@@ -39,6 +41,7 @@ done
 
 if [[ "${cockpit}" == "true" ]]; then
   operational_args=()
+  [[ "$sim_lidar_profile" == rs16 ]] && operational_args+=(--rs16)
   [[ "${visual}" == "false" ]] && operational_args+=(--headless)
   [[ "${adaptive_dense}" == "true" ]] && operational_args+=(--adaptive-dense)
   [[ "${adaptive_dense}" == "true" ]] && operational_args+=("--adaptive-dense-leg-max-m=${adaptive_dense_leg_max_m}")
@@ -81,7 +84,7 @@ fi
 if [[ "${adaptive_dense}" == "true" ]]; then
   launch_args+=" route_execution_mode:=adaptive_dense adaptive_dense_leg_max_m:=${adaptive_dense_leg_max_m} adaptive_dense_horizon_m:=${adaptive_dense_horizon_m}"
 fi
-launch_args+="${georeferenced_args}"
+launch_args+=" sim_lidar_profile:=${sim_lidar_profile}${georeferenced_args}"
 
 sim_run bash -lc "
   set -e
