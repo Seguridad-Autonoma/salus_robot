@@ -82,7 +82,8 @@ TEST(PlanningRecovery, CountsOnlyTwoCompleteFailuresForTheSameGoals)
           <TracePlannerAttempt planner_id="GridBased"><AlwaysFailure/></TracePlannerAttempt>
         </Fallback>
       </TracePlanning>
-      </BehaviorTree></root>)", board);
+      </BehaviorTree></root>)",
+    board);
   auto failed_twice = [&]() {
       EXPECT_EQ(tree.tickRoot(), BT::NodeStatus::FAILURE);
       return board->get<bool>("salus_repeat_no_path");
@@ -101,7 +102,8 @@ TEST(PlanningRecovery, CountsOnlyTwoCompleteFailuresForTheSameGoals)
   auto retry = factory.createTreeFromText(
     R"(<root main_tree_to_execute="Test"><BehaviorTree ID="Test">
       <ShouldRetryPlanning goals="{goals}"/>
-      </BehaviorTree></root>)", board);
+      </BehaviorTree></root>)",
+    board);
   EXPECT_EQ(retry.tickRoot(), BT::NodeStatus::SUCCESS);
   rclcpp::shutdown();
 }
