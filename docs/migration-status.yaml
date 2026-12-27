@@ -82,6 +82,7 @@ components:
     evidence:
       - docs/migration-evidence/intent/navigation-incidents.md
       - tools/incident_sim_fixture.py
+      - tools/incident_dispatch_bench/README.md
       - src/salus_incident/test/test_map_continuity.py
       - src/salus_incident/test/test_losses.py
       - src/salus_incident/test/test_contention.py

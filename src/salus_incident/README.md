@@ -221,3 +221,11 @@ python3 tools/incident_sim_fixture.py "$(mktemp -d)"
 El test abre un cursor sobre una bolsa temporal de prueba y verifica filas,
 sello final, pérdidas y continuidad del trabajador bajo bloqueo breve y
 prolongado. Nunca usar esta técnica para diagnosticar un grabador operativo.
+
+## Experimento local de recepción C++
+
+El [banco aislado de #452](../../tools/incident_dispatch_bench/README.md)
+compara este grabador con una subclase de prueba que recibe parte de los
+mensajes mediante rclcpp. Usa el mismo escritor SQLite y verifica el contenido
+de cada segmento. El prototipo queda fuera del paquete instalado. Los
+lanzamientos de campo y de simulación conservan el grabador Python.
