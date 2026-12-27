@@ -4,6 +4,7 @@
 #include <optional>
 #include <vector>
 
+#include "detour.hpp"
 #include "nav2_costmap_2d/layer.hpp"
 #include "nav2_costmap_2d/layered_costmap.hpp"
 #include "nav_msgs/msg/path.hpp"
@@ -91,7 +92,7 @@ public:
     // Match the offline quadratic preference near the route. The cap stays
     // below the path-health obstacle threshold and never replaces higher costs.
     constexpr double weight = 16.0;
-    constexpr unsigned char cap = 96;
+    constexpr unsigned char cap = Detour::cap;
     const double reach = std::sqrt(cap / weight);
     std::vector<unsigned char> costs(width * (top - bottom), cap);
     const auto & poses = cycle_path_->poses;
@@ -138,30 +139,6 @@ public:
   }
 
 private:
-  // Freeze the route tangent and passing side for one detected obstacle.
-  struct Detour
-  {
-    double x, y, ux, uy, side, last_seen;
-    double route_offset{0.0}, passing_offset{0.0};
-    double along(double px, double py) const {return (px - x) * ux + (py - y) * uy;}
-    double lateral(double px, double py) const {return (py - y) * ux - (px - x) * uy;}
-
-    unsigned char preference(double px, double py, unsigned char original) const
-    {
-      const double s = along(px, py);
-      if (s <= -11 || s >= 13) {return original;}
-      // Shift the reference itself, so the lowest-cost cells trace two
-      // smooth lane changes joined by a parallel segment along the obstacle.
-      const double t = std::clamp((12.0 - std::abs(s - 1.0)) / 8.0, 0.0, 1.0);
-      const double blend = t * t * (3 - 2 * t);
-      const double target = route_offset + blend * (passing_offset - route_offset);
-      const double delta = side * lateral(px, py) - target;
-      const double preferred = std::min(96.0, 85 * delta * delta);
-      const double fade = std::min(1.0, 4 * t);
-      return static_cast<unsigned char>(std::round(original + fade * (preferred - original)));
-    }
-  };
-
   void updateDetour(nav2_costmap_2d::Costmap2D & grid, int l, int b, int r, int t)
   {
     const double now = clock_->now().seconds();
@@ -219,18 +196,8 @@ private:
     }
     if (count < 3) {return;}
     const double x = sx / count, y = sy / count;
-    const double bias = axis.lateral(robot_x_, robot_y_) - axis.lateral(x, y);
-    detour_ = Detour{x, y, axis.ux, axis.uy, bias >= 0 ? 1.0 : -1.0, now};
-    detour_->route_offset = -detour_->side * axis.lateral(x, y);
-    double edge = 0;
-    for (const auto & hit : hits) {
-      if (detour_->along(hit.first, hit.second) <= 0.8) {
-        edge = std::max(edge, detour_->side * detour_->lateral(hit.first, hit.second));
-      }
-    }
-    // Soft preference only. Master inflation and collision checks still apply.
-    detour_->passing_offset = std::max(detour_->route_offset,
-      edge + 0.5 * grid.getResolution() + 1.50);
+    detour_ = Detour{x, y, axis.ux, axis.uy, 0, now};
+    detour_->chooseSide(grid, hits, axis.lateral(robot_x_, robot_y_), axis.lateral(x, y));
     RCLCPP_INFO(node_.lock()->get_logger(), "Passing offset %.2f route %.2f",
       detour_->passing_offset, detour_->route_offset);
     RCLCPP_INFO(node_.lock()->get_logger(), "Continuity detection %.2f %.2f side %.0f cells %d",
