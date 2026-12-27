@@ -84,6 +84,8 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument(
                 "sim_hybrid_dispatch", default_value="false", choices=["true", "false"]),
             DeclareLaunchArgument("experimental_collision_hold", default_value="false"),
+            DeclareLaunchArgument("incident_hybrid_dispatch", default_value="false",
+                                  choices=["false", "true"]),
             DeclareLaunchArgument("incident_recording", default_value="false"),
             DeclareLaunchArgument("recordings_config", default_value=""),
             DeclareLaunchArgument("incident_active_queries", default_value="false"),
@@ -96,6 +98,9 @@ def generate_launch_description() -> LaunchDescription:
                 output="screen", prefix="ionice -c 3",
                 parameters=[{
                     "root": LaunchConfiguration("incident_root"),
+                    "hybrid_dispatch": ParameterValue(
+                        LaunchConfiguration("incident_hybrid_dispatch"), value_type=bool,
+                    ),
                     "active_queries": ParameterValue(
                         LaunchConfiguration("incident_active_queries"), value_type=bool,
                     ),

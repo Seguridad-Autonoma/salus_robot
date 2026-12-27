@@ -50,6 +50,8 @@ def generate_launch_description() -> LaunchDescription:
         OpaqueFunction(function=validate_real_dispatch),
         DeclareLaunchArgument("patrol_recovery", default_value="false",
                               choices=["false", "true"]),
+        DeclareLaunchArgument("incident_hybrid_dispatch", default_value="false",
+                              choices=["false", "true"]),
         DeclareLaunchArgument("incident_recording", default_value="false"),
         DeclareLaunchArgument("gnss_guard_mode", default_value="off"),
         DeclareLaunchArgument("incident_active_queries", default_value="false"),
@@ -62,6 +64,9 @@ def generate_launch_description() -> LaunchDescription:
             output="screen", prefix="ionice -c 3",
             parameters=[{
                 "root": LaunchConfiguration("incident_root"),
+                "hybrid_dispatch": ParameterValue(
+                    LaunchConfiguration("incident_hybrid_dispatch"), value_type=bool,
+                ),
                 "active_queries": ParameterValue(
                     LaunchConfiguration("incident_active_queries"), value_type=bool,
                 ),

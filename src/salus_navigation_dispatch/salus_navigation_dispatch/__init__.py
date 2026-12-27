@@ -7,6 +7,11 @@ from rclpy.qos import ReliabilityPolicy
 from rclpy.serialization import deserialize_message
 
 
+def raw_dispatcher(name):
+    """Independent receive-only executor for serialized, volatile subscriptions."""
+    return Dispatcher(Runtime(), name)
+
+
 class MotionDispatch:
     def __init__(self):
         runtime = Runtime()

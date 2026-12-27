@@ -89,7 +89,7 @@ class CommsClient:
         self._log_enabled = False
         self.steering_maintenance_enabled = False
         self.steering_firmware_revision = b""
-        self.ota_firmware_revision = b""
+        self.ota_revisions: tuple[bytes, ...] = ()
         self._ota_verified_until = 0.0
         self._steering_lock = threading.Lock()
         self._steering_ticket = secrets.randbelow(65535)
@@ -442,7 +442,7 @@ class CommsClient:
                     self._steering_compatible = payload == self.steering_firmware_revision
                     # Cover one AP exchange (5 s polling plus UART transactions).
                     # Never use the steering allowlist to authorize radio commands.
-                    if self.ota_firmware_revision and payload == self.ota_firmware_revision:
+                    if payload in self.ota_revisions:
                         self._ota_verified_until = time.monotonic() + 8.0
                     else:
                         self._ota_verified_until = 0.0
