@@ -33,6 +33,7 @@ la cámara y el intervalo UTC del grabador existente, sujeto a su propia retenci
 
 | Parámetro del grabador | Valor inicial | Unidad y rango |
 |---|---:|---|
+| `hybrid_dispatch` | false | booleano de arranque, true delega entradas pasivas a rclcpp |
 | `active_queries` | false | booleano, consultas adicionales al iniciar el nodo |
 | `segment_s` | 30 | segundos, entero positivo |
 | `pre_s` y `post_s` | 900 y 120 | segundos, enteros positivos |
@@ -222,10 +223,39 @@ El test abre un cursor sobre una bolsa temporal de prueba y verifica filas,
 sello final, pérdidas y continuidad del trabajador bajo bloqueo breve y
 prolongado. Nunca usar esta técnica para diagnosticar un grabador operativo.
 
-## Experimento local de recepción C++
+## Receptor configurable
 
-El [banco aislado de #452](../../tools/incident_dispatch_bench/README.md)
-compara este grabador con una subclase de prueba que recibe parte de los
-mensajes mediante rclcpp. Usa el mismo escritor SQLite y verifica el contenido
-de cada segmento. El prototipo queda fuera del paquete instalado. Los
-lanzamientos de campo y de simulación conservan el grabador Python.
+El nodo usa Python por defecto. En `integration_sim.launch.py`,
+`sim_operational.launch.py` y `real_mvp.launch.py`, elegir
+`incident_hybrid_dispatch:=true` junto con `incident_recording:=true`.
+Ambos argumentos son booleanos, sin unidad, y aceptan `true` o `false`.
+Los dos comienzan en `false`. Seleccionar el receptor por sí solo deja
+apagada la grabación. Ejemplo de simulación para un turno reservado en la cola
+
+```bash
+ros2 launch salus_bringup sim_operational.launch.py headless:=true \
+  incident_recording:=true incident_hybrid_dispatch:=true
+```
+
+Si se ejecuta el grabador por separado, el parámetro ROS es
+`--ros-args -p hybrid_dispatch:=true`. Usar un solo grabador por directorio.
+Para volver a Python, arrancar con el mismo directorio y cambiar el valor a
+`false`. El modo es de sólo lectura durante la sesión. Verificar
+`context.hybrid_dispatch` en el manifiesto. El interruptor de navegación
+`real_hybrid_dispatch` es independiente. El script versionado de arranque
+del servicio real no habilita el grabador ni cambia de receptor.
+
+El modo híbrido necesita la extensión de
+[salus_navigation_dispatch](../salus_navigation_dispatch/README.md).
+Un único ejecutor C++ recibe los tópicos de la
+[lista pasiva](salus_incident/native.py) con historial de 10 muestras,
+volátiles y best effort. El reloj, las consultas, los disparadores, los
+mapas, los datos persistentes y la escritura siguen en Python. Ambos
+receptores toman el sello y encolan en el mismo orden. Si la extensión
+falta, el modo solicitado falla al iniciar. Una excepción en recepción
+detiene la captura, drena el escritor, informa el fallo y termina con error.
+Un incidente interrumpido queda parcial.
+
+Consultar las [pruebas de integridad y CPU en PC](../../tools/incident_dispatch_bench/README.md).
+La entrega DDS best effort puede perder muestras antes del encolado. El
+manifiesto por sí solo no acredita que se recibió todo lo publicado.

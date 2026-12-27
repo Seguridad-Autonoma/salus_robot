@@ -9,9 +9,8 @@ import time
 
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
-from salus_incident.recorder import Recorder
-
 from salus_incident.native import PASSIVE
+from salus_incident.recorder import Recorder
 
 from isolation import require_isolation
 from traffic import POST, PRE, SECONDS, SEGMENT, schedule

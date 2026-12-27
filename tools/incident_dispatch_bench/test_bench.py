@@ -54,3 +54,65 @@ def test_missing_row(copy_of_trial):
         conn.execute("DELETE FROM messages WHERE id=1")
     with pytest.raises(AssertionError):
         validate(copy_of_trial)
+
+
+@pytest.mark.parametrize("hybrid", [True, False])
+def test_installed_recorder_terminates_during_incident(tmp_path, hybrid):
+    """Check late DDS discovery, shutdown, persisted partial incident and restart."""
+    import signal
+    import subprocess
+    import time
+
+    from ament_index_python.packages import get_package_prefix
+    from nav_msgs.msg import Odometry
+    import rclpy
+    from salus_interfaces.msg import ControllerPathEvent
+
+    require_isolation()
+    script = Path(get_package_prefix("salus_incident")) / "lib/salus_incident/incident_recorder"
+    rclpy.init(args=[])
+    peer = rclpy.create_node("late_peer", enable_rosout=False)
+    args = [str(script), "--ros-args", "-p", f"root:={tmp_path}", "-p",
+            "minimum_free_bytes:=1", "-p", f"hybrid_dispatch:={str(hybrid).lower()}"]
+
+    def wait_for(predicate):
+        end = time.monotonic() + 8
+        while not predicate():
+            assert time.monotonic() < end and child.poll() is None
+            time.sleep(.02)
+
+    child = None
+    try:
+        child = subprocess.Popen(args)
+        wait_for(lambda: (tmp_path / "active").is_dir())
+        odom = peer.create_publisher(Odometry, "/odometry/global", 10)
+        event = peer.create_publisher(ControllerPathEvent, "/controller_server/path_events", 10)
+        wait_for(lambda: odom.get_subscription_count() == event.get_subscription_count() == 1)
+        odom.publish(Odometry(child_frame_id="test"))
+        wait_for(lambda: any(tmp_path.glob("active/*/*.db3")))
+        event.publish(ControllerPathEvent(kind=ControllerPathEvent.COLLISION_PREDICTED))
+        wait_for(lambda: any(tmp_path.glob("incidents/*/manifest.json")))
+        child.send_signal(signal.SIGTERM)
+        assert child.wait(timeout=5) == 0
+        manifest, = tmp_path.glob("incidents/*/manifest.json")
+        info = json.loads(manifest.read_text())
+        assert info["context"]["hybrid_dispatch"] is hybrid
+        assert info["status"] == "partial" and info["issue"] == "recorder_stopped"
+        assert info["coverage"]["/odometry/global"]["count"] == 1
+        assert info["coverage"]["/controller_server/path_events"]["count"] == 1
+        assert not list((tmp_path / "active").iterdir())
+        wait_for_disconnect = time.monotonic() + 4
+        while odom.get_subscription_count() and time.monotonic() < wait_for_disconnect:
+            time.sleep(.02)
+        assert not odom.get_subscription_count()
+        child = subprocess.Popen(args)
+        wait_for(lambda: odom.get_subscription_count() == 1)
+        child.send_signal(signal.SIGINT)
+        assert child.wait(timeout=5) == 0
+        assert json.loads(manifest.read_text()) == info
+    finally:
+        if child is not None and child.poll() is None:
+            child.terminate()
+            child.wait(timeout=5)
+        peer.destroy_node()
+        rclpy.shutdown()

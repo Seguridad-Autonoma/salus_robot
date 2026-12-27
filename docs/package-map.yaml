@@ -6,7 +6,7 @@ packages:
     build_type: ament_python
     language: python
     may_depend_on: [salus_interfaces, salus_navigation_dispatch]
-    status: optional_sqlite_incident_capture_sealed_export_write_watch_and_replay
+    status: optional_sqlite_incident_capture_hybrid_receiver_pc_validated_sealed_export_write_watch_and_replay
   interfaces:
     owner: legacy_wire_compatibility
     build_type: ament_cmake
@@ -78,7 +78,7 @@ packages:
     build_type: ament_cmake
     language: cpp
     may_depend_on: []
-    status: opt_in_sim_and_real_rolling_pc_validated
+    status: opt_in_sim_real_rolling_and_incident_receiver_pc_validated
   salus_navigation_bt:
     owner: autonomy_bt
     transit_hint: optional_single_goal_visit_preference_with_final_path_admission
