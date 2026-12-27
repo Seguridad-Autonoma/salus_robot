@@ -1,6 +1,7 @@
 """Deterministic mixed ROS workload. Publication runs in a separate process."""
 
 from array import array
+import json
 import os
 from pathlib import Path
 import sys
@@ -28,6 +29,9 @@ if SECONDS not in WINDOWS:
     raise ValueError("Choose 11, 300 or 600 seconds")
 SEGMENT, PRE, POST = WINDOWS[SECONDS]
 NS = 10**9
+MS = 10**6
+# One period of the fastest IMU in the stress schedule.
+MAX_LAG_NS = 5 * MS
 LOCAL = "/local_costmap/costmap"
 
 
@@ -110,6 +114,33 @@ def schedule(seconds=SECONDS):
     return sorted(events, key=lambda item: item[0])
 
 
+def publish_events(events, publish_one, seconds, *, clock=time.monotonic_ns, sleep=time.sleep):
+    """Preserve the fixture timeline across stalls without dropping overdue messages."""
+    origin = clock()
+    start = origin
+    shifts = peak = 0
+    peak_ms = peak_topic = None
+    for ms, name, msg in events:
+        target = origin + ms * MS
+        remaining = target - clock()
+        if remaining > 0:
+            sleep(remaining / NS)
+        publish_one(name, msg)
+        # Include late wakeups and blocking publish calls. Keep the absolute
+        # schedule for ordinary jitter, so per-message overhead doesn't drift.
+        lag = clock() - target
+        if lag > peak:
+            peak, peak_ms, peak_topic = lag, ms, name
+        if lag >= MAX_LAG_NS:
+            origin += lag
+            shifts += 1
+    remaining = origin + seconds * NS - clock()
+    if remaining > 0:
+        sleep(remaining / NS)
+    return dict(shifts=shifts, shift_ns=origin - start, max_lag_ns=peak,
+                max_lag_at_ms=peak_ms, max_lag_topic=peak_topic)
+
+
 def publish(root):
     require_isolation()
     events = schedule()
@@ -132,13 +163,8 @@ def publish(root):
         if time.monotonic() > deadline:
             raise RuntimeError("Recorder did not start")
         time.sleep(.002)
-    start = time.monotonic()
-    for ms, name, msg in events:
-        delay = start + ms / 1000 - time.monotonic()
-        if delay > 0:
-            time.sleep(delay)
-        pubs[name].publish(msg)
-    time.sleep(max(0, start + SECONDS - time.monotonic()))
+    pacing = publish_events(events, lambda name, msg: pubs[name].publish(msg), SECONDS)
+    (root / "pacing.json").write_text(json.dumps(pacing))
     node.destroy_node()
     rclpy.shutdown()
 

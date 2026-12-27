@@ -9,7 +9,7 @@ dentro del contenedor de SALUS. Las mejoras medidas por separado no se suman.
 
 | Cambio | Evidencia | Alcance |
 |---|---|---|
-| [Colector de Docker](../deploy/netdata/README.md) | 20 → 5 ráfagas en cinco minutos | Solo cambio de esta serie aplicado en la Jetson el 26/12. La configuración versionada no instala ni reinicia Netdata. |
+| [Colector de Docker](../deploy/netdata/README.md) | 20 → 5 ráfagas en cinco minutos | El 26/12 se pasó de 15 a 60 s. El 27/12 se desactivó el módulo en la Jetson. La configuración versionada no instala ni reinicia Netdata. |
 | [Nav Live](#coste-de-las-instantáneas-en-pc) | 40,08 → 18,72 ms de CPU por imagen en la escena completa, mismo PNG | PC, sin cambiar la frecuencia ni las capas. |
 | [Registros de control](#recepción-de-comandos) | 1.024 → 12 líneas de recepción en cuatro pasadas | Gazebo. Se actualizan el mando y su vigencia en cada recepción aceptada. |
 | [Análisis de odometría](../tools/experiments/odometry_latency/README.md) | 6 de 15 huecos con sellos intermedios en otro tópico | Lectura de segmentos cerrados sin reproducción ni conexión al robot. |
@@ -43,7 +43,7 @@ decidir si conviene subir la frecuencia de la IMU.
 | PR | Problema observado | Cambio y condición de uso |
 |---|---|---|
 | #386 · mapas | Cada parche reconstruía la lista completa de celdas. | `nav_snapshot_server` actualiza la copia del mapa directamente. Se conserva el original. |
-| #387 · Netdata | Las consultas frecuentes al motor Docker consumían CPU. | El [colector Docker](../deploy/netdata/README.md) pasó a 15 s y después a 60 s en #439. Puede perder eventos breves. Se configura por separado y el arranque de SALUS no lo instala. |
+| #387 · Netdata | Las consultas frecuentes al motor Docker consumían CPU. | El [colector Docker](../deploy/netdata/README.md) pasó a 15 s y después a 60 s en #439. El 27/12 se desactivó el módulo de inventario y salud. Se configura por separado y el arranque de SALUS no lo instala. |
 | #388 · Cockpit | El puente copiaba telemetría sin clientes y repetía la codificación del LiDAR. | [Web Bridge](../src/salus_web/README.md) evita copias sin oyentes y comparte la vista previa del escáner. Conserva permisos y estado por cliente. |
 | #395 · rutas | El permiso de evasión despertaba al ejecutor cada 25 ms en reposo. | Con evasión anticipada habilitada, `route_executor` activa los 40 Hz para esa maniobra y cancela la renovación al terminar o revocar el permiso. |
 | #396 · comandos | La comprobación de reanudación se ejecutaba cada 10 ms sin solicitud pendiente. | `nav_command_server` activa los 100 Hz ante una validación elegible. Vuelve a comprobar objetivo, cancelación y mando manual antes de liberar la espera. |
@@ -137,7 +137,7 @@ renderizador de instantáneas no se instaló en la Jetson.
 
 ### Colector Docker a 60 s en patrulla
 
-Se conserva el [intervalo de 60 s](../deploy/netdata/README.md) en el
+El 26/12 se instaló el [intervalo de 60 s](../deploy/netdata/README.md) en el
 volumen persistente de Netdata. Con el robot detenido se cambió solo
 `update_every` y se reinició solo Netdata. La API confirmó 60 s para
 Docker y 1 s para CPU del equipo y del contenedor SALUS. El estado de los
@@ -492,3 +492,100 @@ fue de 0,79 y 1,03 ms/s, muy inferior a la observada en patrulla. Los
 hilos, la carga, la cadencia y la plataforma no son equivalentes a campo.
 Las pausas comprueban la capacidad de distinguir fallos. La atribución del
 evento del 26/12 a Docker sigue abierta.
+
+### Docker e IMU en reposo el 27 de diciembre de 2026
+
+Seguimiento de [#439](https://github.com/Seguridad-Autonoma/salus_robot/issues/439)
+en `53f0243`. Se mantuvieron el servicio, Netdata a 60 s y el watchdog.
+La Jetson sólo aportó historial, contadores de procesos y segmentos cerrados.
+La inyección de pausas y las consultas de prueba se hicieron en PC.
+
+**Docker.** En 3000 segundos de Netdata (Unix 1798406401 a 1798409400),
+sumar usuario y sistema de `app.dockerd_cpu_utilization` y
+`app.containerd_cpu_utilization`. Los segundos 19 y 20 de cada minuto
+concentraron el 91,8 % de ese tiempo de CPU. Media de 31,92 % de un núcleo
+en esos 100 segundos, frente a 0,10 % en los otros 2900. La mediana de
+duración del colector fue 418 ms en 49 muestras válidas.
+
+En PC, dos instancias aisladas de Netdata 2.10.2 usaron el mismo
+[perfil de 60 s](../deploy/netdata/go.d/docker.conf) y sockets Unix simulados.
+Sólo varió `modules.docker` en `go.d.conf`. Con el módulo habilitado
+se observaron dos tandas de seis solicitudes de inventario y salud en 78 s.
+Al deshabilitarlo desaparecieron ambas. Persistieron dos consultas de
+descubrimiento a `/containers/json` sin filtros en cada instancia.
+Acelerando el intervalo a 1 s durante 46 s se observaron 44 tandas frente
+a cero. `system.cpu` siguió a 1 s. Faltaron las series `docker_local` en
+la variante sin módulo. El socket simulado permite contar consultas, sin
+medir ahorro de CPU del motor ni verificar la cobertura de alertas reales.
+
+La consulta más lenta en cuatro rondas completas contra Docker 29.5.1
+de la PC fue el filtro de salud `none` con `all=1` (mediana 959 ms frente
+a 112 ms del inventario de imágenes). Se cortó la exploración por el coste
+de enumerar cientos de contenedores locales. En una comprobación se
+devolvieron 601 con ese filtro y 3 al omitir los detenidos. Netdata en
+la Jetson contó dos en ejecución y cuatro detenidos. Falta aislar el coste
+por petición en ARM. No extrapolar qué consulta domina ni borrar datos.
+
+**Grabaciones reales en reposo.** Se cruzaron nueve segmentos cerrados,
+en lectura inmutable, con 235 s de muestreo de `/proc` cada 250 ms desde
+Unix 1798409285,654. Se aplicó el umbral del banco previo de #455, al menos
+25 % de un núcleo entre ambos procesos. Cuatro ráfagas ocuparon ocho
+intervalos, con máximo de 1,49 núcleos. La espera acumulada media del hilo
+principal del grabador por intervalo pasó de 9,7 ms fuera de pico a 51,4 ms
+en pico. No equivale a una pausa continua.
+
+Edad del sello al entrar al grabador en ms, agrupando por instante de
+recepción. Percentiles por rango más próximo.
+
+| Tópico | Total | En pico | p50 / p95 en pico | p50 / p95 fuera | Máximo global |
+|---|---:|---:|---:|---:|---:|
+| `/imu/data` | 2350 | 18 | 2,12 / 62,60 | 1,14 / 6,25 | 62,60 |
+| `/salus/imu/data` | 2350 | 16 | 27,69 / 62,72 | 5,68 / 15,50 | 70,01 |
+| `/imu/data_global` | 2350 | 16 | 44,01 / 109,73 | 7,40 / 19,39 | 109,73 |
+| `/odometry/local` | 4704 | 40 | 42,67 / 85,55 | 39,25 / 46,01 | 95,84 |
+
+Los tres tópicos IMU tuvieron los mismos 2350 sellos distintos a 10 Hz,
+con hueco máximo de 122,38 ms. No hay contador independiente del sensor.
+Dos huecos de odometría local de unos 150 ms cayeron fuera de los picos.
+En el segundo, los sellos 1798409519302751106 y 1798409519348347819 ns
+están en `/odometry/local_global` y faltan en `/odometry/local`.
+[GlobalStationaryGates](../src/salus_localization/salus_localization/global_stationary_gates.py)
+recibe la salida local y conserva su sello. Esas dos muestras se publicaron.
+El otro hueco afecta a las dos series y sigue sin localizarse. La grabación
+no permite inferir qué recibió el árbitro ni explicar la frenada de #439.
+
+**Desborde controlado en PC.** ROS 2 Humble con Cyclone DDS sobre loopback
+sin red exterior. Un mismo ejecutor C++ leyó suscripciones best effort
+volátiles con profundidades 10, 32 y 64. Se dejó publicar sin atender el
+ejecutor 40 veces por duración, vaciando entre ciclos. A 10 Hz y 240 ms
+las tres profundidades conservaron 120/120 por tópico. A 200 Hz y 240 ms
+retuvieron 400, 1280 y 1920 de 1920, respectivamente. Cada lector conservó
+los últimos mensajes hasta su capacidad.
+
+En otra prueba de 11 s con el [banco mixto](../tools/incident_dispatch_bench/README.md),
+se usaron las frecuencias elevadas de 200 y 100 Hz, 25 tópicos y 40 pausas
+de 120 ms en el receptor, desde 400 ms cada 250 ms. Dos lectores por IMU
+compartieron ejecutor, con orden de alta inverso entre tópicos. Se midió el
+tiempo monótono antes y después de publicar y al entrar en cada callback.
+Con profundidad 10 faltaron 561/2200 y 119/1100, todas publicadas durante
+las pausas. Con 64 llegaron las 3300 y el verificador cotejó los 6860
+originales, cuatro segmentos y 5567 filas de reproducción. El máximo de
+publicación a callback alcanzó 128,62 ms con 64. Más historial permite
+recuperar muestras atrasadas y no acelera la recepción.
+
+**Propuesta previa al cambio de Netdata.** Probar primero en un banco
+ARM aislado la profundidad 64 sólo en los lectores IMU del grabador a alta
+frecuencia, incluyendo latencia y memoria. Para Docker, evaluar en una ventana
+autorizada el módulo de inventario con y sin consultas, conservando vigilancia
+independiente de la salud del servicio. Ampliar el período reduciría la
+frecuencia y dejaría intacto el trabajo de cada consulta.
+
+## Colector Docker desactivado en la Jetson · 27/12/2026
+
+A las 19:23 UTC−3, con velocidad cero y tracción deshabilitada, se creó únicamente /etc/netdata/go.d.conf en el volumen persistente de Netdata 2.10.3 con `modules.docker` en `no`. No existía el archivo local. Se preservó el perfil de 60 s en go.d/docker.conf, verificado por SHA-256. Se reinició sólo netdata_salus.
+
+A las 19:24:35 Netdata estaba healthy. La API confirmó datos nuevos cada segundo de CPU, RAM, disco, red, temperatura del NVMe y CPU y memoria del contenedor SALUS. También siguieron actualizándose las métricas de procesos Docker y los trabajos de systemd y logind. Los únicos contextos ausentes respecto de la lectura anterior corresponden a Docker. Se dejaron de actualizar las series docker_local de inventario, estado y salud. Los datos históricos siguen consultables.
+
+En 334 intervalos de 250 ms (83,5 s), dockerd y containerd sumaron 0,18 % de un núcleo en promedio y 20 % máximo. No se repitieron las ráfagas de al menos 25 % en los dos pasos por el segundo 19. Verificación breve en reposo. Queda pendiente la atribución causal de la frenada en patrulla.
+
+El servicio salus-robot-real en 53f0243 mantuvo PID 509354, hora de inicio y cero reinicios. El contenedor del robot conservó ID, PID 509551 y hora de inicio. Sin cambios de control ni watchdog. Para revertir con autorización, retirar sólo la opción añadida, preservar otras personalizaciones, reiniciar Netdata y verificar el perfil de 60 s.

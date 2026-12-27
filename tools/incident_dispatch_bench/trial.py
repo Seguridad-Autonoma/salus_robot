@@ -46,6 +46,25 @@ def record(mode, root):
             child.wait(timeout=3)
 
 
+def receive_until_done(node, executor, child, received, sent, nominal_end, *, clock=time.monotonic):
+    """Keep spinning through schedule shifts. Only drain once the publisher exits."""
+    drain_until = None
+    while True:
+        if node.stopping.is_set():
+            raise RuntimeError("Recording worker stopped")
+        now = clock()
+        if now >= nominal_end:
+            status = child.poll()
+            if status is not None:
+                if status:
+                    raise RuntimeError("Publisher failed")
+                if drain_until is None:
+                    drain_until = now + 1
+                if len(received) >= sent or now >= drain_until:
+                    return
+        executor.spin_once(timeout_sec=.025)
+
+
 def run(mode, root, recorder, child, topics, sent, received, priority):
     rclpy.init(args=["--ros-args", "-p", f"root:={root}", "-p", f"segment_s:={SEGMENT}",
                      "-p", f"pre_s:={PRE}", "-p", f"post_s:={POST}",
@@ -67,15 +86,7 @@ def run(mode, root, recorder, child, topics, sent, received, priority):
         assert priorities == {priority}, priorities
         start, cpu = time.monotonic(), time.process_time()
         (root / "go").touch()
-        while True:
-            if node.stopping.is_set():
-                raise RuntimeError("Recording worker stopped")
-            elapsed = time.monotonic() - start
-            if elapsed >= SECONDS and (len(received) >= sent or elapsed > SECONDS + 1):
-                break
-            executor.spin_once(timeout_sec=.025)
-        if child.wait(timeout=4):
-            raise RuntimeError("Publisher failed")
+        receive_until_done(node, executor, child, received, sent, start + SECONDS)
     finally:
         try:
             node.close()
@@ -90,6 +101,7 @@ def run(mode, root, recorder, child, topics, sent, received, priority):
     result = dict(mode=mode, nice=priority, input_s=SECONDS, elapsed_s=elapsed, cpu_s=used,
                   core_pct=100 * used / elapsed, sent=sent, received=len(received),
                   topics=len(topics), native_topics=len(node.receiver.registered) if node.receiver else 0)
+    result["pacing"] = json.loads((root / "pacing.json").read_text())
     (root / "timing.json").write_text(json.dumps(result, indent=2))
     # Save only the reference digests, after the CPU window has closed.
     from hashlib import sha256
