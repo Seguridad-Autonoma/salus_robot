@@ -82,7 +82,7 @@ contiene recepción en ms, número de poses y primera pose de contacto (1 en
 adelante, 0 si no hay contacto) con el grupo, sin él, con el barrido previo,
 con el posterior, con tangente entrante y con rumbo fijo, en ese orden.
 
-## Próxima patrulla
+## Captura manual de patrulla
 
 Usar una ventana corta con giros habituales y preferentemente un tramo
 despejado. Antes de iniciarla, con pedido expreso del operador, comprobar
@@ -116,7 +116,7 @@ impreso al inicio, en el volumen persistente del servicio.
 - Se requieren 25 GiB libres al inicio. Se solicita cierre al alcanzar
   4 GiB de datos, bajar de 21 GiB libres o vencer el plazo. Son umbrales
   de parada con margen para la caché. La prioridad del grabador es reducida.
-  La carga adicional real de CPU, DDS y disco todavía no se midió.
+  Ver la medición parcial de campo al final.
 - Comprobar `record.log`, `window.json` y `bag/metadata.yaml`. El control de
   cierre comprueba presencia de temas y formato de una nube. Conservar también
   las capturas parciales. Analizar fuera de la Jetson los tiempos por punto,
@@ -130,3 +130,19 @@ impreso al inicio, en el volumen persistente del servicio.
 La comparación final debe procesar las mismas nubes y TF por ambos perfiles
 y comprobar la primera detección, las marcas residuales y la liberación del
 camino. Distinguir el análisis contrafactual de la actuación observada.
+
+## [Comparación de la patrulla de las 22:33](PATRULLA.md)
+
+La ventana de 180 s ya se capturó. No repetir la grabación para analizarla.
+En un entorno Humble aislado con el workspace compilado y cargado, desde la
+raíz del repo, usar el SQLite cerrado en solo lectura y una salida privada.
+
+```bash
+umask 077
+python3 -B tools/rs16_validation/paired_patrol.py /datos/bag_0.db3 /privado/patrol.npz
+python3 -B tools/rs16_validation/patrol_metrics.py /privado/patrol.npz > /privado/metrics.json
+```
+
+Estos comandos reproducen las métricas de nubes y scans. La revisión de vídeo,
+el análisis de planes y la prueba de la capa de obstáculos son controles
+adicionales de esa ventana, documentados en el informe.
