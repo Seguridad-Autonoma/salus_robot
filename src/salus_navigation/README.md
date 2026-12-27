@@ -3,7 +3,10 @@
 La observabilidad espacial tiene su contrato y límites definidos en el ADR
 0004. `nav_snapshot_server` genera bajo demanda PNGs deterministas de costmaps,
 keepout, footprint, zonas de colisión, `/scan_clean` y plan, sin ser dueño de
-WebSocket, rosbag ni telemetría compacta.
+WebSocket, rosbag ni telemetría compacta. El renderizador conserva el gris de
+las celdas desconocidas y limita la mezcla de zonas vectoriales al rectángulo
+que incluye todos los píxeles cubiertos, también los bordes suavizados.
+Ver la [comparación de CPU y equivalencia de imágenes](../../docs/OPTIMIZACIONES_JETSON.md#coste-de-las-instantáneas-en-pc).
 
 Responsabilidad: navegación segura, Nav2 y zonas no-go. El corte actual ofrece
 goals LL escalares, chunks LL multi-pose, rutas abiertas/circulares y zonas dinámicas GeoJSON; el

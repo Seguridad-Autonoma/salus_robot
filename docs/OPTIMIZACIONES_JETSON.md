@@ -1,5 +1,34 @@
 # Optimización de la Jetson de SALUS
 
+## Alcance del 27 de diciembre de 2026
+
+En [#439](https://github.com/Seguridad-Autonoma/salus_robot/issues/439)
+se midieron dos costes distintos. Las consultas de Docker consumen CPU en
+el host. El renderizado y la distribución de registros también ocupan CPU
+dentro del contenedor de SALUS. Las mejoras medidas por separado no se suman.
+
+| Cambio | Evidencia | Alcance |
+|---|---|---|
+| [Colector de Docker](../deploy/netdata/README.md) | 20 → 5 ráfagas en cinco minutos | Solo cambio de esta serie aplicado en la Jetson el 26/12. La configuración versionada no instala ni reinicia Netdata. |
+| [Nav Live](#coste-de-las-instantáneas-en-pc) | 40,08 → 18,72 ms de CPU por imagen en la escena completa, mismo PNG | PC, sin cambiar la frecuencia ni las capas. |
+| [Registros de control](#recepción-de-comandos) | 1.024 → 12 líneas de recepción en cuatro pasadas | Gazebo. Se actualizan el mando y su vigencia en cada recepción aceptada. |
+| [Análisis de odometría](../tools/experiments/odometry_latency/README.md) | 6 de 15 huecos con sellos intermedios en otro tópico | Lectura de segmentos cerrados sin reproducción ni conexión al robot. |
+
+Sigue pendiente identificar la causa de la frenada de campo. Se conservan
+el límite de odometría de 250 ms, el reloj de vigilancia, las protecciones
+y la grabación. No se validó el ahorro conjunto en ARM.
+
+### Verificación de la consolidación
+
+Sobre `main` en `7c7161c`, con ROS 2 Humble y Cyclone DDS en PC x86,
+se ejecutaron `./tools/build.sh` y `./tools/test.sh` sin red externa.
+Compilaron 15 paquetes. Colcon informó 2.396 pruebas, 13 omitidas y
+ningún error ni fallo. Pasaron 39 pruebas focalizadas, incluidas las del
+lector SQLite. Los conteos se superponen. También pasaron las pruebas de
+control, instantáneas, seguridad, integración y ruta abierta en simulación.
+El ensayo comparativo de la segunda vuelta se detalla en
+[temporizadores de rutas](#temporizadores-de-rutas-fuera-de-esta-integración).
+
 ## Decisión del 18 de diciembre de 2026
 
 Conservar la odometría de ruedas a 20 Hz y la telemetría general a 10 Hz.
@@ -153,12 +182,91 @@ incluyen todo el proceso y no estiman el ahorro posible.
 | Controlador UART | 22,50 | 22,70 | 3,78 |
 | `nav_snapshot_server` | 21,68 | 21,66 | 3,61 |
 
-Primero aislar cuánto cuesta la vista en vivo con la misma ruta y
-supervisión. Comparar el puente y las instantáneas por separado. En rutas,
-medir los temporizadores de preparación, vista previa y confirmación de
-preferencias cuando no tienen trabajo. Perfilar el hilo principal del
-árbitro antes de cambiarlo. Mantener los plazos de control, la grabación
-de incidentes y las protecciones.
+### Supervisión con Nav Live
+
+En [dos patrullas de cinco minutos](https://github.com/Seguridad-Autonoma/salus_robot/issues/439#issuecomment-8108373706)
+con Netdata a 60 s, la CPU del servidor de imágenes pasó de 27,81 a 23,40 %
+de un núcleo al cerrar la vista. El puente y el servidor juntos pasaron
+de 9,50 a 8,91 % del equipo. La CPU total pasó de 84,87 a 85,08 %.
+La segunda ventana tuvo 21 s con órdenes manuales y más transiciones de
+movimiento. Conservar la vista para supervisión. Estos datos son anteriores
+a la optimización del renderizador.
+
+### Recepción de comandos
+
+El [controlador](../src/salus_control/README.md#diagnóstico-de-recepción-de-cmd_vel_final)
+registra en INFO las transiciones y la reanudación tras superar el plazo de
+vigencia. DEBUG permite reconstruir la conversión de cada orden. Para contar
+las entradas, usar `/cmd_vel_final`. El grabador recibe ese tópico directamente.
+Si hace falta diagnosticar una conversión individual, activar DEBUG en un
+ensayo aislado. Ese nivel vuelve a generar tráfico por muestra.
+
+En Humble x86 con Cyclone DDS, cuatro ventanas de 5 s por versión, alternadas,
+procesaron 80 órdenes a 16 Hz por ventana. Se compararon los mandos calculados
+y se comprobó el avance de la marca de recepción. El resultado fue idéntico
+para los mandos. Con INFO se emitieron cuatro líneas en vez de 80. Con DEBUG
+se recuperaron las 80 líneas originales. Sin misión y con vigilancia activa,
+la mediana de CPU del árbitro pasó de 10,84 a 8,32 % de un núcleo.
+
+En Gazebo se alternaron las versiones en orden anterior, nueva, nueva, anterior.
+Las cuatro rutas de 46 m completaron tres tramos con grabador activo. Entre
+las muestras interiores a la navegación se contaron 508 y 516 líneas
+`cmd_vel_final rx` antes del cambio, y 7 y 5 después. La frecuencia recibida
+de `/clock` varió de 196 a 318 Hz. No hubo una baja concluyente de CPU
+conjunta del árbitro, el controlador y el grabador. Una ejecución anterior
+registró odometría adelantada 15 ms respecto del reloj de simulación.
+
+### Temporizadores de rutas fuera de esta integración
+
+La [prueba anterior](https://github.com/Seguridad-Autonoma/salus_robot/issues/439#issuecomment-8108596447)
+redujo las consultas de preparación, acciones, vista previa y confirmación
+en reposo. Durante el segundo ensayo, la mediana de CPU de un núcleo pasó
+de 3,81 a 1,20 % con los parámetros iniciales y de 5,75 a 1,33 % con ambas
+opciones habilitadas. La continuidad de patrulla quedó pendiente.
+
+El 27/12 se volvió a probar sobre `7c7161c`, que incluye los cambios de
+aproximación y salida de [#441](https://github.com/Seguridad-Autonoma/salus_robot/pull/441).
+En una copia de prueba, se rearmó la vista previa desde `_start_entry_preview`
+para cubrir las variantes obligatoria y opcional. Pasaron las siete pruebas
+focalizadas, incluida la vuelta a la solicitud original al vencer la opción.
+
+Se comparó el mismo escenario `loop` en Gazebo con y sin los cuatro
+temporizadores bajo demanda. Se usó un identificador de patrulla, rumbo
+tangente, perfil R3, confirmación de preferencias y el receptor de reloj de
+Polo. La sonda contó las órdenes en los dos segundos de pared posteriores
+al primer despacho de la segunda vuelta.
+
+| Ejecutor de rutas | Avance | Freno de seguridad | Evidencia en la transición |
+|---|---:|---:|---|
+| Sin el parche | 43 | 0 | Selección del plan de entrada y camino válido. |
+| Con el parche adaptado | 0 | 27 | Confirmación de preferencias y espera por `PLANNER_U_TURN`. |
+
+No hubo avisos `SIM_ODOM_STOP` en esta pareja. Los eventos anteriores al
+despacho difieren. Una pareja no demuestra que los temporizadores causen el
+giro. El fallo impide recomendar el parche. Para retomarlo, comparar la pose,
+el rumbo seleccionado y el plan en la última acreditación y en el siguiente
+despacho. Conservar la protección contra giros y el freno entre ensayos.
+
+### Ensayos sin cambios en el árbitro
+
+En PC se comparó el ejecutor habitual con otro que atendía por separado
+la vigilancia de 50 Hz. Se conservó el receptor dedicado de odometría.
+En banco sin misión bajó la CPU del proceso de 13,28 a 8,77 % de un núcleo.
+Al retirar las entradas, las 16 pruebas produjeron freno al 100 % en memoria.
+En Gazebo, con ocho CPU lógicas fijas, el p99 desde publicación DDS hasta
+entrada al receptor pasó de 8,01 a 10,65 ms. Las dos comparaciones con
+trazas de entrega dieron un p99 mayor con el prototipo. Se conserva el
+ejecutor actual.
+
+También se probaron el filtrado de registros antes del bloqueo y un ejecutor
+auxiliar para registros y GPS de telemetría. A tres registros por segundo
+la CPU mediana en banco fue 12,21 % de un núcleo en la base, 12,41 % con
+filtro y 11,84 % con ejecutor auxiliar. Las 24 pérdidas inyectadas produjeron
+freno al 100 %. En Gazebo pasaron cinco de seis rutas. Con el filtro hubo un
+freno antes del primer cambio de tramo por odometría adelantada 3 ms.
+La versión original también registró edades negativas en otros tramos.
+No se pudo atribuir el fallo al filtro ni justificar la complejidad adicional.
+Se conservan la telemetría de 5 Hz y los diagnósticos del planificador.
 
 ### Qué se puede reconstruir
 
@@ -313,8 +421,7 @@ peticiones, separar el inventario del estado de salud y alternar una
 variable por vez. Conservar las alertas y la grabación de incidentes.
 Correlacionar sellos de sensor, salida del EKF, toma DDS, callback y
 decisión con esperas por hilo. Registrar la salida efectiva por causa y
-repetir la inyección de pérdida. Pendientes la suite global, el smoke en
-Gazebo y la validación de campo por separado.
+repetir la inyección de pérdida. La validación de campo requiere una autorización independiente.
 
 ### Testigos del EKF y ensayo con ARM64 emulado
 
