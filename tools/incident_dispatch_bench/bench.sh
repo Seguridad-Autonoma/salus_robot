@@ -8,7 +8,7 @@ shift 2
 [[ ! -e "$out" && "$out" != "$PWD" && "$out" != "$PWD/"* && -f install/setup.bash ]]
 [[ $# -gt 0 ]] || set -- python hybrid hybrid python
 duration="${INCIDENT_BENCH_SECONDS:-11}"
-[[ "$duration" == 11 || "$duration" == 300 ]]
+[[ "$duration" == 11 || "$duration" == 300 || "$duration" == 600 ]]
 opts=(-e "INCIDENT_BENCH_SECONDS=$duration")
 if [[ -n "${BENCH_CPUS:-}" ]]; then opts+=(--cpuset-cpus "$BENCH_CPUS"); fi
 mkdir -m 700 "$out"
@@ -28,7 +28,7 @@ docker run "${extra[@]}" --pull never --rm --network none --cap-drop=ALL "${opts
     for mode in "$@"; do
         i=$((i+1))
         dir="/results/$i-$mode"
-        timeout "$((INCIDENT_BENCH_SECONDS + 55))s" python3 trial.py "$mode" "$dir"
+        timeout "$((INCIDENT_BENCH_SECONDS + 155))s" python3 trial.py "$mode" "$dir"
         python3 verify.py "$dir"
     done
     ' bench "$@"

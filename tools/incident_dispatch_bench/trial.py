@@ -55,7 +55,8 @@ def run(mode, root, recorder, child, topics, sent, received, priority):
     executor.add_node(node)
     start = cpu = None
     try:
-        deadline = time.monotonic() + 25
+        # The publisher prepares the entire deterministic sequence before DDS discovery.
+        deadline = time.monotonic() + (90 if SECONDS == 600 else 25)
         while not (root / "ready").exists():
             if child.poll() is not None or time.monotonic() > deadline:
                 raise RuntimeError("Discovery failed")

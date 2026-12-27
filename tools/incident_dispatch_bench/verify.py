@@ -41,7 +41,14 @@ def validate(root):
     for _, topic, msg in schedule(timing["input_s"]):
         reference[topic].append(msg)
     ingress = [json.loads(line) for line in (root / "queue.jsonl").read_text().splitlines()]
-    assert len(ingress) == timing["sent"] == timing["received"]
+    expected_counts = Counter({topic: len(messages) for topic, messages in reference.items()})
+    received_counts = Counter(row[1] for row in ingress)
+    assert len(ingress) == timing["received"], "Incomplete queue trace"
+    assert sum(expected_counts.values()) == timing["sent"], "Unexpected publication schedule"
+    assert received_counts == expected_counts, (
+        f"Before SQLite: missing={dict(expected_counts - received_counts)}, "
+        f"extra={dict(received_counts - expected_counts)}"
+    )
     assert all(a[0] <= b[0] for a, b in zip(ingress, ingress[1:]))
     marker, = root.glob("incidents/*/manifest.json")
     info = json.loads(marker.read_text())

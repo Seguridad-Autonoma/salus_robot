@@ -30,9 +30,20 @@ INCIDENT_BENCH_SECONDS=300 tools/incident_dispatch_bench/bench.sh "$IMAGEN_LOCAL
 python3 tools/incident_dispatch_bench/compare.py "$SALIDA_LARGA"
 ```
 
-`INCIDENT_BENCH_SECONDS` admite 11 (predeterminado) o 300 segundos enteros.
-La prueba larga usa segmentos de 30 s, 176 s previos y 120 posteriores.
-Los disparos ocurren a los 177 y 177,3 s. El margen final permite sellar el
+Para elevar la carga del híbrido durante diez minutos en otro directorio
+
+```bash
+INCIDENT_BENCH_SECONDS=600 tools/incident_dispatch_bench/bench.sh "$IMAGEN_LOCAL" "$SALIDA_ESTRES" hybrid
+```
+
+`INCIDENT_BENCH_SECONDS` admite 11 (predeterminado), 300 o 600 segundos enteros.
+Los ensayos de 300 y 600 s usan segmentos de 30 s, respectivamente 176 y 476 s
+previos, y 120 posteriores. Los dos disparos ocurren un segundo después del
+intervalo previo y 300 ms más tarde. El perfil de 600 s duplica sólo las
+frecuencias de `/salus/imu/data` y `/imu/data` a 200 y 100 Hz. Publica
+373 807 mensajes en 25 tópicos, unos 623 por segundo frente a 473 en el de
+300 s. Comparar CPU únicamente entre corridas de la misma carga y duración.
+El margen final permite sellar el
 incidente antes del cierre. Se conservan los datos de referencia en memoria
 sólo para el cotejo en el banco. No usar estas cifras para dimensionar RAM.
 
