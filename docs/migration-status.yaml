@@ -729,7 +729,8 @@ components:
       base_link-to-lidar_link mount. The default legacy profile uses XYZI.
       The enhanced XYZIRT profile uses sensor offsets anchored to the host.
       Isolated ARM packet replay covers the driver through /scan_clean.
-      Deployment and physical motion validation remain pending.
+      A separate field build ran enhanced during patrol. Synchronized
+      comparison in motion and transient return verification remain open in #429.
   navigation:
     source: navegacion_gps
     target: salus_navigation

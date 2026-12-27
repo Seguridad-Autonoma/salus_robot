@@ -71,6 +71,7 @@ def generate_launch_description() -> LaunchDescription:
         _include(
             "salus_hardware",
             "rs16_real.launch.py",
-            {"config_path": rs16_config_path, "lidar_profile": LaunchConfiguration("lidar_profile")},
+            {"config_path": rs16_config_path,
+             "lidar_profile": LaunchConfiguration("lidar_profile")},
         ),
     ])

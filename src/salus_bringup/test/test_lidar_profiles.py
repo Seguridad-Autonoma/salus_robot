@@ -20,7 +20,8 @@ def test_rs16_profiles(package, launch, profile):
     with patch('launch_ros.actions.Node') as nodes, patch('launch.LaunchDescription') as desc:
         runpy.run_path(str(path))['generate_launch_description']()
     actions = desc.call_args.args[0]
-    arg, = [a for a in actions if isinstance(a, DeclareLaunchArgument) and a.name == 'lidar_profile']
+    arg, = [a for a in actions
+            if isinstance(a, DeclareLaunchArgument) and a.name == 'lidar_profile']
     arg.execute(context)
     assert context.launch_configurations['lidar_profile'] == 'legacy'
     context.launch_configurations['lidar_profile'] = profile
@@ -41,5 +42,6 @@ def test_rs16_profiles(package, launch, profile):
     else:
         params = {c.kwargs['name']: c.kwargs['parameters'][0] for c in nodes.call_args_list}
         for name, key in [('scan_ground_filter', 'point_deskew'),
-                          ('scan_ground_filter', 'ring_support'), ('scan_noise_filter', 'ring_support')]:
+                          ('scan_ground_filter', 'ring_support'),
+                          ('scan_noise_filter', 'ring_support')]:
             assert params[name][key].evaluate(context) == (profile == 'enhanced')

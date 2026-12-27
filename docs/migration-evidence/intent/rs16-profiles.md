@@ -1,10 +1,10 @@
 ## #429 · Perfiles del RS16 y compatibilidad de /scan_3d
 
-Trabajo local en agent/lidar-coverage-offline, base 89fae56. Staging independiente en Jetson bajo el workspace preparado para 7e10be1, imagen 3601eeb4be47. No se integró en main ni se activó en el servicio.
+Ensayo inicial en agent/lidar-coverage-offline, base 89fae56. Staging independiente en Jetson bajo el workspace preparado para 7e10be1, imagen 3601eeb4be47. No se integró en main ni se activó en el servicio.
 
 ### Contrato
 
-El arranque real general transmite un solo argumento de inicio `lidar_profile` al driver y a percepción. El script estándar lo recibe en `SALUS_LIDAR_PROFILE`. Se rechazan valores distintos de los dos admitidos. El script de campo observado llama directamente a real_mvp sin ese argumento. No se modificó.
+El arranque real general transmite un solo argumento de inicio `lidar_profile` al driver y a percepción. El script estándar lo recibe en `SALUS_LIDAR_PROFILE`. Se rechazan valores distintos de los dos admitidos. En el ensayo inicial el script de campo llamaba directamente a real_mvp sin ese argumento. Todo arranque personalizado debe reenviar el perfil de forma explícita para seleccionar enhanced.
 
 | Perfil | Ejecutable del SDK | Bytes por punto | Compensación y anillos |
 |---|---|---:|---|
@@ -36,4 +36,23 @@ La única nube no comparable en cada corrida fue la inicial, que el generador de
 
 Build ARM incremental en el staging preparado, con dependencias y workspace base en solo lectura y salidas separadas. Registros en experiment/profiles429.MLaSXqNN/{meta-build,packages,filters,legacy,enhanced}.log. Revisión de dependencias comprobada contra las tres esperadas. El servicio operativo 7e10be1 conservó el PID 7676, el inicio de contenedor y cero reinicios. No quedaron contenedores de ensayo. Sin cambios en navegación ni en la configuración del servicio.
 
-Mantener #429 En desarrollo. Faltan la verificación completa de integración del stack y la validación en movimiento con una captura sincronizada. No se ha realizado un cambio de perfil en el servicio del robot.
+### Validación de campo posterior, 26/12/2026
+
+El operador probó `enhanced` en la Jetson con la versión de campo `96f1ae3`
+sobre `2b5ebd2`. La integración en main separa el cambio RS16 de la
+localización FLOAT y del ensayo de rearranque. La compilación de campo y
+la de integración tienen bases distintas. El perfil real predeterminado
+sigue siendo `legacy`.
+
+En reposo se observaron 120 nubes con tiempos válidos y 204 de 208 retornos
+a menos de 15 m con una celda letal en el entorno 3×3 en ambos costmaps.
+En patrulla se observó compensación parcial en giros y un consumo del
+conjunto de percepción de aproximadamente el 40 % de un núcleo.
+En 8.773 barridos se identificaron tres grupos frontales izquierdos de
+un solo barrido previos a alertas. Los registros disponibles no permiten
+atribuirles las decisiones ni concluir que fueran falsos positivos.
+
+[Seguimiento de campo en #429](https://github.com/Seguridad-Autonoma/salus_robot/issues/429#issuecomment-8107054318).
+Siguen pendientes la comparación en movimiento con evidencia sincronizada
+y la verificación de esos retornos. El retraso de odometría se investiga
+por separado en #439.

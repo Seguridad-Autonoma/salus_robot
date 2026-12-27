@@ -7,7 +7,8 @@ import sys
 def generate(sdk, output):
     header = Path('source/source_driver.hpp')
     data = (sdk / 'src' / header).read_bytes()
-    if sha256(data).hexdigest() != '299898b52eaff3a87e7aec63a52e6a83d4344b752cec902228e14b16ea3e46b9':
+    expected = '299898b52eaff3a87e7aec63a52e6a83d4344b752cec902228e14b16ea3e46b9'
+    if sha256(data).hexdigest() != expected:
         raise ValueError('Unexpected SDK source driver revision')
     join = b'point_cloud_process_thread_.join();'
     if data.count(join) != 1:

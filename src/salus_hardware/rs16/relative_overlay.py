@@ -8,7 +8,8 @@ import sys
 def overlay(source, output):
     path = Path('rs_driver/driver/decoder/decoder_RS16.hpp')
     raw = (source / path).read_bytes()
-    if sha256(raw).hexdigest() != '3f13d5eee479f96bef034a4a0795e1c4ac4e5e926b7eb2d10e06a77c7aea3e93':
+    expected = '3f13d5eee479f96bef034a4a0795e1c4ac4e5e926b7eb2d10e06a77c7aea3e93'
+    if sha256(raw).hexdigest() != expected:
         raise ValueError('Unexpected RS16 decoder revision')
     code = raw.decode()
 
