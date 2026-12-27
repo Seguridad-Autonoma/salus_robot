@@ -148,6 +148,43 @@ def test_sharp_join_checks_both_goals_and_preserves_original_fallback(admitted):
     assert all(not p.yaw_explicit for p in node._chunk.waypoints)
 
 
+@pytest.mark.parametrize("advance, turn", [(0.3162, 4.048), (0., 6.), (0.4, 7.)])
+def test_sharp_join_keeps_fixed_tangent_while_braking(advance, turn):
+    node = exit_leg()
+    node._send_chunk()
+    node._pose.x += advance
+    node._pose_heading_deg += turn
+    request = run_preview(node, True)
+    assert list(request.yaws_deg) == [-82., -90.]
+    node._pause.assert_not_called()
+
+
+@pytest.mark.parametrize("fresh, heading", [(False, 20.), (True, None)])
+def test_sharp_join_still_requires_current_pose_and_heading(fresh, heading):
+    node = exit_leg()
+    node._send_chunk()
+    node._pose_sample_is_fresh = lambda: fresh
+    node._pose_heading_deg = heading
+    node._select_entry_heading(node._entry_preview)
+    node._pause.assert_called_once_with("ROUTE_ENTRY_POSE_CHANGED")
+    node._dispatch_chunk.assert_not_called()
+
+
+@pytest.mark.parametrize("retry", [False, True])
+@pytest.mark.parametrize("advance, turn", [(0.251, 0.), (0., 5.1)])
+def test_patrol_entry_and_clearance_arc_still_require_stable_pose(retry, advance, turn):
+    node = corner()
+    if retry:
+        node._send_chunk(require_validated_path=True)
+    else:
+        node._start_entry_preview(Mock(), (0., 0.), [(20., -1.)], [-38.])
+    node._pose.x += advance
+    node._pose_heading_deg += turn
+    node._select_entry_heading(node._entry_preview)
+    node._pause.assert_called_once_with("ROUTE_ENTRY_POSE_CHANGED")
+    node._dispatch_chunk.assert_not_called()
+
+
 @pytest.mark.parametrize("reason", ["stale", "straight", "collision", "legacy", "bypass", "missing"])
 def test_no_extra_planning_for_inapplicable_joins(reason):
     node = exit_leg()
