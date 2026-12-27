@@ -1,5 +1,34 @@
 # Optimización de la Jetson de SALUS
 
+## Alcance del 27 de diciembre de 2026
+
+En [#439](https://github.com/Seguridad-Autonoma/salus_robot/issues/439)
+se midieron dos costes distintos. Las consultas de Docker consumen CPU en
+el host. El renderizado y la distribución de registros también ocupan CPU
+dentro del contenedor de SALUS. Las mejoras medidas por separado no se suman.
+
+| Cambio | Evidencia | Alcance |
+|---|---|---|
+| [Colector de Docker](../deploy/netdata/README.md) | 20 → 5 ráfagas en cinco minutos | Solo cambio de esta serie aplicado en la Jetson el 26/12. La configuración versionada no instala ni reinicia Netdata. |
+| [Nav Live](#coste-de-las-instantáneas-en-pc) | 40,08 → 18,72 ms de CPU por imagen en la escena completa, mismo PNG | PC, sin cambiar la frecuencia ni las capas. |
+| [Registros de control](#recepción-de-comandos) | 1.024 → 12 líneas de recepción en cuatro pasadas | Gazebo. Se actualizan el mando y su vigencia en cada recepción aceptada. |
+| [Análisis de odometría](../tools/experiments/odometry_latency/README.md) | 6 de 15 huecos con sellos intermedios en otro tópico | Lectura de segmentos cerrados sin reproducción ni conexión al robot. |
+
+Sigue pendiente identificar la causa de la frenada de campo. Se conservan
+el límite de odometría de 250 ms, el reloj de vigilancia, las protecciones
+y la grabación. No se validó el ahorro conjunto en ARM.
+
+### Verificación de la consolidación
+
+Sobre `main` en `7c7161c`, con ROS 2 Humble y Cyclone DDS en PC x86,
+se ejecutaron `./tools/build.sh` y `./tools/test.sh` sin red externa.
+Compilaron 15 paquetes. Colcon informó 2.396 pruebas, 13 omitidas y
+ningún error ni fallo. Pasaron 39 pruebas focalizadas, incluidas las del
+lector SQLite. Los conteos se superponen. También pasaron las pruebas de
+control, instantáneas, seguridad, integración y ruta abierta en simulación.
+El ensayo comparativo de la segunda vuelta se detalla en
+[temporizadores de rutas](#temporizadores-de-rutas-fuera-de-esta-integración).
+
 ## Decisión del 18 de diciembre de 2026
 
 Conservar la odometría de ruedas a 20 Hz y la telemetría general a 10 Hz.
@@ -14,7 +43,7 @@ decidir si conviene subir la frecuencia de la IMU.
 | PR | Problema observado | Cambio y condición de uso |
 |---|---|---|
 | #386 · mapas | Cada parche reconstruía la lista completa de celdas. | `nav_snapshot_server` actualiza la copia del mapa directamente. Se conserva el original. |
-| #387 · Netdata | Las consultas frecuentes al motor Docker consumían CPU. | El [colector Docker](../deploy/netdata/README.md) consulta cada 15 s. Puede perder eventos breves. Se configura por separado y el arranque de SALUS no lo instala. |
+| #387 · Netdata | Las consultas frecuentes al motor Docker consumían CPU. | El [colector Docker](../deploy/netdata/README.md) pasó a 15 s y después a 60 s en #439. Puede perder eventos breves. Se configura por separado y el arranque de SALUS no lo instala. |
 | #388 · Cockpit | El puente copiaba telemetría sin clientes y repetía la codificación del LiDAR. | [Web Bridge](../src/salus_web/README.md) evita copias sin oyentes y comparte la vista previa del escáner. Conserva permisos y estado por cliente. |
 | #395 · rutas | El permiso de evasión despertaba al ejecutor cada 25 ms en reposo. | Con evasión anticipada habilitada, `route_executor` activa los 40 Hz para esa maniobra y cancela la renovación al terminar o revocar el permiso. |
 | #396 · comandos | La comprobación de reanudación se ejecutaba cada 10 ms sin solicitud pendiente. | `nav_command_server` activa los 100 Hz ante una validación elegible. Vuelve a comprobar objetivo, cancelación y mando manual antes de liberar la espera. |
@@ -98,3 +127,354 @@ el robot y volver al perfil previo verificado bajo supervisión.
 Para cada nueva entrada registrar hipótesis, PR, configuración efectiva,
 evidencia antes y después, efectos adversos, criterio de reversión y pruebas
 pendientes. Separar resultados de simulación, banco, reposo y patrulla.
+
+## Picos de Docker y odometría del 26 de diciembre de 2026
+
+Investigación [#439](https://github.com/Seguridad-Autonoma/salus_robot/issues/439).
+La cadencia de las ráfagas siguió al intervalo del colector Docker de
+Netdata. Sigue abierta la causa de la frenada. La optimización local del
+renderizador de instantáneas no se instaló en la Jetson.
+
+### Colector Docker a 60 s en patrulla
+
+Se conserva el [intervalo de 60 s](../deploy/netdata/README.md) en el
+volumen persistente de Netdata. Con el robot detenido se cambió solo
+`update_every` y se reinició solo Netdata. La API confirmó 60 s para
+Docker y 1 s para CPU del equipo y del contenedor SALUS. El estado de los
+contenedores puede demorar un ciclo o perder eventos breves. Si afecta
+las alertas, revisar la reversión a 15 s en una parada autorizada.
+
+[Mediciones del 26/12](https://github.com/Seguridad-Autonoma/salus_robot/issues/439#issuecomment-8107908437)
+con el mismo servicio `96f1ae3`, sin reinicio de SALUS ni cambios de
+watchdog. Ventanas de 21:33:19 a 21:38:19 y 21:44:13 a 21:49:13 UTC−3.
+
+| Indicador en 300 s | 15 s | 60 s |
+|---|---:|---:|
+| Ráfagas de dockerd y containerd | 20 | 5 |
+| CPU media de ambos, % de un núcleo | 5,85 | 1,84 |
+| CPU total del equipo, incluida espera de E/S | 85,14 % | 83,79 % |
+| CPU del contenedor SALUS, % de un núcleo | 418,90 | 419,68 |
+| Avisos de ciclo incumplido del controlador Nav2 a 20 Hz | 47 | 13 |
+| Segundos interiores con hueco de sellos locales superior a 100 ms | 37/298 | 11/298 |
+| Edad de odometría en el grabador, p99 en ms | 251,85 | 130,96 |
+| Segundos con orden de avance automático | 257 | 300 |
+| Avisos `ROLLING_ODOM_STOP` | 0 | 0 |
+
+Se agruparon segundos consecutivos con más del 20 % de un núcleo entre
+ambos procesos Docker. Los resultados se mantienen entre 15 y 25 %.
+Los tramos difieren en carga y conducción. La edad vista por el grabador
+no mide la que vio el árbitro. Para evaluar frenadas hacen falta episodios
+identificados por causa y horas de avance automático.
+
+### Dónde medir el siguiente ahorro
+
+Para los procesos seleccionados se compararon los últimos 250 s de cada
+ventana con las diferencias de tiempo de usuario y sistema en `/proc/PID/stat`.
+Se dividió por seis para expresar el peso sobre el equipo. Las cifras
+incluyen todo el proceso y no estiman el ahorro posible.
+
+| Proceso | 15 s, % de un núcleo | 60 s, % de un núcleo | 60 s, % del equipo |
+|---|---:|---:|---:|
+| `nav_command_server` | 46,79 | 49,96 | 8,33 |
+| `incident_recorder` | 32,78 | 35,65 | 5,94 |
+| `route_executor` | 28,49 | 31,32 | 5,22 |
+| `web_bridge` | 29,63 | 28,53 | 4,75 |
+| Controlador UART | 22,50 | 22,70 | 3,78 |
+| `nav_snapshot_server` | 21,68 | 21,66 | 3,61 |
+
+### Supervisión con Nav Live
+
+En [dos patrullas de cinco minutos](https://github.com/Seguridad-Autonoma/salus_robot/issues/439#issuecomment-8108373706)
+con Netdata a 60 s, la CPU del servidor de imágenes pasó de 27,81 a 23,40 %
+de un núcleo al cerrar la vista. El puente y el servidor juntos pasaron
+de 9,50 a 8,91 % del equipo. La CPU total pasó de 84,87 a 85,08 %.
+La segunda ventana tuvo 21 s con órdenes manuales y más transiciones de
+movimiento. Conservar la vista para supervisión. Estos datos son anteriores
+a la optimización del renderizador.
+
+### Recepción de comandos
+
+El [controlador](../src/salus_control/README.md#diagnóstico-de-recepción-de-cmd_vel_final)
+registra en INFO las transiciones y la reanudación tras superar el plazo de
+vigencia. DEBUG permite reconstruir la conversión de cada orden. Para contar
+las entradas, usar `/cmd_vel_final`. El grabador recibe ese tópico directamente.
+Si hace falta diagnosticar una conversión individual, activar DEBUG en un
+ensayo aislado. Ese nivel vuelve a generar tráfico por muestra.
+
+En Humble x86 con Cyclone DDS, cuatro ventanas de 5 s por versión, alternadas,
+procesaron 80 órdenes a 16 Hz por ventana. Se compararon los mandos calculados
+y se comprobó el avance de la marca de recepción. El resultado fue idéntico
+para los mandos. Con INFO se emitieron cuatro líneas en vez de 80. Con DEBUG
+se recuperaron las 80 líneas originales. Sin misión y con vigilancia activa,
+la mediana de CPU del árbitro pasó de 10,84 a 8,32 % de un núcleo.
+
+En Gazebo se alternaron las versiones en orden anterior, nueva, nueva, anterior.
+Las cuatro rutas de 46 m completaron tres tramos con grabador activo. Entre
+las muestras interiores a la navegación se contaron 508 y 516 líneas
+`cmd_vel_final rx` antes del cambio, y 7 y 5 después. La frecuencia recibida
+de `/clock` varió de 196 a 318 Hz. No hubo una baja concluyente de CPU
+conjunta del árbitro, el controlador y el grabador. Una ejecución anterior
+registró odometría adelantada 15 ms respecto del reloj de simulación.
+
+### Temporizadores de rutas fuera de esta integración
+
+La [prueba anterior](https://github.com/Seguridad-Autonoma/salus_robot/issues/439#issuecomment-8108596447)
+redujo las consultas de preparación, acciones, vista previa y confirmación
+en reposo. Durante el segundo ensayo, la mediana de CPU de un núcleo pasó
+de 3,81 a 1,20 % con los parámetros iniciales y de 5,75 a 1,33 % con ambas
+opciones habilitadas. La continuidad de patrulla quedó pendiente.
+
+El 27/12 se volvió a probar sobre `7c7161c`, que incluye los cambios de
+aproximación y salida de [#441](https://github.com/Seguridad-Autonoma/salus_robot/pull/441).
+En una copia de prueba, se rearmó la vista previa desde `_start_entry_preview`
+para cubrir las variantes obligatoria y opcional. Pasaron las siete pruebas
+focalizadas, incluida la vuelta a la solicitud original al vencer la opción.
+
+Se comparó el mismo escenario `loop` en Gazebo con y sin los cuatro
+temporizadores bajo demanda. Se usó un identificador de patrulla, rumbo
+tangente, perfil R3, confirmación de preferencias y el receptor de reloj de
+Polo. La sonda contó las órdenes en los dos segundos de pared posteriores
+al primer despacho de la segunda vuelta.
+
+| Ejecutor de rutas | Avance | Freno de seguridad | Evidencia en la transición |
+|---|---:|---:|---|
+| Sin el parche | 43 | 0 | Selección del plan de entrada y camino válido. |
+| Con el parche adaptado | 0 | 27 | Confirmación de preferencias y espera por `PLANNER_U_TURN`. |
+
+No hubo avisos `SIM_ODOM_STOP` en esta pareja. Los eventos anteriores al
+despacho difieren. Una pareja no demuestra que los temporizadores causen el
+giro. El fallo impide recomendar el parche. Para retomarlo, comparar la pose,
+el rumbo seleccionado y el plan en la última acreditación y en el siguiente
+despacho. Conservar la protección contra giros y el freno entre ensayos.
+
+### Ensayos sin cambios en el árbitro
+
+En PC se comparó el ejecutor habitual con otro que atendía por separado
+la vigilancia de 50 Hz. Se conservó el receptor dedicado de odometría.
+En banco sin misión bajó la CPU del proceso de 13,28 a 8,77 % de un núcleo.
+Al retirar las entradas, las 16 pruebas produjeron freno al 100 % en memoria.
+En Gazebo, con ocho CPU lógicas fijas, el p99 desde publicación DDS hasta
+entrada al receptor pasó de 8,01 a 10,65 ms. Las dos comparaciones con
+trazas de entrega dieron un p99 mayor con el prototipo. Se conserva el
+ejecutor actual.
+
+También se probaron el filtrado de registros antes del bloqueo y un ejecutor
+auxiliar para registros y GPS de telemetría. A tres registros por segundo
+la CPU mediana en banco fue 12,21 % de un núcleo en la base, 12,41 % con
+filtro y 11,84 % con ejecutor auxiliar. Las 24 pérdidas inyectadas produjeron
+freno al 100 %. En Gazebo pasaron cinco de seis rutas. Con el filtro hubo un
+freno antes del primer cambio de tramo por odometría adelantada 3 ms.
+La versión original también registró edades negativas en otros tramos.
+No se pudo atribuir el fallo al filtro ni justificar la complejidad adicional.
+Se conservan la telemetría de 5 Hz y los diagnósticos del planificador.
+
+### Qué se puede reconstruir
+
+En campo con `96f1ae3`, a las 20:53:35 UTC−3 el árbitro registró
+`ROLLING_ODOM_STOP watchdog=True age_ns=258445351`. La edad superaba el
+límite de 250 ms en 8,45 ms. Hubo dos órdenes de freno al 100 %, dos
+consultas de diagnóstico recientes y una instantánea de 938 ms. El tiempo
+de pared de una instantánea incluye esperas. El aviso tiene supresión de
+repeticiones de 0,5 s y no cuenta órdenes. Se excluyen la colisión de ruta
+de las 20:56:23 y la alerta Nav2 de las 21:00:51.
+
+Los [cambios #378 y #384](migration-evidence/intent/polo-odometry-freshness.md)
+aislaron el receptor del ejecutor y del bloqueo del árbitro. El perfil de
+horizonte móvil de #409 sigue usando un ejecutor dedicado, cola fiable de
+profundidad uno y sello de la fuente. El temporizador de 20 ms usa reloj
+monótono y comprueba la edad en tiempo ROS. El receptor aún comparte CPU
+y proceso. En 90 s de campo el hilo principal acumuló 441 ms/s listo en
+cola según schedstat. Ese dato no mide una espera continua ni la del hilo
+receptor. El aviso por sí solo no separa retraso del EKF, transporte, espera
+del callback y tiempo desde el último callback. No hay prueba de regresión
+del aislamiento.
+
+### Cómo identificar la ráfaga
+
+En las dos capturas de 600 s del 17/12, sumar por segundo Unix las series
+`app.dockerd_cpu_utilization` y `app.containerd_cpu_utilization`. Contar
+segundos por encima de 35 % de **un núcleo** y agrupar por resto de la
+división del segundo por 15. No mezclar fases entre arranques.
+
+| Captura | Segundos sobre 35 % en la fase pico | Resto | Media global |
+|---|---:|---:|---:|
+| 17/12 antes de #387, consulta cada segundo | 40/40 en cada fase | — | 62,83 % |
+| 17/12 después, cada 15 s | 40/40 en fase 7, mediana 65,2 % | 0/560 | 4,83 % |
+| 26/12, según #439 | 41/41 en fase 5, mediana 63,6 % | 0/570 | — |
+
+El [ajuste de #387](../deploy/netdata/README.md) redujo la frecuencia.
+Con la configuración versionada, Netdata 2.10.2 en PC sin red y con socket
+Unix simulado pidió `/info`, `/images/json` y cuatro listas de contenedores
+por salud (healthy, unhealthy, starting, none). Tras el arranque se midieron
+15,001 y 14,999 s entre consultas de información. El
+[código de 2.10.3](https://github.com/netdata/netdata/blob/v2.10.3/src/go/plugin/go.d/collector/docker/collect.go)
+también enumera imágenes aunque se desactive el tamaño de contenedores.
+Esto identifica al cliente en banco. Falta una traza del cliente en campo.
+
+En los 19 segmentos de #439, el máximo de huecos de sello superó 100 ms en
+30/38 segundos de fase 5 frente a 90/533 en el resto (78,9 % frente a
+16,9 %). Dos ficheros disponibles en PC permiten contrastar el sello de
+`/odometry/local` con el timestamp SQLite tomado en el callback de
+`incident_recorder`. Ordenar por timestamp dentro de cada segmento, sin
+unir extremos. Percentiles de rango más próximo en ms.
+
+| Inicio Unix | Muestras | Hueco máximo entre sellos | Edad al grabar p50 / p95 / p99 / máx. |
+|---|---:|---:|---|
+| 1798329358 | 650 | 179,92 | 46,75 / 83,40 / 143,16 / 266,54 |
+| 1798329628 | 639 | 240,78 | 45,88 / 140,79 / 287,95 / 381,57 |
+
+Los cuatro máximos por segundo de fase 5 superaron 100 ms. El mayor
+intervalo entre callbacks del grabador fue 336,55 ms en fase 2. Ninguno
+de estos segmentos contiene las 20:53:35. El grabador puede omitir muestras.
+
+### Coste de las instantáneas en PC
+
+Base `a385ae3`. El árbol de salus_navigation coincide con `96f1ae3`.
+#386 abarató la aplicación de parches al mapa. En el perfil local de
+renderizado seguían pesando la conversión a gris y la mezcla de zonas.
+Aplicar el gris de desconocido antes de apilar canales evita dos copias
+por índice. Acotar la mezcla al rectángulo de la máscara rasterizada
+conserva los bordes suavizados y los huecos.
+
+Repetir en Humble con un hilo OpenCV y la escena de
+[test_snapshot_benchmark](../src/salus_navigation/test/test_snapshot_benchmark.py).
+Alternar el orden de las dos versiones de `render` durante 40 pares por
+escena, medir CPU de proceso incluyendo PNG a 384 px y compresión 6.
+Comparar bytes y capas también a 256, 384 y 512 px con niveles 1, 3, 6 y 9.
+Todas las comparaciones coincidieron.
+
+| Escena | Mediana anterior → nueva (ms CPU) | p95 anterior → nuevo (ms CPU) |
+|---|---:|---:|
+| Completa | 40,08 → 18,72 | 44,02 → 20,71 |
+| Solo zonas vectoriales, sin máscaras de grilla | 38,08 → 16,91 | 41,01 → 17,55 |
+| Sin zonas | 24,08 → 16,68 | 25,54 → 17,93 |
+
+### Contención controlada
+
+En un contenedor Humble sin red ni dispositivos, fijar a la misma CPU el
+proceso de render y el árbitro con ejecutor de tres trabajadores y receptor
+dedicado. Publicar odometría sintética a 30 Hz, armar la vigilancia en el
+banco e interceptar la salida en memoria. Alternar en orden aleatorio con
+semilla 439 las tres condiciones en cada una de 40 rondas de 0,8 s por
+condición. La carga consiste en siete renders vectoriales consecutivos.
+Tomar diferencias de schedstat por hilo. Las siguientes edades en ms son
+p50 / p95 / p99 / máximo. La espera está en ms acumulados por segundo.
+
+| Carga | Espera ejecutor / receptor | Edad en callback | Edad al decidir | Ciclos / frenos |
+|---|---:|---|---|---:|
+| Sin render | 32,90 / 5,52 | 0,61 / 1,43 / 2,65 / 4,63 | 18,45 / 32,02 / 33,27 / 35,05 | 1604 / 0 |
+| Anterior | 51,64 / 9,18 | 0,61 / 2,87 / 4,13 / 5,21 | 18,48 / 32,50 / 34,71 / 36,39 | 1600 / 0 |
+| Nuevo | 44,10 / 8,23 | 0,62 / 2,35 / 4,03 / 5,87 | 18,42 / 32,33 / 33,99 / 37,62 | 1602 / 0 |
+
+Se recibieron las 2883 muestras de las ventanas. El intervalo p99 entre
+controles pasó de 23,87 a 23,62 ms. El máximo de edad al decidir subió.
+Al retirar el publicador hubo 12 órdenes de seguridad al 100 % en la
+observación final, la primera con edad de 251,018 ms. Cyclone DDS devolvió
+cero en received_timestamp. La extracción RMW incluye transporte y espera.
+La fuente sintética reemplaza al sensor y al EKF. Esta carga acelerada
+no reproduce la patrulla ni demuestra una reducción de frenadas.
+
+### Consultas de Docker concurrentes con el receptor
+
+En la PC con Docker 29.5.1 y otros clientes activos, usar el mismo banco DDS
+sin renders. Desde el host alternar las tres condiciones al azar en cada
+bloque (40 bloques de 3,1 s, semilla 439). Ventanas de 0,8 s con separación
+entre inicios de aproximadamente un segundo. GET por socket local, API
+1.47. Sumar los incrementos de CPU de docker.service y containerd.service.
+La consulta más larga acabó en 739,28 ms. Ningún socket del motor se
+montó en el contenedor ROS.
+
+| Condición | Mediana de pared GET (ms) | Media CPU de ambos servicios (ms por ventana) | Edad al recibir p95 (ms) | Edad al decidir p50 / p95 / p99 / máx. (ms) |
+|---|---:|---:|---:|---|
+| Sin consulta añadida | — | 637 | 2,38 | 18,26 / 32,59 / 34,29 / 37,74 |
+| info | 17,47 | 540 | 2,54 | 18,17 / 32,47 / 34,02 / 40,70 |
+| info + images/json | 388,26 | 1125 | 2,84 | 18,38 / 32,65 / 34,69 / 38,67 |
+
+En las ventanas se recibieron 2884/2884 muestras, con 4800 comprobaciones
+y cero órdenes de freno. Al cortar la fuente al final, primer freno al
+100 % con edad de 258,227 ms. Obtener casi la misma edad que en campo
+mediante pérdida deliberada ilustra por qué ese número no identifica la
+causa.
+
+La CPU incluye actividad ajena. Dos series previas de 40 pares sin el
+receptor dieron diferencias medias de −95 y +256 ms al añadir el inventario
+(ventanas de 1 s con separación fija y 1,1 s con inicio variable). La
+latencia de consulta aumentó en ambas. No extrapolar el incremento de CPU
+a la Jetson. La PC tiene cientos de contenedores y actividad de fondo.
+Se aisló la consulta de inventario, sin reproducir las cuatro listas de
+salud, los diagnósticos de campo ni el ciclo de 15 s a escala real.
+
+### Verificación y siguiente ensayo
+
+Compilar hasta salus_navigation en Humble. Pasaron 47 pruebas focalizadas,
+675 pruebas del paquete con Fast DDS y las mismas 675 con Cyclone DDS
+y [perfil local](../tools/cyclone_localhost.xml), además de la validación
+del repositorio. Sin ese perfil se agotaron índices de participantes en
+loopback durante el arranque de la prueba de zonas. No se cambiaron plazos.
+Otros 60 lienzos de 128 a 1024 px con polígonos aleatorios coincidieron
+píxel por píxel y en sus indicadores de capas.
+
+Falta un banco ARM comparable, con el mismo inventario y perfil de carga
+incluido RS16. Repetir al menos 40 ciclos de 15 s por condición, primero
+sin consultas añadidas. Identificar el cliente y el inicio real de sus
+peticiones, separar el inventario del estado de salud y alternar una
+variable por vez. Conservar las alertas y la grabación de incidentes.
+Correlacionar sellos de sensor, salida del EKF, toma DDS, callback y
+decisión con esperas por hilo. Registrar la salida efectiva por causa y
+repetir la inyección de pérdida. La validación de campo requiere una autorización independiente.
+
+### Testigos del EKF y ensayo con ARM64 emulado
+
+El [lector de segmentos y el protocolo de comparación](../tools/experiments/odometry_latency/README.md)
+permiten verificar el efecto de la carga al detener el robot. El reposo
+sirve de referencia. Para la comparación causal se necesita la misma carga
+de patrulla en ambas condiciones.
+
+En las dos copias del 26/12 se contaron 15 huecos de sello local mayores
+de 100 ms. En seis había evidencia intermedia de otro tópico. En el de
+179,92 ms, segundo Unix 1798329365, aparecieron dos sellos intermedios
+del retransmisor y otros dos de TF. El EKF sí produjo odometría dentro de
+ese intervalo. En el de 240,78 ms, segundo 1798329650, ninguno de los dos
+aportó sellos intermedios. Las dos entradas IMU grabadas dentro de ese
+hueco no demuestran cuándo las procesó el EKF. Los tres tópicos comparten
+grabador. No interpretar un hueco común como prueba de silencio del EKF.
+
+En la PC, QEMU user ejecutó el binario ARM64 de robot_localization 3.5.5
+con el YAML local de campo, entradas sintéticas de ruedas a 20 Hz y de
+IMU a 10 Hz. Árbitro y lector testigo en x86 con ejecutores separados,
+Cyclone DDS en loopback sin red externa, salida de mando interceptada.
+
+Se hicieron 40 bloques con cuatro condiciones, primero en orden fijo y
+después barajado con semilla 439. Ventanas de 1 s sin consultas añadidas o
+con GET de info e inventario de imágenes al Docker de la PC. En las otras
+dos ventanas se pausó 340 ms únicamente el proceso de prueba del EKF o el
+hilo que recibe odometría en el árbitro. Se dejaron 300 ms de recuperación
+después de cada ventana.
+
+| Condición | Ventanas con freno | Órdenes al 100 % dentro de las ventanas | Testigo más reciente que el árbitro al primer fallo |
+|---|---:|---:|---:|
+| Sin GET añadido | 0/40 | 0 | — |
+| Con GET | 0/40 | 0 | — |
+| EKF pausado | 40/40 | 253 | 0/40 |
+| Receptor pausado | 40/40 | 180 | 40/40 |
+
+La mediana de edad al primer fallo fue de 263,61 ms al pausar el EKF y
+263,15 ms al pausar el receptor. La edad mediana de la última muestra
+del testigo en esos instantes fue de 263,63 y 63,01 ms respectivamente.
+La distinción depende de observar lo que ya había recibido el testigo
+**antes** de cada decisión. Un sello anterior registrado después no basta.
+
+| Medida en ms (p50 / p95 / p99 / máximo) | Sin GET añadido | Con GET |
+|---|---|---|
+| Sello de entrada → publicación DDS del EKF | 19,49 / 36,13 / 36,82 / 38,92 | 19,43 / 36,16 / 36,71 / 37,21 |
+| Publicación → toma RMW | 0,92 / 2,09 / 3,15 / 4,73 | 0,93 / 2,09 / 3,12 / 4,49 |
+| Toma → callback | 0,03 / 0,06 / 0,07 / 0,49 | 0,03 / 0,06 / 0,07 / 0,55 |
+| Edad al decidir | 43,13 / 64,43 / 65,58 / 75,02 | 43,15 / 64,49 / 65,62 / 74,58 |
+
+Se emparejaron con entradas sintéticas los 1017 y 989 sellos recibidos.
+La recepción DDS no aportó timestamp. Las 40 peticiones terminaron en
+su ventana (mediana 97,49 ms). La mediana de espera del hilo del ejecutor
+fue de 0,79 y 1,03 ms/s, muy inferior a la observada en patrulla. Los
+hilos, la carga, la cadencia y la plataforma no son equivalentes a campo.
+Las pausas comprueban la capacidad de distinguir fallos. La atribución del
+evento del 26/12 a Docker sigue abierta.

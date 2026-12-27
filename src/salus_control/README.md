@@ -57,6 +57,20 @@
   `return_home_load`, `stale`, `suspect` y `unavailable`.
 
 
+### Diagnóstico de recepción de `/cmd_vel_final`
+
+En modo `legacy_cmd_vel`, `salus_controller` registra `cmd_vel_final rx` en INFO
+cuando cambia la fuente, el sentido de marcha (incluida la parada), la
+habilitación, el freno, la parada de emergencia o la limitación de velocidad
+o dirección. También registra la reanudación después de superar
+`auto_timeout_s`. Las advertencias de saturación mantienen su nivel.
+
+Cada recepción aceptada actualiza el mando y su marca de tiempo, aunque
+sólo cambien la velocidad o el ángulo. Para ver la conversión de cada muestra,
+usar `--ros-args --log-level salus_controller:=debug` en el proceso de control.
+Esto aumenta el tráfico de `/rosout`. Para contar órdenes de entrada, observar
+el tópico `/cmd_vel_final` directamente.
+
 ### Low-speed command invariant
 
 `vx_min_effective_mps` is not an output speed floor. Positive commands above

@@ -12,6 +12,8 @@ from salus_navigation.snapshot_renderer import (
     Transform2D,
     _grid_array,
     _nearest_sample,
+    _occupancy_to_color,
+    _overlay_vector_keepouts,
     _render_canvas,
     render,
 )
@@ -181,3 +183,28 @@ def test_nearest_sample_matches_opencv_reference_without_full_float_source() -> 
 
     np.testing.assert_array_equal(sampled, expected)
     assert sampled.dtype == np.float32
+
+
+def test_occupancy_grays_preserve_unknown_and_clamped_costs() -> None:
+    costs = np.array([[-1, 0, 50, 100, 127]], dtype=np.float32)
+    result = _occupancy_to_color(costs)
+    assert result.flags.c_contiguous and result.dtype == np.uint8
+    np.testing.assert_array_equal(result[0], [[v] * 3 for v in (120, 255, 140, 25, 25)])
+
+
+def test_vector_overlay_preserves_partial_coverage_and_far_edges(monkeypatch) -> None:
+    # Exercise the blend independently of OpenCV polygon rasterization.
+    mask = np.zeros((16, 16), dtype=np.uint8)
+    mask[5, 3:6] = [1, 128, 255]
+    mask[-1, -1] = 17
+    monkeypatch.setattr(cv2, "fillPoly", lambda dest, *a, **kw: np.copyto(dest, mask))
+    canvas = np.arange(mask.size * 3, dtype=np.uint8).reshape(16, 16, 3)
+    scene = SnapshotScene(_grid(), (0., 0.), 4., 16, 0)
+    polygon = KeepoutPolygon("odom", ((0., 0.), (1., 0.), (0., 1.)))
+    alpha = (mask.astype(np.float32) / 255.0 * 0.55)[:, :, None]
+    overlay = canvas.astype(np.float32)
+    overlay[:, :, 2] = 255.0
+    overlay[:, :, :2] *= 0.2
+    expected = ((1.0 - alpha) * canvas + alpha * overlay).astype(np.uint8)
+    assert _overlay_vector_keepouts(canvas, scene, [polygon], "odom", (-2., 2., -2., 2.))
+    np.testing.assert_array_equal(canvas, expected)

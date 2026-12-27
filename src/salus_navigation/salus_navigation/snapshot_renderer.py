@@ -250,11 +250,9 @@ def _sample_grid_to_grid(scene: SnapshotScene, source_grid: Grid, target_grid: G
 
 
 def _occupancy_to_color(occupancy: np.ndarray) -> np.ndarray:
-    image = np.full((occupancy.shape[0], occupancy.shape[1], 3), 120, dtype=np.uint8)
-    known = occupancy >= 0.0
     gray = np.clip(255.0 - np.clip(occupancy, 0.0, 100.0) * 2.3, 0.0, 255.0).astype(np.uint8)
-    image[known] = np.stack([gray, gray, gray], axis=-1)[known]
-    return image
+    gray[~(occupancy >= 0.0)] = 120
+    return np.stack([gray, gray, gray], axis=-1)
 
 
 def _overlay_keepout(canvas: np.ndarray, occupancy: np.ndarray) -> bool:
@@ -299,13 +297,17 @@ def _overlay_vector_keepouts(
                     0,
                     lineType=cv2.LINE_AA,
                 )
-    if not np.any(mask):
+    # Include antialiased edge pixels, but only blend the affected rectangle.
+    x, y, width, height = cv2.boundingRect(mask)
+    if not width:
         return False
-    alpha = (mask.astype(np.float32) / 255.0 * 0.55)[:, :, None]
-    overlay = canvas.astype(np.float32).copy()
+    region = canvas[y:y + height, x:x + width]
+    coverage = mask[y:y + height, x:x + width]
+    alpha = (coverage.astype(np.float32) / 255.0 * 0.55)[:, :, None]
+    overlay = region.astype(np.float32)
     overlay[:, :, 2] = 255.0
     overlay[:, :, :2] *= 0.2
-    canvas[:, :] = np.clip((1.0 - alpha) * canvas + alpha * overlay, 0, 255).astype(np.uint8)
+    region[:, :] = np.clip((1.0 - alpha) * region + alpha * overlay, 0, 255).astype(np.uint8)
     return True
 
 
