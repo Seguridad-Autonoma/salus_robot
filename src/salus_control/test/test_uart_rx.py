@@ -172,7 +172,7 @@ def test_reboot_invalidates_pending_radio_reply_and_revision():
 
     client = CommsClient()
     client._running = client.steering_maintenance_enabled = True
-    client.ota_firmware_revision = b'74f5e235'
+    client.ota_revisions = (b'74f5e235',)
     client._history.boot = 122  # Next F3 has boot 123.
     ticket, _ = client.steering_transaction(0, 11, b'')
     client._steering_transaction.sent = True
