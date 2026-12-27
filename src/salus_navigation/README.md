@@ -61,6 +61,19 @@ autoridad de velocidad.
   la referencia a la orientación actual del robot, también usada como fallback
   si falta una aproximación geométrica válida. Los siguientes checkpoints
   conservan la bisectriz. Los yaws manuales siempre prevalecen.
+- En bucles con `preview_patrol_entry` (perfil `r3`) y tangentes automáticas,
+  el ejecutor puede consultar un rumbo alternativo para un punto normal.
+  En el reintento por `candidate_invalid:clearance_degraded` de un solo
+  checkpoint prueba el arco hacia el siguiente punto normal. En una entrada
+  lateral a un tramo múltiple prueba la tangente original si la regla de 60°
+  la sustituyó por el rumbo del robot. Se mantiene la comprobación inicial
+  de entrada a patrulla y se excluyen los desvíos en curso.
+  Se hace como máximo una consulta adicional por envío. Se comprueba el tramo
+  completo con `GridBased` y `/path_health/evaluate` en modo `PROBE`. Ante un
+  rechazo se mantiene la consigna habitual. El camino consultado nunca se
+  ejecuta directamente. Nav2 vuelve a planificar y validar, con los mismos
+  puntos, tolerancias de llegada y presupuesto de reintentos. Los eventos
+  `ROUTE_ENTRY_PLAN_SELECTED` y `ROUTE_ENTRY_PLAN_REJECTED` registran la decisión.
 - `/goal_pose` es entrada pública exclusiva de `nav_command_server`. El
   listener directo de RViz que Nav2 crea por defecto se remapea a
   `/nav2/internal_goal_pose`, sin productor SALUS; así una publicación no
@@ -79,6 +92,11 @@ autoridad de velocidad.
   original. Conserva ese checkpoint y todas las metas posteriores. Usa el
   presupuesto habitual de tres intentos, conserva el costmap y exige un plan
   validado antes de dar por recuperada la navegación.
+  En el perfil real y en la simulación con retención de colisión, el
+  controlador debe haber adoptado un plan posterior al despacho del reintento.
+  La evaluación favorable debe tener un sello igual o posterior al del plan.
+  Esto evita anunciar recuperación al reevaluar el camino anterior durante
+  una limpieza del mapa. La simulación básica carece de este observador.
   Si Nav2 aborta después de que `planner_server` informó que no pudo crear un
   plan para ese goal, `failure_code=NO_VALID_PATH` identifica ese diagnóstico
   y `blocked_reason_text` indica al operador que revise el camino. Un aborto
@@ -461,6 +479,26 @@ sin unidad y parten en false en el YAML base. El lanzamiento real activa el
 primero. `optional_prefix_bt` es la ruta del XML para guías prescindibles
 (cadena vacía fuera del perfil). Ver [parámetros y reversión](../../docs/runbooks/real-mvp.md)
 y [escenario de prueba](../../docs/SIMULACION_PATRULLA_POLO.md).
+
+### Guías de paso y reintento de aproximación
+
+En un desvío ya autorizado por ocupación, acceso bloqueado, margen o bucle de
+planificación se comprueba también la huella un metro antes del paso. Se elige
+la franja más cercana con acceso, entrada y salida válidos. En el árbol de
+prefijo opcional, Nav2 retira las poses intermedias a 1,2 m para conservar
+la guía durante la aproximación. Esto también aplica a los demás prefijos
+opcionales. Los árboles normales y el radio de llegada de la misión conservan
+2,5 m. Un reintento de tránsito al mismo sucesor puede volver a calcular las
+guías con datos actuales. Una trayectoria con margen degradado no acredita
+ocupación. Tras un aborto sin camino, la comprobación exige evidencia letal
+persistente en el acceso y posterior al aborto.
+
+En el primer reintento por margen, si se acaba de acreditar una visita normal
+y la siguiente está a más de 18 m, se puede terminar el reintento en un punto
+sintético del tramo, a lo sumo a 8 m del robot. Se exige un mapa reciente,
+huella libre, misma vuelta y distancia suficiente para volver a comprobar
+la visita al llegar. El punto no acredita visitas ni modifica la ruta.
+El ejecutor solicita validación normal del camino antes del avance.
 
 ### Validación de salida durante el salto anticipado
 

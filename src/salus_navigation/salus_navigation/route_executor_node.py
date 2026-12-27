@@ -22,8 +22,9 @@ from nav2_msgs.msg import Costmap
 from nav2_msgs.srv import ClearEntireCostmap
 
 from .blocked_waypoint import (
+    RETRY_RANGE_M, TRANSIT_RANGE_M, approach_retry,
     TransitVisit, WaypointOccupancy, blocked_guide_count, bypass_checkpoint, transit_failure,
-    eligible_checkpoint, next_checkpoint_occurrence,
+    approach_point, eligible_checkpoint, held_approach, next_checkpoint_occurrence, passage_guides,
 )
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
@@ -182,6 +183,7 @@ class RouteExecutorNode(Node):
             self.declare_parameter("checkpoint_refresh_range_m", 15.0).value)
         self._guide_map = None
         self._waypoint_occupancy = WaypointOccupancy()
+        self._approach_occupancy = WaypointOccupancy()
         self._lookahead_occupancy = WaypointOccupancy()
         self._lookahead_occupancy_key = None
         self._reported_lookahead_occupied_waypoint = None
@@ -288,6 +290,9 @@ class RouteExecutorNode(Node):
         if not 0.0 < self._route_progress_pose_max_age_s <= 2.0:
             raise ValueError("route_progress_pose_max_age_s must be in (0, 2]")
         simulated = bool(self.get_parameter("use_sim_time").value)
+        # The real core always installs WaypointGoalChecker. In integration_sim
+        # the collision hold enables both that checker and waypoint evidence.
+        self._require_retry_adoption = not simulated or self._waypoint_occupancy_enabled
         sim_rolling = self.declare_parameter("sim_rolling_horizon", False).value
         real_rolling = self.declare_parameter("real_rolling_horizon", False).value
         if real_rolling and not simulated and not self.get_parameter("require_fresh_route_start_pose").value:
@@ -418,6 +423,8 @@ class RouteExecutorNode(Node):
         self._entry_preview = None
         self._forward_entry_reference = None
         if self._preview_entry:
+            self._entry_health = self._successor_probe or self.create_client(
+                EvaluatePathHealth, "/path_health/evaluate")
             self._entry_planner = ActionClient(
                 self, ComputePathThroughPoses, "/compute_path_through_poses")
             self.create_timer(0.1, self._tick_entry_preview,
@@ -886,8 +893,19 @@ class RouteExecutorNode(Node):
                 source_age = self.get_clock().now().nanoseconds / 1e9 - grid.stamp_s
                 if not 0 <= source_age < 1.0:
                     self._waypoint_occupancy = WaypointOccupancy()
+                    self._approach_occupancy = WaypointOccupancy()
                     return
                 self._waypoint_occupancy.observe(key, point, grid, received_at=now)
+                if (self._nav_failure_code == "NO_VALID_PATH"
+                        and grid.stamp_s > getattr(self, "_plan_aborted_at", 0.)):
+                    if (self._pose_sample_is_fresh() and eligible_checkpoint(point)
+                            and point.map_x is not None and point.map_y is not None):
+                        start = (self._pose_sample.x, self._pose_sample.y)
+                        self._approach_occupancy.observe(
+                            (key, self._arrival_dispatch_ns), approach_point(point, start),
+                            grid, received_at=now)
+                    else:
+                        self._approach_occupancy = WaypointOccupancy()
                 if (key != self._reported_occupied_waypoint
                         and self._waypoint_occupancy.confirmed(key, now=now)):
                     self._reported_occupied_waypoint = key
@@ -1065,9 +1083,8 @@ class RouteExecutorNode(Node):
             return
         # A distant blockage elsewhere on the route cannot justify skipping
         # a visit. Require a lethal cell on the last metre of its approach.
-        point = pending[1]
-        yaw = atan2(point.map_y-start[1], point.map_x-start[0])
-        cells = footprint_cells(grid, point.map_x-cos(yaw), point.map_y-sin(yaw), yaw, .35)
+        approach = approach_point(pending[1], start)
+        cells = footprint_cells(grid, approach.map_x, approach.map_y, radians(approach.yaw_deg), .35)
         if not cells or 255 in cells or 254 not in cells:
             return
         if self._begin_waypoint_bypass(
@@ -1093,12 +1110,17 @@ class RouteExecutorNode(Node):
 
     def _retry_path_validated(self, now: float) -> bool:
         health = self._path_health
-        return (
-            health is not None and health.state == PathHealth.KEEP_PATH
-            and health.checked_samples > 0
-            and health.stamp.sec * 1_000_000_000 + health.stamp.nanosec > self._candidate_retry_at_ns
-            and self._path_inputs_reason(now) == "inputs_fresh"
-        )
+        if health is None or health.state != PathHealth.KEEP_PATH or health.checked_samples <= 0:
+            return False
+        stamp = health.stamp.sec * 1_000_000_000 + health.stamp.nanosec
+        if self._require_retry_adoption:
+            # A costmap clear can make the previous path look healthy again.
+            plan = self._arrival_plan_ns
+            dispatch = self._arrival_dispatch_ns
+            if (plan is None or dispatch is None
+                    or not self._candidate_retry_at_ns <= dispatch < plan <= stamp):
+                return False
+        return stamp > self._candidate_retry_at_ns and self._path_inputs_reason(now) == "inputs_fresh"
 
     def _on_arrival_evidence(self, message: WaypointArrival) -> None:
         if message.header.frame_id != "map":
@@ -1246,6 +1268,9 @@ class RouteExecutorNode(Node):
             failure = str(failure_code or "")
             if result == "aborted":
                 self._nav_failure_code = failure or "NAV_ABORTED"
+                if failure == "NO_VALID_PATH":
+                    self._plan_aborted_at = self.get_clock().now().nanoseconds * 1e-9
+                    self._approach_occupancy = WaypointOccupancy()
                 return
             self._pause(f"navigation {result}")
 
@@ -1276,9 +1301,10 @@ class RouteExecutorNode(Node):
         # to the existing held bypass, costmap and maneuver admission checks.
         return -8.0 <= along < length - 1.0 and lateral <= 2.5
 
-    def _try_transit_bypass(self, now, reason):
+    def _try_transit_bypass(self, now, reason, *, blocked_approach=False):
         retry = self._recovery.snapshot(now)
-        cause = transit_failure(reason, retry.reason, retry.attempt)
+        cause = ("PERSISTENT_APPROACH_BLOCKED" if blocked_approach
+                 else transit_failure(reason, retry.reason, retry.attempt))
         if (not cause or self._collision_stop or self._waypoint_bypass is not None
                 or getattr(self, "_transit_visit", None) is not None
                 or self._mission.phase != RoutePhase.ACTIVE or not self._mission.parent_patrol_id
@@ -1286,8 +1312,14 @@ class RouteExecutorNode(Node):
                 or self._pose_heading_deg is None):
             return False
         health = self._path_health
+        if blocked_approach and (reason != "NO_VALID_PATH" or self._nav_failure_code != reason):
+            return False
         if reason == "NO_VALID_PATH":
-            if health.reason not in ("new_goal_pending_path", "path_empty", "no_path"):
+            # An aborted action can leave the last active-path diagnosis in
+            # place. Only new lethal evidence on this approach can use it.
+            if (health.reason not in ("new_goal_pending_path", "path_empty", "no_path")
+                    and not (blocked_approach and health.reason in (
+                        "far_obstacle_persistent", "clearance_degraded"))):
                 return False
         elif health.reason != reason:
             return False
@@ -1303,7 +1335,10 @@ class RouteExecutorNode(Node):
                 or point.map_x is None or point.map_y is None
                 or self._waypoint_occupancy.confirmed(key, now=now)
                 or not 0.0 < hypot(self._pose_sample.x - point.map_x,
-                                   self._pose_sample.y - point.map_y) <= 18.0):
+                                   self._pose_sample.y - point.map_y) <= TRANSIT_RANGE_M):
+            return False
+        if blocked_approach and not self._approach_occupancy.ready_for_preview(
+                (key, dispatched), now=now):
             return False
         return self._begin_waypoint_bypass(reason, transit=cause)
 
@@ -1366,6 +1401,8 @@ class RouteExecutorNode(Node):
             "key": key, "replacement": replacement, "stage": "cancel", "forward": forward,
             "early": early, "transit": transit,
             "original_point": pending[1], "reference": reference,
+            "passage": occupied or transit in (
+                "PERSISTENT_APPROACH_BLOCKED", "WAYPOINT_INSUFFICIENT_CLEARANCE", "PLANNER_LOOP"),
             "original": (self._chunk, self._mission.target_index, self._mission.loop_iteration),
             "started_at": now, "costmap_age_s": costmap_age_s,
             "original_successor_yaw_deg": successor_yaw_deg,
@@ -1642,6 +1679,24 @@ class RouteExecutorNode(Node):
                     or self._waypoint_occupancy.cleared(job["key"], now=now)):
                 self._fail_waypoint_bypass("WAYPOINT_OCCUPANCY_UNCONFIRMED")
                 return
+            # A single boundary cell can disappear behind the truck.
+            # Keep the handshake deadline and require fresh, independent
+            # evidence before converting this single successor into transit.
+            if (not job.get("transit") and job.get("original_point") is not None
+                    and self._waypoint_occupancy.cleared(job["key"], now=now)
+                    and len(job["replacement"].waypoints) == 1
+                    and not self._collision_stop and self._mission.parent_patrol_id
+                    and self._pose_heading_deg is not None
+                    and 0 < hypot(pending[1].map_x - self._pose_sample.x,
+                                  pending[1].map_y - self._pose_sample.y) <= 18.):
+                state = held_approach(
+                    job.setdefault("access", WaypointOccupancy()), job["key"],
+                    job["original_point"], (self._pose_sample.x, self._pose_sample.y),
+                    self._guide_map[0], now)
+                if state == "wait":
+                    return
+                if state == "blocked":
+                    job["transit"] = "PERSISTENT_APPROACH_BLOCKED"
         if job["stage"] == "cancel":
             still_eligible = (
                 self._forward_bypass_allowed(job["key"]) if job.get("forward")
@@ -1743,9 +1798,16 @@ class RouteExecutorNode(Node):
             if job.get("transit") or retained:
                 reason = job.get("transit") or "VALIDATED_SUCCESSOR_RETAINED"
                 _, following, lap = self._chunk.checkpoint_occurrences[0]
+                if (reason in ("NO_VALID_PATH", "PERSISTENT_APPROACH_BLOCKED")
+                        and not job.get("reference") and eligible_checkpoint(self._chunk.waypoints[0])):
+                    # The window terminal can be close to the start of a loop.
+                    # Keep the single successor and only carry the next tangent.
+                    start = next_start(self._mission.prepared, self._chunk)
+                    self._mission.rejoin_tangent = (lap + int(start == 0), start)
                 self._transit_visit = TransitVisit(
                     job["key"], job["original_point"], (route_id, lap, following),
-                    reason, stamp * 1e-9, self._route_progress_pose_max_age_s)
+                    reason, stamp * 1e-9, self._route_progress_pose_max_age_s,
+                    guided=job.get("passage") and not job.get("reference"))
             else:
                 self._record_skip(job["key"], self._chunk.waypoints[0].input_index, reason)
             self._event(
@@ -1863,6 +1925,14 @@ class RouteExecutorNode(Node):
                     and ((self._early_occupied_bypass and occupancy_confirmed) or planner_forward)
                     and self._begin_waypoint_bypass(reason)
                 ):
+                    return
+                # A complete Nav2 failure plus persistent local obstruction can
+                # justify a guarded preview before another full planning cycle.
+                if (self._early_occupied_bypass and planner_forward and tf_fresh and costmap_fresh
+                        and self._nav_failure_code == "NO_VALID_PATH"
+                        and self._recovery.state in (
+                            RecoveryState.CLEAR, RecoveryState.PENDING, RecoveryState.WAITING_RETRY)
+                        and self._try_transit_bypass(now, "NO_VALID_PATH", blocked_approach=True)):
                     return
             observation = RecoveryObservation(
                 now_s=now,
@@ -2028,6 +2098,42 @@ class RouteExecutorNode(Node):
                 pending = replace(pending, waypoints=pending.waypoints[first_key:])
                 replan_only = True
             clearance_cut = len(original.waypoints) - len(pending.waypoints) > credited_cut
+            # A later bottleneck must not cost us a nearby clear visit.
+            # Shorten only the retry, keeping the original route and lap.
+            prefix = len(original.waypoints) - len(pending.waypoints)
+            short_reason = ""
+            if (decision.reason == "candidate_invalid:clearance_degraded"
+                    and getattr(self, "_early_occupied_bypass", False)
+                    and self._mission.parent_patrol_id and not self._collision_stop
+                    and not pending.rolling and len(pending.waypoints) > 1
+                    and eligible_checkpoint(pending.waypoints[0])
+                    and self._pose_sample_is_fresh() and self._guide_map):
+                grid, received = self._guide_map
+                now = self._steady_now()
+                key = (self._mission.mission_id, pending.iteration, pending.waypoints[0].input_index)
+                if (0 <= now - received < 1.
+                        and 0 <= self.get_clock().now().nanoseconds * 1e-9 - grid.stamp_s < 1.
+                        and self._waypoint_occupancy.cleared(key, now=now)):
+                    route = self._mission.prepared
+                    start = (original.start + prefix) % len(route.waypoints)
+                    xy = (self._pose_sample.x, self._pose_sample.y)
+                    short = limit_chunk_to_horizon(
+                        route, replace(pending, start=start), robot_xy=xy,
+                        max_goal_distance_m=RETRY_RANGE_M)
+                    if short and len(short.waypoints) == 1:
+                        pending = short
+                        short_reason = "nearby_clear_checkpoint"
+                    elif (short is None and decision.attempt == 1 and prefix == credited_cut > 0
+                          and original.iteration == pending.iteration
+                          and route.waypoints[start] == pending.waypoints[0]):
+                        approach = approach_retry(
+                            route, start, pending.iteration, xy, grid,
+                            refresh_range=self._checkpoint_refresh_range,
+                            tolerance=TERMINAL_CHECKPOINT_RADIUS_M)
+                        if approach:
+                            pending = approach
+                            prefix -= 1  # The temporary terminal consumes no pending visit.
+                            short_reason = "approach_pending_checkpoint"
             if (decision.reason == "NO_VALID_PATH" and getattr(self, "_early_occupied_bypass", False)
                     and self._mission.parent_patrol_id and pending.waypoints
                     and eligible_checkpoint(pending.waypoints[0])):
@@ -2062,14 +2168,15 @@ class RouteExecutorNode(Node):
                     retry_checkpoint_occurrences=json.dumps(
                         [[iteration, index] for _, index, iteration
                          in pending.checkpoint_occurrences]),
-                    trim_reason=("synthetic_prefix_no_path" if clearance_cut and decision.reason == "NO_VALID_PATH" else
+                    trim_reason=short_reason or (
+                                 "synthetic_prefix_no_path" if clearance_cut and decision.reason == "NO_VALID_PATH" else
                                  "synthetic_prefix_clearance" if clearance_cut else
                                  "consecutive_credited_checkpoints" if credited_cut else
                                  "no_consecutive_credit"))
 
         if replan_only:
             # Preserve obstacle observations and the pending checkpoint.
-            self._dispatch_retry(pending, len(original.waypoints), require_validated_path=True)
+            self._dispatch_retry(pending, prefix + len(pending.waypoints), require_validated_path=True)
 
     def _check_recovery_clears(self) -> None:
         job = self._recovery_clears
@@ -2404,7 +2511,11 @@ class RouteExecutorNode(Node):
             self._mission.prepared,
             approach_xy=approach_xy,
             approach_heading_deg=self._pose_heading_deg,
-            preserve_first_route_yaw=bool(
+            preserve_first_route_yaw=(
+                self._mission.rejoin_tangent == (self._chunk.iteration, self._chunk.start)
+                and self._mission.prepared.auto_yaw_policy == "route_tangent"
+                and eligible_checkpoint(self._chunk.waypoints[0])
+            ) or bool(
                 self._waypoint_bypass is not None
                 and self._waypoint_bypass.get("early")
                 and self._waypoint_bypass.get("stage") == "validating"
@@ -2412,29 +2523,68 @@ class RouteExecutorNode(Node):
             ),
         )
         points = self._chunk.waypoints
-        if (self._preview_entry and not require_validated_path
-                and self._recovery.state != RecoveryState.RECOVERING
-                and self._mission.parent_patrol_id
-                and self._mission.prepared.loop and self._mission.chunk_id == 0 and len(points) >= 2 and points[0].key
-                and not points[0].yaw_explicit and approach_xy is not None
+        if (self._preview_entry and self._mission.prepared.loop and approach_xy is not None
                 and self._pose_heading_deg is not None and self._pose_sample_is_fresh()):
-            goals = [(float(point.map_x), float(point.map_y)) for point in points]
-            distance = hypot(goals[0][0] - approach_xy[0], goals[0][1] - approach_xy[1])
-            if 2.5 < distance <= 8.0:
-                self._cancel_entry_preview()
-                self._goal_epoch += 1
-                self._goal_request_pending = True
-                self._entry_preview = {
-                    "epoch": self._goal_epoch, "start": approach_xy,
-                    "heading": self._pose_heading_deg, "goals": goals, "request": request,
-                    "headings": iter(entry_heading_candidates(
-                        request.yaws_deg[0], approach_xy, self._pose_heading_deg, *goals[:2])),
-                    "deadline": self._steady_now() + 8.0, "future": None, "handle": None,
-                    "rejections": [], "forward_chunk": None,
-                    "reference_wait_started": self._steady_now(),
-                }
+            goals = list(zip(request.map_xs, request.map_ys))
+            if (not require_validated_path and self._recovery.state != RecoveryState.RECOVERING
+                    and self._mission.parent_patrol_id and self._mission.chunk_id == 0
+                    and len(points) >= 2 and points[0].key and not points[0].yaw_explicit
+                    and 2.5 < hypot(goals[0][0] - approach_xy[0], goals[0][1] - approach_xy[1]) <= 8.0):
+                headings = entry_heading_candidates(
+                    request.yaws_deg[0], approach_xy, self._pose_heading_deg, *goals[:2])
+                self._start_entry_preview(request, approach_xy, goals, headings)
                 return
+            if (eligible_checkpoint(points[0]) and not self._collision_stop
+                    and self._mission.prepared.auto_yaw_policy == "route_tangent"
+                    and not self._waypoint_bypass and not self._transit_visit):
+                alternate = self._alternate_heading(request, approach_xy, require_validated_path)
+                if (alternate is not None and self._entry_health.service_is_ready()
+                        and self._entry_planner.server_is_ready()):
+                    self._start_entry_preview(
+                        request, approach_xy, goals, [alternate],
+                        optional=True, require_validated_path=require_validated_path)
+                    return
         self._dispatch_chunk(request, require_validated_path=require_validated_path)
+
+    def _alternate_heading(self, request, start, retry):
+        points = self._chunk.waypoints
+        if len(points) > 1:
+            # dispatch_yaws already applies the sharp-join threshold. Only test
+            # the route tangent when it was replaced by the robot's heading.
+            tangent = points[0].yaw_deg
+            if (not retry and self._recovery.state == RecoveryState.CLEAR
+                    and request.yaw_deg == self._pose_heading_deg and request.yaw_deg != tangent
+                    and all(eligible_checkpoint(point) for point in points if point.key)):
+                return tangent
+            return None
+        if not retry or self._recovery.reason != "candidate_invalid:clearance_degraded":
+            return None
+        successor = next_checkpoint_occurrence(
+            self._mission.prepared, self._chunk, self._chunk.checkpoint_occurrences[0],
+            self._mission.mission_id)
+        if not successor or not eligible_checkpoint(successor[1]):
+            return None
+        following = successor[1]
+        headings = entry_heading_candidates(
+            request.yaw_deg, start, self._pose_heading_deg,
+            (request.map_xs[0], request.map_ys[0]), (following.map_x, following.map_y))
+        # Prefer the forward arc over another blend with the rejected tangent.
+        return headings[-1] if len(headings) > 1 else None
+
+    def _start_entry_preview(self, request, start, goals, headings, *,
+                             optional=False, require_validated_path=False):
+        self._cancel_entry_preview()
+        self._goal_epoch += 1
+        self._goal_request_pending = True
+        now = self._steady_now()
+        self._entry_preview = {
+            "epoch": self._goal_epoch, "start": start, "heading": self._pose_heading_deg,
+            "goals": goals, "request": request, "headings": iter(headings),
+            "deadline": now + 8.0, "future": None, "handle": None,
+            "rejections": [], "forward_chunk": None, "reference_wait_started": now,
+            # Only mandatory patrol entry may search or try a forward rejoin.
+            "optional": optional, "require_validated_path": require_validated_path,
+        }
 
     def _entry_pose(self, xy, heading):
         pose = PoseStamped()
@@ -2482,9 +2632,15 @@ class RouteExecutorNode(Node):
             stale = (preview["epoch"] != self._goal_epoch
                      or self._mission.phase != RoutePhase.ACTIVE)
             expired = self._steady_now() >= preview["deadline"]
-            if stale or expired:
+            optional = preview["optional"]
+            if stale or expired or (optional and preview["rejections"]):
                 self._cancel_entry_preview()
-                if expired and not stale:
+                if stale:
+                    return
+                if optional:
+                    self._dispatch_chunk(
+                        preview["request"], require_validated_path=preview["require_validated_path"])
+                else:
                     self._pause("ROUTE_ENTRY_PREVIEW_TIMEOUT")
                 return
             future = preview["future"]
@@ -2521,9 +2677,30 @@ class RouteExecutorNode(Node):
                     goals=goal.goals, use_start=True, start=goal.start)
                 preview["trace"] = trace
                 self._planner_trace.publish(trace)
-                preview["future"] = self._entry_planner.send_goal_async(goal)
+                try:
+                    preview["future"] = self._entry_planner.send_goal_async(goal)
+                except Exception as exc:
+                    self._finish_entry_trace(preview)
+                    self._log_entry_rejection(preview, f"PLANNER_UNAVAILABLE: {exc}")
                 return
             if not future.done():
+                return
+            if preview.get("probing"):
+                try:
+                    health = future.result().health
+                    age = (self.get_clock().now().nanoseconds
+                           - health.stamp.sec * 1_000_000_000 - health.stamp.nanosec) * 1e-9
+                    blocked = self._retry_data_block(self._steady_now())
+                    if health.state != PathHealth.KEEP_PATH or not health.checked_samples:
+                        self._log_entry_rejection(preview, health.reason, max_cost=health.max_cost)
+                        return
+                    if self._collision_stop or blocked or not 0 <= age < .5:
+                        self._log_entry_rejection(preview, blocked or "PROBE_INVALIDATED")
+                        return
+                except Exception as exc:
+                    self._log_entry_rejection(preview, f"PROBE_FAILED: {exc}")
+                    return
+                self._select_entry_heading(preview)
                 return
             try:
                 response = future.result()
@@ -2544,6 +2721,7 @@ class RouteExecutorNode(Node):
                     )
                     return
                 path = response.result.path
+                goals = preview["trace"].goals
                 self._finish_entry_trace(preview, path.header)
                 points = tuple((pose.pose.position.x, pose.pose.position.y) for pose in path.poses)
                 if len(points) < 2 or path.header.frame_id != "map":
@@ -2552,10 +2730,17 @@ class RouteExecutorNode(Node):
                         pose_count=len(points), frame_id=path.header.frame_id,
                     )
                     return
-                if (preview["forward_chunk"] is not None
+                if ((optional or preview["forward_chunk"] is not None)
                         and hypot(points[-1][0] - preview["goals"][-1][0],
                                   points[-1][1] - preview["goals"][-1][1]) > 0.75):
                     self._log_entry_rejection(preview, "PREVIEW_TERMINAL_MISMATCH")
+                    return
+                if optional:
+                    # PROBE checks maneuver geometry and clearance along the full path.
+                    probe = EvaluatePathHealth.Request(path=path, goals=goals)
+                    probe.context = EvaluatePathHealth.Request.PROBE
+                    preview["probing"] = True
+                    preview["future"] = self._entry_health.call_async(probe)
                     return
                 maneuver = inspect_maneuver(
                     points, robot_yaw=radians(preview["heading"]), goals=preview["goals"])
@@ -2567,42 +2752,48 @@ class RouteExecutorNode(Node):
                     return
             except Exception as exc:
                 self._finish_entry_trace(preview)
+                if optional:
+                    self._log_entry_rejection(preview, f"ROUTE_ENTRY_PREVIEW_FAILED: {exc}")
+                    return
                 self._entry_preview = None
                 self._pause(f"ROUTE_ENTRY_PREVIEW_FAILED: {exc}")
                 return
-            self._entry_preview = None
-            if (not self._pose_sample_is_fresh()
-                    or hypot(self._pose.x - preview["start"][0],
-                             self._pose.y - preview["start"][1]) > 0.25
-                    or self._pose_heading_deg is None
-                    or abs((self._pose_heading_deg - preview["heading"] + 180) % 360 - 180) > 5):
-                self._pause("ROUTE_ENTRY_POSE_CHANGED")
-                return
-            request = preview["request"]
+            self._select_entry_heading(preview)
+
+    def _select_entry_heading(self, preview):
+        self._entry_preview = None
+        if (not self._pose_sample_is_fresh()
+                or hypot(self._pose.x - preview["start"][0],
+                         self._pose.y - preview["start"][1]) > 0.25
+                or self._pose_heading_deg is None
+                or abs((self._pose_heading_deg - preview["heading"] + 180) % 360 - 180) > 5):
+            self._pause("ROUTE_ENTRY_POSE_CHANGED")
+            return
+        request = preview["request"]
+        self._event(
+            DiagnosticStatus.OK, "ROUTE_ENTRY_PLAN_SELECTED",
+            "preflight plan passed maneuver geometry",
+            mission_id=self._mission.mission_id,
+            original_yaw_deg=request.yaws_deg[0], selected_yaw_deg=preview["candidate"],
+        )
+        request.yaw_deg = request.yaws_deg[0] = preview["candidate"]
+        if preview["forward_chunk"] is not None:
+            self._chunk = preview["forward_chunk"]
+            # Keep the preflight reference anchored to this dispatched chunk.
+            self._forward_entry_reference = (self._chunk, preview["forward_reference"])
+            self._target_offset = len(self._chunk.waypoints) - 1
+            self._mission.target_index = self._chunk.start
+            self._mission.loop_iteration = self._chunk.iteration
+            self._publish_paths()
             self._event(
-                DiagnosticStatus.OK, "ROUTE_ENTRY_PLAN_SELECTED",
-                "preflight plan passed maneuver geometry",
+                DiagnosticStatus.WARN, "ROUTE_CHECKPOINT_SKIPPED",
+                "entry plan bypassed an optional checkpoint",
                 mission_id=self._mission.mission_id,
-                original_yaw_deg=request.yaws_deg[0], selected_yaw_deg=preview["candidate"],
+                parent_patrol_id=self._mission.parent_patrol_id,
+                loop_iteration=preview["skipped"][0], input_index=preview["skipped"][1],
+                reason_code="PLANNER_FORWARD_REJOIN",
             )
-            request.yaw_deg = request.yaws_deg[0] = preview["candidate"]
-            if preview["forward_chunk"] is not None:
-                self._chunk = preview["forward_chunk"]
-                # Keep the preflight reference anchored to this dispatched chunk.
-                self._forward_entry_reference = (self._chunk, preview["forward_reference"])
-                self._target_offset = len(self._chunk.waypoints) - 1
-                self._mission.target_index = self._chunk.start
-                self._mission.loop_iteration = self._chunk.iteration
-                self._publish_paths()
-                self._event(
-                    DiagnosticStatus.WARN, "ROUTE_CHECKPOINT_SKIPPED",
-                    "entry plan bypassed an optional checkpoint",
-                    mission_id=self._mission.mission_id,
-                    parent_patrol_id=self._mission.parent_patrol_id,
-                    loop_iteration=preview["skipped"][0], input_index=preview["skipped"][1],
-                    reason_code="PLANNER_FORWARD_REJOIN",
-                )
-            self._dispatch_chunk(request)
+        self._dispatch_chunk(request, require_validated_path=preview["require_validated_path"])
 
     def _log_entry_rejection(self, preview, reason, **details):
         preview.setdefault("rejections", []).append(reason)
@@ -2630,6 +2821,9 @@ class RouteExecutorNode(Node):
         self._finish_entry_trace(preview)
         if preview["handle"] is not None:
             preview["handle"].cancel_goal_async()
+        elif preview.get("probing"):
+            if preview["future"] is not None and not preview["future"].done():
+                preview["future"].cancel()
         elif preview["future"] is not None:
             # Acceptance may arrive after invalidation.
             preview["future"].add_done_callback(self._cancel_late_entry_plan)
@@ -2757,6 +2951,45 @@ class RouteExecutorNode(Node):
             hint.poses.append(pose)
         self._transit_hint.publish(hint)
 
+    def _add_passage_guide(self, point, request):
+        """Planning-only poses. Keep the mission, its tracker and the terminal intact."""
+        goal = self._chunk.waypoints[0]
+        grid, received = self._guide_map
+        now = self.get_clock().now().nanoseconds / 1e9
+        if (not eligible_checkpoint(goal) or not self._pose_sample_is_fresh()
+                or not 0 <= now - grid.stamp_s < 1.
+                or not 0 <= self._steady_now() - received < 1.):
+            return
+        guides = passage_guides(grid, point)
+        if not guides:
+            return
+        yaw = point.yaw_deg
+        dx, dy = goal.map_x - point.map_x, goal.map_y - point.map_y
+        length = hypot(dx, dy)
+        if (length < 8. or dx*cos(radians(yaw)) + dy*sin(radians(yaw)) < .9*length
+                or any(not 1.2 < hypot(x-self._pose_sample.x, y-self._pose_sample.y)
+                       <= self._nav_goal_horizon_m for x, y in guides)
+                or (point.map_x-self._pose_sample.x)*cos(radians(yaw))
+                + (point.map_y-self._pose_sample.y)*sin(radians(yaw)) <= 4.):
+            return
+        # Map positions are authoritative. Interpolate the parallel LL arrays
+        # in the local east/north frame of the same two converted checkpoints.
+        scale = cos(radians(point.lat))
+        if abs(scale) < 1e-6:
+            return
+        for x, y in reversed(guides):
+            offset = complex(x-point.map_x, y-point.map_y) / complex(dx, dy)
+            delta = offset * complex((goal.lon-point.lon)*scale, goal.lat-point.lat)
+            request.lat, request.lon = point.lat + delta.imag, point.lon + delta.real/scale
+            request.yaw_deg = yaw
+            for values, value in ((request.lats, request.lat), (request.lons, request.lon),
+                                  (request.yaws_deg, yaw), (request.map_xs, x), (request.map_ys, y)):
+                values.insert(0, value)
+        request.optional_prefix = True
+        self._event(DiagnosticStatus.OK, "WAYPOINT_PASSAGE_GUIDE",
+                    "temporary passage guide for successor", input_index=point.input_index,
+                    poses_xy=json.dumps(guides), yaw_deg=yaw)
+
     def _send_confirmed_chunk(self, request, *, require_validated_path=False):
         rolling = getattr(self._chunk, "rolling", False)
         if rolling and len(self._chunk.waypoints) == 1:
@@ -2835,12 +3068,22 @@ class RouteExecutorNode(Node):
             self._candidate_goal_deadline_s = self._steady_now() + self._retry_goal_timeout_s
             request.dispatch_deadline_steady_ns = int(self._candidate_goal_deadline_s * 1e9)
         job = getattr(self, "_waypoint_bypass", None)
+        visit = getattr(self, "_transit_visit", None)
         if (job and job.get("early") and not job.get("reverted")
                 and self._chunk is job.get("replacement")):
             job["dispatch_epoch"] = epoch
             job.pop("admitted_terminal", None)
+            if (job.get("passage") and len(self._chunk.waypoints) == 1
+                    and not job.get("reference") and self._guide_map is not None):
+                self._add_passage_guide(job["original_point"], request)
             if job.get("transit"):
                 self._publish_transit_hint(job)
+        elif (require_validated_path and not job and visit and visit.guide_point
+              and len(self._chunk.waypoints) == 1 and self._guide_map is not None
+              and visit.successor == (self._mission.mission_id, self._chunk.iteration,
+                                      self._chunk.waypoints[0].input_index)):
+            # Recompute on fresh geometry. Never carry old guide coordinates across retries.
+            self._add_passage_guide(visit.guide_point, request)
         self._arrival_dispatch_ns = self.get_clock().now().nanoseconds
         self._arrival_plan_ns = None
         self._arrival_measurement = None

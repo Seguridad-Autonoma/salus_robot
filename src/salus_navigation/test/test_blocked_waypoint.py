@@ -87,7 +87,7 @@ def test_costmap_callback_reports_confirmed_occupancy_once(monkeypatch):
         _pending_waypoint_for_occupancy=lambda: (key, point),
         _steady_now=Mock(side_effect=[10., 11., 11.1]),
         get_clock=Mock(),
-        _reported_occupied_waypoint=None,
+        _reported_occupied_waypoint=None, _nav_failure_code="",
         _waypoint_occupancy=WaypointOccupancy(),
         _observe_lookahead_checkpoint=Mock(),
         _event=Mock(),
@@ -119,8 +119,12 @@ def test_costmap_callback_reports_confirmed_occupancy_once(monkeypatch):
     assert all(call.args == (key,) for call in node._observe_lookahead_checkpoint.call_args_list)
 
 
-@pytest.mark.parametrize("transit", [None, "WAYPOINT_INSUFFICIENT_CLEARANCE"])
-def test_early_bypass_arms_timer_only_after_fresh_map(monkeypatch, transit):
+@pytest.mark.parametrize("transit, retain", [
+    (None, True), ("NO_VALID_PATH", False), ("WAYPOINT_INSUFFICIENT_CLEARANCE", False),
+    ("PLANNER_U_TURN", False), ("PERSISTENT_APPROACH_BLOCKED", False),
+    ("PLANNER_LOOP", False),
+])
+def test_early_bypass_arms_timer_only_after_fresh_map(monkeypatch, transit, retain):
     from salus_navigation.route_model import RouteChunk
 
     point = RouteWaypoint(0., 0., 0., 36, map_x=0., map_y=0.)
@@ -177,7 +181,8 @@ def test_early_bypass_arms_timer_only_after_fresh_map(monkeypatch, transit):
         node._waypoint_occupancy.ready_for_preview.return_value = True
     node._permit_timer.reset.assert_not_called()
     assert RouteExecutorNode._begin_waypoint_bypass(node, "", transit=transit)
-    assert select.call_args.kwargs["retain_suffix"] is (transit is None)
+    assert select.call_args.kwargs["retain_suffix"] is retain
+    assert node._waypoint_bypass["passage"] is (transit not in ("NO_VALID_PATH", "PLANNER_U_TURN"))
     node._permit_timer.reset.assert_called_once_with()
     assert node._waypoint_bypass["stage"] == "cancel"
     assert node._waypoint_bypass["replacement"] is replacement
@@ -977,3 +982,85 @@ def test_occupied_suffix_skips_incoming_guides_but_keeps_action_and_horizon():
     assert request(20.) == RouteChunk((next_point, action), 2, 3, 0, (0, 0))
     assert request(9.).waypoints == (next_point,)
     assert request(6.) is None
+
+
+def test_transit_rejoin_keeps_only_the_intended_corner_tangent():
+    from salus_navigation.route_model import PreparedRoute, RouteChunk, RouteMission
+
+    corner = RouteWaypoint(0., 0., 123.51, 4, map_x=77.75, map_y=1.78)
+    after = replace(corner, input_index=5, map_x=58.37, map_y=3.87, yaw_deg=176.37)
+    route = PreparedRoute((corner, after), True, 2, 0., 60., 5, auto_yaw_policy="route_tangent")
+    node = SimpleNamespace(
+        _mission=RouteMission(prepared=route, rejoin_tangent=(1, 0)),
+        _pose=SimpleNamespace(x=72.36, y=-8.92), _pose_heading_deg=-13.95,
+        _waypoint_bypass=None, _preview_entry=False, _dispatch_chunk=Mock(),
+    )
+    for lap, expected in ((1, 123.51), (2, -13.95)):
+        node._chunk = RouteChunk(route.waypoints, 0, 1, lap)
+        RouteExecutorNode._send_chunk(node)
+        request = node._dispatch_chunk.call_args.args[0]
+        assert list(request.yaws_deg) == [expected, 176.37]
+
+
+@pytest.mark.parametrize("cost,allowed", [(254, True), (253, False), (255, False), (0, False)])
+@pytest.mark.parametrize("health", ["new_goal_pending_path", "far_obstacle_persistent", "clearance_degraded"])
+def test_failed_plan_requires_persistent_local_approach_obstruction(monkeypatch, cost, allowed, health):
+    from salus_navigation.route_executor_node import RoutePhase
+
+    point = RouteWaypoint(0., 0., 0., 36, map_x=0., map_y=0.)
+    key = ("m", 0, 36)
+    node = SimpleNamespace(
+        _lock=Lock(), _pending_waypoint_for_occupancy=lambda **kw: (key, point),
+        get_clock=Mock(), _reported_occupied_waypoint=None, _nav_failure_code="NO_VALID_PATH",
+        _waypoint_occupancy=WaypointOccupancy(), _approach_occupancy=WaypointOccupancy(),
+        _observe_lookahead_checkpoint=Mock(), _event=Mock(), _arrival_dispatch_ns=9_000_000_000,
+        _candidate_retry_at_ns=None, _collision_stop=False, _waypoint_bypass=None,
+        _mission=SimpleNamespace(phase=RoutePhase.ACTIVE, parent_patrol_id="patrol"),
+        _path_health=SimpleNamespace(reason=health, stamp=SimpleNamespace(sec=10, nanosec=0)),
+        _pose_sample_is_fresh=lambda: True, _pose_heading_deg=0., _pose_sample=SimpleNamespace(x=-10., y=0.),
+        _recovery=SimpleNamespace(snapshot=lambda now: SimpleNamespace(attempt=0, reason="")),
+        _begin_waypoint_bypass=Mock(return_value=True))
+    monkeypatch.setattr("salus_navigation.route_executor_node.costmap_view_from_message", lambda msg: msg.view)
+
+    def preview(now):
+        return RouteExecutorNode._try_transit_bypass(node, now, "NO_VALID_PATH", blocked_approach=True)
+
+    for stamp in (10., 11., 11.2):
+        node._steady_now = lambda: stamp
+        node.get_clock.return_value.now.return_value.nanoseconds = int(stamp * 1e9)
+        RouteExecutorNode._on_waypoint_costmap(node, SimpleNamespace(
+            header=SimpleNamespace(frame_id="map"), view=grid((-1.25, .1, cost), stamp=stamp)))
+        assert not node._waypoint_occupancy.confirmed(key, now=stamp)
+        if stamp == 10.:
+            assert not preview(stamp)
+    node._nav_failure_code = ""
+    assert not preview(11.2)
+    node._nav_failure_code = "NO_VALID_PATH"
+    assert preview(11.2) == allowed
+    assert not preview(12.3)
+    node._arrival_dispatch_ns += 1
+    assert not preview(11.3)
+    if allowed:
+        node._begin_waypoint_bypass.assert_called_once_with(
+            "NO_VALID_PATH", transit="PERSISTENT_APPROACH_BLOCKED")
+
+
+def test_held_approach_needs_fresh_persistent_evidence_after_target_disappears():
+    from salus_navigation.blocked_waypoint import held_approach
+
+    point = RouteWaypoint(0., 0., 0., 2, map_x=0., map_y=0.)
+    key = ('m', 0, 2)
+    evidence = WaypointOccupancy()
+
+    def check(stamp, cost):
+        return held_approach(evidence, key, point, (-10., 0.),
+                             grid((-1.25, .1, cost), stamp=stamp), stamp)
+
+    assert check(10., 254) == 'wait'
+    assert check(10.5, 255) == 'wait'
+    assert check(11., 254) == 'wait'
+    assert check(11.6, 254) == 'wait'
+    assert check(12.1, 254) == 'wait'
+    assert check(12.4, 254) == 'blocked'
+    assert check(12.7, 0) == 'clear'
+    assert check(13., 254) == 'wait'

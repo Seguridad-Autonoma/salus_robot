@@ -115,3 +115,67 @@ A 2×, el plan al sucesor se aceptó a 0,94 s y el movimiento se confirmó
 a 2,27 s de pared. En ambos ensayos ya había indicios al llegar. El caso de
 mapa libre seguido de ocupación se cubrió en la prueba automatizada, sin
 forzar datos del sensor en Gazebo.
+
+## Paso lateral y reintento de una visita cercana · grupo B
+
+Antecedentes en [#419](https://github.com/Seguridad-Autonoma/salus_robot/issues/419)
+y [#416](https://github.com/Seguridad-Autonoma/salus_robot/issues/416). La
+preferencia de coste de los PR #380 y #383 puede dejar varios centros con el
+mismo coste entre dos bordes. En el ensayo de camión y pared, una guía de
+salida permitió arrancar y volvió a perder margen al replanificar. Dos
+referencias paralelas mantuvieron el paso centrado durante el seguimiento.
+
+- Una propuesta de desvío retenida a un único sucesor normal puede incluir dos
+  guías temporales. Se busca una franja de coste inferior a 100, delimitada
+  y conocida, en el eje de la visita bloqueada. Se muestrea a 25 cm hasta
+  4 m por lado y se comprueba la huella de las dos guías con 35 cm de
+  separación añadida. El plan completo conserva los controles de Nav2,
+  maniobra, salud, adopción y colisión. Si no hay propuesta se conserva
+  la solicitud habitual. Las guías no cambian la ruta, el índice ni el
+  rumbo del sucesor. El evento WAYPOINT_PASSAGE_GUIDE recoge sus posiciones.
+- Tras NO_VALID_PATH el diagnóstico anterior far_obstacle_persistent
+  puede coexistir con un acceso bloqueado. La prueba local empieza de nuevo
+  tras el aborto y exige mapas posteriores y evidencia letal persistente.
+  Si durante la cancelación o la retención desaparece la ocupación de una
+  visita normal, se vuelve a comprobar el último metro antes de decidir
+  entre restituir el punto y evaluar tránsito. El plazo no se amplía.
+- Un rechazo de margen con una visita normal despejada hasta 8 m
+  permite limitar el reintento a esa visita cuando la siguiente pose queda
+  fuera del horizonte reducido. La ventana siguiente se calcula desde la
+  ruta original. La reducción requiere pose y mapa vigentes. El crédito
+  sigue dependiendo de la comprobación de llegada.
+
+En Gazebo, con el perfil Polo consolidado, la versión 6357867 completó
+ancho60 y ancho85 a 1×. A 2× en ancho60 la distancia mínima observada
+a WP2 fue 18,77 m. No se confirmó ocupación ni se entró en el horizonte
+de tránsito de 18 m. Se agotaron los reintentos sin autorizar el desvío.
+En estrecho a 1× y 2× se acreditó WP1 y el robot se detuvo antes de las cajas. El cruce de 2,40 m sigue sin completarse. El control
+de parada y el resultado del recorrido se informan por separado. Las
+capturas de mapa prueban decisiones puntuales, sin demostrar repetibilidad
+en campo. Pendiente verificar en hardware. Sin cambios en las dimensiones,
+los umbrales de coste, el frenado o el contrato ROS.
+
+## Esquina de regreso · aproximación y salida en bucle
+
+La ida y el regreso cercanos al WP22 corresponden a visitas distintas.
+En la ida el 22 estaba ocupado. En el regreso se rechazó por margen la
+aproximación al 39. Al resolver el acceso, la referencia de entrada lateral
+podía provocar un giro en U al planificar el tramo conjunto 40–41.
+
+En el perfil r3 se reutiliza la consulta previa de entrada. Tras el rechazo
+por margen de un único punto automático normal, se prueba el arco hacia el
+siguiente punto normal. El rumbo intermedio también se rechazó en uno de
+los mapas. Al salir, sólo si la regla de incorporación usó el rumbo del
+robot en lugar de la tangente se consulta el tramo con la tangente.
+Se evalúa como máximo una alternativa por envío. La evaluación del camino
+completo en modo PROBE no acredita visitas ni autoriza movimiento.
+
+En Gazebo, con los dos mapas reconstruidos, dinámica pi84 y la ruta original
+en bucle sin coordinador, se acreditaron 39, 40 y 41 con separaciones mínimas
+de 0,88 m y 1,16 m. Con una caja adicional en el 40, el desvío permitió llegar
+al 41 sin acreditar el 40. Hubo varias pausas breves. En la ida se omitió
+el 22 por ocupación confirmada y se acreditó el 23. Un aviso de odometría
+a 2× motivó la repetición de la ida a 1×, que aprobó sin ese aviso.
+
+Son pruebas dirigidas de simulación. Quedan la comparación de la batería
+completa en la versión integrada y la validación en campo en #416 y #419.

@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 import rclpy
-from salus_interfaces.msg import NavTelemetry, PathHealth
+from salus_interfaces.msg import NavTelemetry, PathHealth, WaypointArrival
 from salus_interfaces.srv import SetNavGoalLL
 
 from salus_navigation.route_executor_node import RouteExecutorNode
@@ -68,6 +68,13 @@ def tick(node, now, input_reason="inputs_fresh"):
     node._tick_recovery()
 
 
+def adopt_plan(node):
+    evidence = WaypointArrival(kind=WaypointArrival.PLAN_ADOPTED)
+    evidence.header.frame_id = "map"
+    evidence.plan_stamp = node.get_clock().now().to_msg()
+    node._on_arrival_evidence(evidence)
+
+
 def accept_request(node, event_floor):
     response = Future()
     response.set_result(SetNavGoalLL.Response(ok=True, goal_event_id=event_floor))
@@ -94,7 +101,13 @@ def test_obstacle_removed_after_first_retry(rover):
     accept_request(rover, 4)
     rover._on_path_health(path_health(rover, "path_healthy", healthy=True))
     tick(rover, 2.5)
-    assert rover._recovery.snapshot(2.5).state.value == "CLEAR"
+    assert rover._recovery.snapshot(2.5).state.value == "RECOVERING"
+    adopt_plan(rover)
+    tick(rover, 2.6)
+    assert rover._recovery.snapshot(2.6).state.value == "RECOVERING"
+    rover._on_path_health(path_health(rover, "path_healthy", healthy=True))
+    tick(rover, 2.7)
+    assert rover._recovery.snapshot(2.7).state.value == "CLEAR"
     assert rover._mission.reached == 0
     rover._cancel_goal.call_async.assert_not_called()
 
@@ -233,6 +246,7 @@ def test_clearance_retry_omits_only_generated_point(rover, accept_last):
         assert rover._mission.reached == 0
         accept_request(rover, 2 * attempt)
         if accept_last and attempt == 4:
+            adopt_plan(rover)
             rover._on_path_health(path_health(rover, "path_healthy", healthy=True))
             tick(rover, 4.9)
         else:
@@ -292,3 +306,83 @@ def test_optional_prefix_requires_real_destination_and_preserves_its_retries():
         result = policy.observe(replace(failure, optional_prefix=False, now_s=10.*attempt))
         assert result.action == RecoveryAction.BEGIN_RETRY
         assert result.attempt == attempt
+
+
+@pytest.mark.parametrize("clear,stale,expected", [
+    (True, False, [4.]), (True, True, [4., 22.]), (False, False, [4., 22.]),
+])
+def test_clearance_retry_preserves_near_checkpoint_before_narrow_section(rover, clear, stale, expected):
+    from types import SimpleNamespace
+    from salus_navigation.route_chunker import next_start
+
+    first = RouteWaypoint(-31.4, -64.2, 0., 1, map_x=4., map_y=0.)
+    second = RouteWaypoint(-31.4, -64.1, 0., 2, map_x=22., map_y=0.)
+    points = (first, second)
+    rover._mission.prepared = PreparedRoute(points, True, 2, 35., 60., 5)
+    rover._mission.parent_patrol_id = "patrol"
+    rover._chunk = RouteChunk(points, 0, 1, 0, (0, 0))
+    rover._early_occupied_bypass = True
+    rover._pose_sample = SimpleNamespace(x=0., y=0.)
+    rover._pose_sample_is_fresh = lambda: True
+    rover._waypoint_occupancy = Mock()
+    rover._waypoint_occupancy.cleared.return_value = clear
+    rover._waypoint_occupancy.confirmed.return_value = False
+    rover._guide_map = (SimpleNamespace(stamp_s=rover.get_clock().now().nanoseconds * 1e-9),
+                        0. if stale else 1.)
+    start_recovery(rover)
+    tick(rover, 1.2)
+    assert list(rover._set_goal.call_async.call_args.args[0].map_xs) == expected
+    assert rover._chunk.start == rover._mission.target_index == 0
+    assert next_start(rover._mission.prepared, rover._chunk) == len(expected) % 2
+    assert not rover._reached_occurrences
+
+
+@pytest.mark.parametrize("guard", ["", "no_credit", "old_map", "known_block", "unknown",
+                                   "near", "far", "action", "rolling", "later", "closure"])
+def test_margin_retry_approaches_only_from_credited_leg(rover, guard):
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from salus_navigation.path_health import CostmapView
+    from salus_navigation.route_chunker import next_start
+
+    a = RouteWaypoint(0., 0., 0., 1, map_x=0., map_y=0.)
+    x = {"near": 18., "far": 21.}.get(guard, 19.)
+    b = replace(a, input_index=2, map_x=x, action_json="[]" if guard == "action" else "")
+    c = replace(a, input_index=3, map_x=38.)
+    points = (a, b, c)
+    closure = guard == "closure"
+    route = PreparedRoute((b, c, a) if closure else points, True, 3, 35., 60., 5)
+    rover._mission.prepared = route
+    rover._mission.parent_patrol_id = "patrol"
+    rover._mission.target_index = start = 2 if closure else 0
+    rover._chunk = RouteChunk(points, start, 1 if closure else 2, 0,
+                              (0, int(closure), int(closure)), rolling=guard == "rolling")
+    rover._early_occupied_bypass = True
+    rover._pose_sample = SimpleNamespace(x=.2 if guard != "near" else 0., y=0.)
+    rover._pose_sample_is_fresh = lambda: True
+    rover._waypoint_occupancy = Mock()
+    rover._waypoint_occupancy.cleared.return_value = True
+    cells = bytearray(200 * 40)
+    cells[20 * 200 + 52] = {"known_block": 254, "unknown": 255}.get(guard, 0)
+    grid = CostmapView(.25, 200, 40, -5., -5., rover.get_clock().now().nanoseconds * 1e-9,
+                       bytes(cells))
+    rover._guide_map = (grid, 0. if guard == "old_map" else 1.)
+    rover._steady_now.return_value = 1.2
+    credits = set() if guard == "no_credit" else {(rover._mission.mission_id, 0, 1)}
+    rover._reached_occurrences = credits.copy()
+    rover._send_chunk = Mock()
+    rover._begin_recovery_retry(SimpleNamespace(
+        reason="candidate_invalid:clearance_degraded", attempt=2 if guard == "later" else 1))
+    rover._send_chunk.assert_called_once_with(require_validated_path=True)
+    assert rover._mission.prepared == route and rover._reached_occurrences == credits
+    if guard:
+        assert rover._chunk.waypoints == (points[1:] if credits else (a,))
+        return
+    assert not rover._chunk.checkpoint_occurrences
+    assert [p.map_x for p in rover._chunk.waypoints] == [8.]
+    assert next_start(route, rover._chunk) == 1
+    rover._target_offset = 0
+    rover._dispatch = Mock()
+    rover._complete_current_chunk("nav2_succeeded")
+    assert rover._mission.target_index == 1 and rover._mission.loop_iteration == 0
+    assert rover._reached_occurrences == credits

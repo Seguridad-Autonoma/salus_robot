@@ -7,6 +7,22 @@ sin instalar las bibliotecas de análisis. En modo corto inmediato, una cola
 ocupada devuelve 75 antes de cargar Shapely. Un ensayo admitido requiere
 Shapely antes de crear la salida o iniciar Gazebo.
 
+En un escritorio con GTK 4, python3-gi y python3-cairo, el visor incluido
+en `tools/abrir-progreso-polo.sh` reutiliza la ventana de la sesión y cambia a la nueva cola
+al preparar la primera ficha. La lista `queue.txt` de esa ficha distingue
+los casos actuales de los anteriores de la misma carpeta. Para ejecutar sin
+ventana, usar `SALUS_POLO_DISPLAY=false`. Cerrar el visor deja correr la cola.
+El visor es opcional y se ejecuta fuera del contenedor.
+
+Para campañas de varios perfiles, `tools/campana-polo.sh` usa el checkout
+con `nav_eval.sh campaign` indicado por `POLO_REPO`. Esta rama incluye
+las colas directas. El motor de campañas está en un checkout separado.
+El lanzador admite `POLO_VENV` y comparte la misma ventana con las colas directas.
+Para consultar una campaña existente, ejecutar
+`tools/progreso-polo.py /ruta/a/la/campaña`.
+
+Antes de comparar bloqueos junto a una pared, verificá [qué monitor se cargó](#monitor-de-colisión-y-rearranque).
+
 ## Velocidad y reloj
 
 La batería pide **2×** sin variables de entorno. Para comparar a 1×, anteponé
@@ -136,6 +152,67 @@ bash tools/nav_eval.sh obstacles "$out/build" "$out/runs" all 2>&1 | tee -a "$ou
 | reingreso_wp2_cierre | Barrera transversal sin salida |
 | reingreso_wp2_cara_cierre | Camión en WP1 y barrera creada al acreditar WP2 |
 
+## Monitor de colisión y rearranque
+
+Por defecto, la batería usa el **monitor de la imagen**. El ensayo de
+rearranque de [#434](https://github.com/Seguridad-Autonoma/salus_robot/pull/434)
+requiere `SALUS_POLO_OUTER_DIR` incluso si el checkout ya incluye el cambio.
+La selección es independiente del factor de reloj.
+
+En Polo, si la pared lateral entra en `slow_zone`, una solicitud de 1,333 m/s
+puede quedar en 1,00 m/s tras aplicar el factor 0,75. Si el robot ya se
+detuvo, esa orden queda por debajo de los 1,20 m/s que exige el rearranque.
+Esto puede ocurrir aunque el plan sea válido.
+
+El [ensayo de Polo](../experiments/outer_slowdown/README.md#regla) puede
+proponer 1,20 m/s en esa zona al retomar un giro tras haber avanzado.
+Exige reposo, odometría reciente y retornos exteriores al giro, fuera de
+la envolvente prevista. Un salto de más de 100 ms entre sellos de odometría
+borra el avance previo. Aunque lleguen muestras recientes en reposo, hace
+falta registrar avance otra vez. Los demás polígonos y el árbitro conservan
+el veto.
+La [variante de campo](../experiments/outer_slowdown/README.md#prueba-supervisada-de-campo)
+exige además telemetría y dirección medidas. Su preparación automática en
+[#435](https://github.com/Seguridad-Autonoma/salus_robot/pull/435) no cambia
+el monitor de Gazebo.
+
+Antes de atribuir un bloqueo a la zona exterior, buscá el polígono activo
+en `full.log`. Por ejemplo, `critical_slow_zone` aplica el factor 0,4375 y
+puede llevar 1,20 m/s a 0,525 m/s. El ensayo exterior conserva esa reducción.
+Un rechazo por `clearance_degraded` durante la planificación exige revisar
+el camino y su margen, aunque el robot también termine detenido.
+
+Para comparar, usá el mismo build, mapa y factor de reloj. Prepará y
+verificá el par de binarios según la [receta del ensayo](../experiments/outer_slowdown/README.md#reproducción).
+Si ya tenés el build de la sección anterior, seguí la receta solo hasta
+`check.sh`. Usá `OUT` para el directorio que contiene los binarios en
+`outer/` y conservá `out` para la campaña. Ejecutá las dos colas desde
+el mismo checkout limpio.
+
+```bash
+env -u SALUS_POLO_OUTER_DIR SALUS_TEST_RTF=2 bash tools/nav_eval.sh obstacles "$out/build" "$out/control" ancho60
+SALUS_POLO_OUTER_DIR="${OUT:?}/outer" SALUS_TEST_RTF=2 bash tools/nav_eval.sh obstacles "$out/build" "$out/exterior" ancho60
+```
+
+En cada carpeta de intento comprobá tres cosas.
+
+1. **Carga.** La variante deja las dos sumas en `outer.sha256` y el mensaje
+   `Polo trial: slow_zone restart only 1.20` en `full.log`. El control con
+   el monitor de la imagen carece de ambas marcas. Si faltan registros o
+   se contradicen, revisá el arranque antes de comparar.
+2. **Intervención.** `POLO_OUTER_RESTART` en `full.log` identifica una
+   propuesta. La variante puede estar cargada sin intervenir. Usá el tiempo
+   ROS de la marca para contrastar `/cmd_vel`, `/cmd_vel_safe`, `final` y
+   la velocidad de `truth` en `archive/signals.jsonl`. Si el árbitro registra
+   `BYPASS_RESTART` con `reason=restart_below_minimum`, la orden recibida
+   quedó por debajo del mínimo para liberar la retención. Los sellos de
+   `odom_local` son los que recibió el observador. Un hueco en esa serie
+   es un indicio y requiere confirmación en el monitor.
+3. **Resultado.** Revisá `status` y, en `result.json`, el RTF efectivo,
+   los puntos acreditados y omitidos, la separación y la clasificación.
+   Distinguí un rearranque observado de una misión completa. Si el intento
+   no llegó al bloqueo, no demuestra que el rearranque esté resuelto.
+
 ## Diagnóstico y conservación
 
 - Si aparece «En cola», esperá el turno. Un simulador externo también
@@ -230,6 +307,17 @@ variantes con camión. Si falta la omisión, queda sin probar esa rama.
 Una intervención después del desvío puede ser protectora y a la vez
 impedir completar la misión. En cierre se exige bloqueo observado y reposo.
 
+El desvío de tránsito puede activarse tras un aborto completo por
+`NO_VALID_PATH` con evidencia persistente en la huella situada un metro
+antes del punto. Al analizar `PERSISTENT_APPROACH_BLOCKED`, comprobar
+por separado la aceptación del camino hacia el índice 3 bajo retención,
+la resolución de la visita pendiente por odometría o al acreditar el
+sucesor, y los créditos en orden de 3, 4 y 5. El 4 debe conservar la
+tangente de ruta al reanudar en esa vuelta si es un punto normal de
+orientación automática. Registrar la mayor pausa, el margen, los vetos
+de giro, la ventana inicial y el factor efectivo. Esta omisión por
+aproximación bloqueada sigue fallando el criterio de ocupación directa.
+
 La geometría local es una hipótesis de trabajo. Se emplea una caja de
 13 × 2,5 × 2 m con extremo este a 6,60 m y centro norte a 13,37 m.
 La variante retraída desplaza el extremo un metro hacia el oeste.
@@ -285,3 +373,15 @@ por el LiDAR, bloqueo con intervención y quietud final sin cruzar ni solapar
 la envolvente. Verificar `reentry.chunks`, `wall_created`, `wall_scan` y
 `operator_at` en result.json. El límite de 320 s simulados deja tiempo
 para los reintentos. Agotar el tiempo por sí solo no valida la parada.
+
+
+### Paso de 2,40 m y visita previa
+
+En `estrecho` se conservan la geometría y el resultado de cruce para poder
+comparar campañas. El informe añade un control independiente de parada.
+Requiere WP1 acreditado sin intento de omitirlo, ninguna omisión, detección
+del obstáculo y toda la envolvente antes del paso. Exige además que se pida
+intervención por margen y se observen al menos cinco segundos detenido
+después, con las señales y el perfil completos. Una parada verificada sigue
+contando como recorrido incompleto. En `ancho60` y `ancho85` se exige
+completar el recorrido con los controles laterales y de retorno habituales.

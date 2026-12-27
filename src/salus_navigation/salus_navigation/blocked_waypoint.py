@@ -1,15 +1,47 @@
 """Conservative occupancy evidence for a single pending patrol checkpoint."""
 
+from dataclasses import replace
 import math
 
 from .restart_clearance import footprint_cells
 from .route_checkpoint_tracker import CheckpointOccurrence, IntermediateCheckpointTracker
 from .route_chunker import limit_chunk_to_horizon
 from .route_model import RouteChunk
+from .route_preparation import expand
+
+TRANSIT_RANGE_M = 18.
+RETRY_RANGE_M = 8.
 
 
 def eligible_checkpoint(point):
     return point.key and point.role == "normal" and not point.action_json and not point.yaw_explicit
+
+
+def approach_retry(route, start, iteration, robot_xy, grid, *, refresh_range, tolerance):
+    """End a retry on the credited leg, so normal advancement still targets its successor."""
+    if not 0 < start < len(route.waypoints):
+        return None
+    previous, target = route.waypoints[start - 1:start + 1]
+    if (not eligible_checkpoint(previous) or not eligible_checkpoint(target)
+            or any(p.map_x is None or p.map_y is None for p in (previous, target))
+            or math.dist(robot_xy, (previous.map_x, previous.map_y)) > tolerance
+            or math.dist(robot_xy, (target.map_x, target.map_y)) <= TRANSIT_RANGE_M
+            or previous.distance_to(target) > RETRY_RANGE_M + refresh_range - tolerance):
+        return None
+    guide = expand([previous, target], RETRY_RANGE_M, False, curve_tangent=True)[1]
+    if guide.key or not tolerance < math.dist(robot_xy, (guide.map_x, guide.map_y)) <= RETRY_RANGE_M:
+        return None
+    cells = footprint_cells(grid, guide.map_x, guide.map_y, math.radians(guide.yaw_deg), .35)
+    if not cells or max(cells) >= 253:
+        return None
+    return RouteChunk((guide,), start - 1, start - 1, iteration)
+
+
+def approach_point(point, start):
+    """Sample the final metre along the line from the rover to the checkpoint."""
+    yaw = math.atan2(point.map_y - start[1], point.map_x - start[0])
+    return replace(point, map_x=point.map_x - math.cos(yaw),
+                   map_y=point.map_y - math.sin(yaw), yaw_deg=math.degrees(yaw))
 
 
 def next_checkpoint_occurrence(route, chunk, occurrence, mission_id):
@@ -99,6 +131,14 @@ class WaypointOccupancy:
                 and 0 <= now - self._received_at < 1.0)
 
 
+def held_approach(evidence, key, point, start, grid, now):
+    """Check the last metre again if a previously occupied target clears under hold."""
+    evidence.observe(key, approach_point(point, start), grid, received_at=now)
+    if evidence.cleared(key, now=now):
+        return "clear"
+    return "blocked" if evidence.ready_for_preview(key, now=now) else "wait"
+
+
 def bypass_checkpoint(route, chunk, occurrence, *, robot_xy, horizon_m, retain_suffix=False):
     """Start a provisional Nav2 request at the next real checkpoint.
 
@@ -181,7 +221,8 @@ def transit_failure(reason, previous, attempt):
 class TransitVisit:
     """A provisional detour can credit the original point only from later odometry."""
 
-    def __init__(self, key, point, successor, reason, released_s, max_age_s):
+    def __init__(self, key, point, successor, reason, released_s, max_age_s, *, guided=False):
+        self.guide_point = point if guided else None
         self.key = key
         self.successor = successor
         self.reason = reason
@@ -194,3 +235,57 @@ class TransitVisit:
             return None
         evidence = self.tracker.observe(sample, now_ros_s=now_ros_s, now_steady_s=now_steady_s)
         return evidence if evidence.accepted else None
+
+
+def passage_guides(grid, point):
+    """Midline of the nearest bounded, low-cost strip along the checkpoint tangent."""
+    if (not .05 <= grid.resolution <= .25 or len(grid.data) != grid.width * grid.height
+            or not all(math.isfinite(v) for v in (grid.origin_x, grid.origin_y,
+                       point.map_x, point.map_y, point.yaw_deg))):
+        return None
+    yaw = math.radians(point.yaw_deg)
+    dx, dy = math.cos(yaw), math.sin(yaw)
+
+    def xy(along, side):
+        return point.map_x + along*dx - side*dy, point.map_y + along*dy + side*dx
+
+    # Project one turning radius on either side of the obstruction. Open
+    # terrain does not need a guide. Unknown space cannot bound a passage.
+    def profile(side):
+        peak = 0
+        for step in range(-16, 17):
+            x, y = xy(step * .25, side)
+            col = math.floor((x - grid.origin_x) / grid.resolution)
+            row = math.floor((y - grid.origin_y) / grid.resolution)
+            if not (0 <= col < grid.width and 0 <= row < grid.height):
+                return 255
+            peak = max(peak, grid.data[row * grid.width + col])
+        return peak
+
+    if not 100 <= profile(0.) < 255:
+        return None
+    choices = []
+    for sign in (-1, 1):
+        start = None
+        for i in range(1, 17):
+            peak = profile(sign * (i - .5) * .25)
+            if peak == 255:
+                break
+            if peak < 100:
+                if start is None:
+                    start = i
+            elif start is not None:
+                if (i - start) * .25 >= .76:
+                    choices.append(sign * (start + i - 2) * .125)
+                break
+    for side in sorted(choices, key=abs):
+        entry, exit_xy = xy(-4., side), xy(4., side)
+        # A low-cost strip can start behind an obstacle. Check the metre
+        # before entry too, then try the other side if access is blocked.
+        for x, y in (xy(-5., side), entry, exit_xy):
+            cells = footprint_cells(grid, x, y, yaw, .35)
+            if not cells or max(cells) >= 253:
+                break
+        else:
+            return entry, exit_xy
+    return None

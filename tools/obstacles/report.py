@@ -102,6 +102,8 @@ def main(root):
         page.append('<table><tr><th>Intento</th><th>Resultado</th><th>ROS s</th><th>Tramo s</th><th>RTF</th><th>Margen m</th><th>Pausas s</th><th>Omisión</th><th>Ocupado → omitido (s)</th></tr>')
         for d,m in runs:
             vals=[f'<a href="{d.name}/index.html">{d.name}</a>',m['result']]
+            if m.get('stop_before_passage') and not m['missing'] and not m['profile_missing']:
+                vals[1] += ' · WP1 y parada verificados'
             vals.extend(f'{m[k]:.2f}' if m.get(k) is not None else '—' for k in ['duration','leg_s','rtf','envelope_gap'])
             vals.extend([', '.join(f'{b-a:.2f}' for a,b in m.get('pauses',[])) or '—',str(m.get('skipped','—'))])
             delay=m.get('occupied_to_skipped_s')
