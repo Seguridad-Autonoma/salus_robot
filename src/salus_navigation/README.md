@@ -679,7 +679,8 @@ Para los ensayos aislados, solicitar un turno por corrida en la cola compartida.
 
 En `navigation_real.launch.py` y `real_mvp.launch.py`, el argumento booleano
 `real_hybrid_dispatch` (sin unidad, valores `false` o `true`) se fija al arrancar.
-Por defecto vale `false` y arranca el ejecutable Python `nav_command_server`.
+Si se omite, toma el valor de `real_rolling_horizon` (por defecto `true`).
+Con `false` se selecciona el ejecutable Python `nav_command_server`.
 Con `true` se selecciona exclusivamente `nav_command_server_hybrid_real`. Ambos
 publican con el mismo nombre de nodo y usan el mismo árbitro. La única salida
 de mando sigue siendo `/cmd_vel_final`.
@@ -691,4 +692,4 @@ durante la ejecución. Conserva los QoS de la tabla anterior y recibe GPS en
 odometría y `salus_dispatch_inputs` para velocidad segura, scan y GPS. El
 temporizador de `salus_dispatch_watch` es monótono. Una avería del despachador
 enclava el freno y se propaga al ejecutor. El retorno a Python requiere un nuevo
-arranque explícito. Ver [operación y límites](../../docs/runbooks/real-mvp.md#despacho-híbrido-opcional).
+arranque explícito. Ver [operación y límites](../../docs/runbooks/real-mvp.md#despacho-híbrido-de-navegación).

@@ -219,20 +219,21 @@ def test_wheel_stream_is_enabled_only_for_the_real_odometry_include():
     }
 
 
-def test_real_mvp_forwards_rolling_default_and_opt_out() -> None:
-    _check_forwarded("real_rolling_horizon", "true", "false")
-    _check_forwarded("real_hybrid_dispatch", "false", "true")
-
-
-def _check_forwarded(key, default, override):
+@pytest.mark.parametrize("settings,rolling,hybrid", [
+    ({}, "true", "true"),
+    ({"real_hybrid_dispatch": "false"}, "true", "false"),
+    ({"real_rolling_horizon": "false"}, "false", "false"),
+    ({"real_hybrid_dispatch": "true"}, "true", "true"),
+])
+def test_real_mvp_forwards_rolling_and_dispatch(settings, rolling, hybrid):
     desc = runpy.run_path(str(MVP))["generate_launch_description"]()
-    arg = next(a for a in desc.entities if isinstance(a, DeclareLaunchArgument)
-               and a.name == key)
-    for expected in (default, override):
-        ctx = LaunchContext()
-        if expected == override:
-            ctx.launch_configurations[key] = override
-        arg.execute(ctx)
+    ctx = LaunchContext()
+    ctx.launch_configurations.update(settings)
+    keys = ("real_rolling_horizon", "real_hybrid_dispatch")
+    for action in desc.entities:
+        if isinstance(action, DeclareLaunchArgument) and action.name in keys:
+            action.execute(ctx)
+    for key, expected in zip(keys, (rolling, hybrid)):
         forwarded = [dict(a.launch_arguments)[key].perform(ctx) for a in desc.entities
                      if isinstance(a, IncludeLaunchDescription)
                      and key in dict(a.launch_arguments)]

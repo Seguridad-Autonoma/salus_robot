@@ -9,6 +9,7 @@ dentro del contenedor de SALUS. Las mejoras medidas por separado no se suman.
 
 | Cambio | Evidencia | Alcance |
 |---|---|---|
+| [Recepción híbrida de navegación](runbooks/real-mvp.md#despacho-híbrido-de-navegación) | [Banco ARM sintético](../tools/nav_dispatch_bench/README.md) | Predeterminada en el perfil real con horizonte deslizante. Un `SALUS_REAL_HYBRID_DISPATCH=false` explícito conserva Python. Falta medir el ahorro en patrulla. |
 | [Colector de Docker](../deploy/netdata/README.md) | 20 → 5 ráfagas en cinco minutos | El 26/12 se pasó de 15 a 60 s. El 27/12 se desactivó el módulo en la Jetson. La configuración versionada no instala ni reinicia Netdata. |
 | [Nav Live](#coste-de-las-instantáneas-en-pc) | 40,08 → 18,72 ms de CPU por imagen en la escena completa, mismo PNG | PC, sin cambiar la frecuencia ni las capas. |
 | [Registros de control](#recepción-de-comandos) | 1.024 → 12 líneas de recepción en cuatro pasadas | Gazebo. Se actualizan el mando y su vigencia en cada recepción aceptada. |

@@ -18,7 +18,8 @@ case "${SALUS_REAL_ROLLING_HORIZON}" in
   true|false) ;;
   *) echo "SALUS_REAL_ROLLING_HORIZON must be true or false" >&2; exit 2 ;;
 esac
-SALUS_REAL_HYBRID_DISPATCH="${SALUS_REAL_HYBRID_DISPATCH:-false}"
+# Keep legacy, non-rolling profiles on Python unless explicitly requested.
+SALUS_REAL_HYBRID_DISPATCH="${SALUS_REAL_HYBRID_DISPATCH:-${SALUS_REAL_ROLLING_HORIZON}}"
 case "${SALUS_REAL_HYBRID_DISPATCH}" in
   false) ;;
   true)

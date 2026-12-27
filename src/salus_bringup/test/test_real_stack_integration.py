@@ -420,7 +420,8 @@ def _run_integration(log_root: Path, runtime_dir: Path, turn_profile: str, hybri
             processes.append(_start_launch(command, log_root / f"{name}.log", domain_id))
         navigation_command = NAVIGATION_LAUNCH[1] + (
             "use_keepout:=true",
-            *(("real_hybrid_dispatch:=true",) if hybrid else ()),
+            # Exercise the production default and the explicit Python rollback.
+            *(() if hybrid else ("real_hybrid_dispatch:=false",)),
             f"zones_runtime_dir:={runtime_dir}",
             f"patrol_turn_profile:={turn_profile}",
             *(("route_preference:=false", "early_occupied_bypass:=false")

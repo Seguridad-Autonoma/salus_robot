@@ -4,7 +4,7 @@ El objetivo es reducir el coste de las esperas del ejecutor de Humble sin trasla
 
 ## Contrato
 
-La opción sim_hybrid_dispatch sólo se ofrece en la composición simulada con detección de obstáculos. Predeterminado false. El híbrido de Gazebo requiere reloj simulado, vigilancia del movimiento y detección de obstáculos. La composición real conserva Python por defecto y tiene su propio selector de arranque. Para revertir en simulación basta iniciar con el valor predeterminado.
+La opción sim_hybrid_dispatch sólo se ofrece en la composición simulada con detección de obstáculos. Predeterminado false. El híbrido de Gazebo requiere reloj simulado, vigilancia del movimiento y detección de obstáculos. La composición real con horizonte deslizante usa recepción híbrida por defecto. Su selector de arranque permite elegir Python. Para revertir en simulación basta iniciar con el valor predeterminado.
 
 El reloj de Polo mantiene el TimeSource de Humble en su propio ejecutor. Los receptores rclcpp entregan mensajes completos a las funciones originales sin pasar por el grupo de callbacks de servicios y acciones. Los bloqueos existentes ordenan las decisiones y la última lectura de odometría. El temporizador monótono sigue en 20 ms. La ventana de validez se mantiene en [0, 250 ms]. Una excepción del despachador enclava la salida de seguridad a 100 % y se propaga al ejecutor principal. No hay sustitución automática de ejecutores durante la misión.
 
@@ -58,7 +58,7 @@ ejecutar el pool Python, rechazo de reloj simulado y cierre de hilos.
 [La integración local](../../../src/salus_bringup/test/test_real_stack_integration.py)
 compone los paquetes de software con sensores sintéticos y verifica
 autoridad única, avance despejado, obstáculo y pérdida de percepción.
-El [selector de servicio](../../runbooks/real-mvp.md#despacho-híbrido-opcional)
+El [selector de servicio](../../runbooks/real-mvp.md#despacho-híbrido-de-navegación)
 se comprueba con un runtime falso. No hay despliegue ni validación de este
 perfil en ARM. El ahorro del banco sintético no mide la carga de patrulla.
 
@@ -73,3 +73,18 @@ El test de orden de arranque detectó que el registrador opcional de incidentes
 precedía al control de configuración. Se adelantó el control y se repitieron
 las pruebas afectadas. El informe agregado de colcon quedó sin errores ni
 fallos y con 13 omisiones. No se modificó el período ni el umbral del watchdog.
+
+### Selección predeterminada en el perfil real · 27/12/2026
+
+Con horizonte deslizante activo, el servicio y ambos lanzamientos reales
+seleccionan el híbrido cuando se omite el selector. Se conserva Python si se
+elige explícitamente o si el horizonte está desactivado y se omite el selector.
+Pedir el híbrido con un perfil incompatible sigue impidiendo el arranque.
+
+Sobre la base e138982, el banco local de PC sin red externa comprobó los
+tres perfiles de integración con sensores sintéticos. En r3 se omitió el
+selector y se verificaron los receptores C++ y la autoridad de mando. Los
+casos Python de standard y r3 solicitaron el ejecutor explícitamente.
+Pasaron los ocho casos de límites y la suite de 16 paquetes, con 2 472
+pruebas informadas, 13 omitidas y cero fallos o errores. Falta verificar el
+entorno efectivo y el comportamiento en patrulla en una ventana autorizada.

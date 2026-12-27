@@ -288,6 +288,7 @@ argumento. No se cambia el perfil en caliente.
 En la simulación con obstáculos, `integration_sim.launch.py sim_hybrid_dispatch:=true` selecciona el [despacho híbrido de navegación](../salus_navigation/README.md#despacho-híbrido-en-gazebo). El valor predeterminado es `false`. La opción no modifica el lanzamiento real.
 
 En `real_mvp.launch.py`, `real_hybrid_dispatch` es independiente del selector
-simulado. Por defecto conserva Python. Con `true` exige horizonte deslizante y
-retención por colisión antes de iniciar los procesos. Ver [requisitos y
-reversión](../../docs/runbooks/real-mvp.md#despacho-híbrido-opcional).
+simulado. Si se omite, toma el valor de `real_rolling_horizon` (por defecto
+`true`). Con `false` se conserva Python. El híbrido exige horizonte deslizante
+y retención por colisión antes de iniciar los procesos. Ver [requisitos y
+reversión](../../docs/runbooks/real-mvp.md#despacho-híbrido-de-navegación).
