@@ -277,3 +277,71 @@ una frenada. El siguiente paso es cruzar el instante efectivo de publicación
 con la llegada al callback y la espera de CPU, y contrastar la misma carga
 con y sin el pico en un entorno controlado. Conservar el watchdog y los
 criterios de integridad.
+
+### Historial de IMU en ARM tras desactivar el colector Docker · #439
+
+El 27/12/2026 se comparó la profundidad DDS de los tres lectores de IMU
+del híbrido en una copia de banco. Base `f7a2d70`, mismo código de ejecución
+que `53f0243`. La Jetson estaba estacionada. Contenedor independiente con
+red deshabilitada, Cyclone DDS en loopback, IPC privado, sin dispositivos,
+socket de Docker ni volúmenes del robot. Se conservó la prioridad del
+grabador (`nice 10`), la participación relativa de CPU del banco anterior
+y el mismo escritor. El perfil del servicio real mantuvo profundidad 10.
+
+**Método.** Se programaron cuatro pasadas de 60 s en orden 10, 64, 64, 10.
+Se completaron las tres primeras. En cada una se
+publicaron 35 187 mensajes sintéticos en 26 tópicos. Se comprobó la profundidad
+solicitada al ejecutor nativo. Sólo cambió la de `/salus/imu/data`,
+`/imu/data` e `/imu/data_global`. Todos los lectores de IMU conservaron
+`KEEP_LAST`, `BEST_EFFORT` y durabilidad volátil.
+
+- Durante 10 s se usaron 10 Hz por IMU. Durante los 50 s restantes se usaron
+  200, 100 y 10 Hz, respectivamente. Las tres odometrías se enviaron a 50 Hz.
+- A partir del segundo 48 se inyectaron 20 pausas de 120 ms por pasada,
+  separadas por 500 ms de programa, sólo en el hilo receptor del banco.
+  Se registraron el comienzo y el fin de la llamada de publicación, la
+  entrada al callback y las pausas con reloj monótono.
+- Se midió el tiempo de CPU del proceso grabador en los 60 s de entrada,
+  separando publicador, espera de cierre y verificación. El máximo residente
+  incluye la instrumentación y las referencias de mensajes en memoria.
+  La comprobación de SQLite y la reproducción se hicieron en PC.
+
+| Profundidad y pasada | IMU faltantes / 15 800 | CPU del grabador en un núcleo | Máximo residente | Odometrías faltantes | TF faltantes |
+|---|---:|---:|---:|---:|---:|
+| 10, primera | 448 | 33,09 % | 116,05 MiB | 11 | 3 |
+| 64, segunda | 0 | 33,52 % | 116,89 MiB | 2 | 1 |
+| 64, tercera | 0 | 33,95 % | 116,08 MiB | 4 | 1 |
+
+La variante 64 consumió en promedio 33,74 % de un núcleo, 0,64 puntos
+porcentuales más que la única referencia completa con 10. El máximo
+residente promedio subió 0,43 MiB. Esto describe el ensayo con trazas.
+Falta la segunda referencia para estimar el efecto del orden.
+
+Con 10 faltaron tres IMU al inicio, 78 durante la carga elevada previa a
+las pausas y 367 en la fase con pausas. Faltó también la base del mapa
+local y el incidente quedó parcial. Con 64 se cotejaron las 31 600 IMU,
+incluidos sus campos y sellos, hasta SQLite sin pérdidas ni duplicados.
+En la carga elevada previa a las pausas, el p95 de publicación a entrada
+al callback fue de 11,26 ms con 10 y 11,56 ms con 64. En la fase de pausas
+con 64, el p95 fue 117,13 ms y el máximo 144,31 ms. Las latencias se miden
+sobre mensajes recibidos. La mayor capacidad recupera muestras tardías.
+
+Los 15 segmentos pasaron la comprobación de integridad de SQLite. Se
+cotejaron orden, sellos y contenido con las entradas al escritor y las
+filas de reproducción de cada incidente. En las dos corridas de 64
+se reconstruyeron 64 068 filas en las ventanas de incidente. Los dos
+manifiestos indicaron `available`, pero el control estricto contra la
+fuente falló en las tres corridas. Faltaron mensajes de odometría y TF
+antes del escritor. En las tres, la llamada a publicar la odometría local
+para el filtro global programada a 39,663 s duró entre 224 y 237 ms.
+Los huecos de odometría con 64 cayeron cerca de 39,7 s, antes de las
+pausas inducidas. Queda por investigar la demora del publicador sintético.
+
+**Interrupción del banco.** La Jetson se reinició durante el último control
+de 10. La causa quedó sin determinar. El último control registrado por
+el banco indicó 63,03 °C y unos 4 GiB de memoria disponible. No permite
+descartar fallas posteriores. Se excluyó la corrida incompleta y se
+suspendió la carga. El servicio del robot se recuperó automáticamente tras
+tres reintentos, con `REAL_MVP_READINESS_ACTIVE` a las 19:36:37 UTC−3.
+No se ordenaron reinicios ni se modificaron el servicio o sus protecciones.
+No se desplegó la variante del banco.
