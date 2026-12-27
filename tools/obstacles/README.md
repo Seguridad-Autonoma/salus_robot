@@ -23,6 +23,20 @@ Para consultar una campaña existente, ejecutar
 
 Antes de comparar bloqueos junto a una pared, verificá [qué monitor se cargó](#monitor-de-colisión-y-rearranque).
 
+## Qué valida cada perfil
+
+La batería estándar conserva el perfil de referencia con el horizonte
+deslizante desactivado. Si vas a medir continuidad entre tramos, seguí
+[la activación y comprobación del horizonte](../../docs/SIMULACION_PATRULLA_POLO.md#cómo-verificar-el-horizonte-de-patrulla).
+Verificá los parámetros y el despacho del tramo antes de atribuirle el resultado.
+
+La dinámica de Gazebo, el monitor exterior y el reloj son independientes.
+El backend estándar de este checkout no incorpora el modelo experimental
+`pi84`. Si usás un banco que lo incluye, comprobá que `full.log` contenga
+`Polo dynamics active: pi84`. El nombre del escenario y `case.json` indican
+lo solicitado. Sin la marca del controlador, conservá la traza y excluí
+el intento de la comparación con ese modelo.
+
 ## Velocidad y reloj
 
 La batería pide **2×** sin variables de entorno. Para comparar a 1×, anteponé

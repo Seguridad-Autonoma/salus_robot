@@ -69,8 +69,11 @@ autoridad de velocidad.
   En el reintento por `candidate_invalid:clearance_degraded` de un solo
   checkpoint prueba el arco hacia el siguiente punto normal. En una entrada
   lateral a un tramo múltiple prueba la tangente original si la regla de 60°
-  la sustituyó por el rumbo del robot. Se mantiene la comprobación inicial
-  de entrada a patrulla y se excluyen los desvíos en curso.
+  la sustituyó por el rumbo del robot. La tangente pertenece a la ruta y
+  sigue siendo válida durante la frenada. Solo la entrada obligatoria y el
+  arco de reintento exigen no superar 25 cm de desplazamiento ni 5° de giro
+  durante la consulta. Siempre se exige posición reciente y rumbo disponible.
+  Se excluyen los desvíos en curso.
   Se hace como máximo una consulta adicional por envío. Se comprueba el tramo
   completo con `GridBased` y `/path_health/evaluate` en modo `PROBE`. Ante un
   rechazo se mantiene la consigna habitual. El camino consultado nunca se
