@@ -289,17 +289,37 @@ exactamente el comportamiento anterior. Desactivar
 incluida la continuidad. Verificar nuevamente SHA y parámetros.
 Ver [resultados, límites y reproducción](../migration-evidence/wp2-continuity/README.md).
 
-## Perfil de giro R3 para una prueba supervisada
+## Radio y velocidad efectivos
 
 `SALUS_PATROL_TURN_PROFILE` acepta `standard` y `r3` (predeterminado).
 Cuando el operador autorice el arranque, comprobar el valor efectivo del
 servicio y seguir el procedimiento de este runbook. El argumento
 `patrol_turn_profile` permite elegir el perfil en un launch manual.
 
-Con los nodos activos y el robot inmovilizado, comprobar en el entorno ROS
-del runtime que `/planner_server` lea `GridBased.minimum_turning_radius=3.0`
-y `/route_executor` lea `preview_patrol_entry=true`. El evento
-`ROUTE_ENTRY_PLAN_SELECTED` registra el rumbo original y el elegido. El
+En un runtime ya activo, con el robot inmovilizado y Nav2 configurado,
+consultar desde su entorno ROS. Omitir la segunda consulta si la prueba de
+conexión directa está desactivada.
+
+```bash
+ros2 param get /planner_server GridBased.minimum_turning_radius
+ros2 param get /planner_server DirectCandidate.minimum_turning_radius
+ros2 param get /controller_server FollowPath.desired_linear_vel
+ros2 param get /controller_server FollowPath.regulated_linear_scaling_min_radius
+ros2 param get /controller_server FollowPath.regulated_linear_scaling_min_speed
+ros2 param get /salus_controller operational_steering_limit_rad
+ros2 param get /route_executor preview_patrol_entry
+```
+
+Con la configuración predeterminada se esperan 3 m en ambos
+planificadores y vista previa activa en `r3`, o 4 m y vista previa inactiva
+en `standard`. En ambos se esperan 1,6 m/s de consigna, umbral de regulación
+de 4 m, mínimo de regulación de 1,2 m/s y límite autónomo de 0,31416 rad.
+Registrar versión, perfil y lecturas junto con la captura. Distinguir la
+consigna de la orden de avance en `/cmd_vel_final` y de la velocidad de rueda
+en el campo `speed_mps_measured` de `/controller/drive_telemetry`. Ver
+[alcance y casos fallidos](../migration-evidence/intent/turn-profile-420.md).
+
+El evento `ROUTE_ENTRY_PLAN_SELECTED` registra el rumbo original y el elegido. El
 planificador es compartido por Nav2 y el selector de rumbo actúa solo en el
 primer tramo cercano del bucle de patrulla con rumbo automático. La selección
 no altera la velocidad, el límite de dirección ni el guard de maniobras.
@@ -313,9 +333,8 @@ al cambiar de chunk. Buscar `ROUTE_CHECKPOINT_SKIPPED` con motivo
 también puede mostrar candidatos de la vista previa.
 [Reglas de armado y despacho de la ruta](../../src/salus_navigation/README.md)
 
-Para volver al perfil habitual, seleccionar `standard` en el entorno y
-reiniciar el runtime según el mismo procedimiento. La aceptación física del
-perfil R3 queda pendiente.
+Para una comparación con el radio base, seleccionar `standard` en el próximo
+arranque autorizado. La aceptación física del margen de R3 queda pendiente.
 
 Para actualizar un rover que ya usa este servicio, anotar el SHA publicado
 y el SHA activo antes de tocar el checkout. Verificar árbol limpio y
