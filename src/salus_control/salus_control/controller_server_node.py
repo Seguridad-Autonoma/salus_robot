@@ -16,6 +16,7 @@ from salus_interfaces.msg import (
 )
 from salus_interfaces.srv import SetSimBatteryPreset, SetSimBatteryState, SteeringMaintenance
 from rclpy.duration import Duration
+from rclpy.logging import LoggingSeverity
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import BatteryState
@@ -50,6 +51,13 @@ from .transport_backends import create_transport_backend
 
 def _clamp01(value: float) -> float:
     return max(0.0, min(1.0, float(value)))
+
+
+def _command_log_state(cmd: DesiredCommand) -> tuple:
+    """Keep mode and limit transitions visible even without per-sample logging."""
+    direction = (cmd.speed_mps > 0) - (cmd.speed_mps < 0)
+    return (cmd.command_source, cmd.drive_enabled, cmd.estop, cmd.brake_pct,
+            direction, cmd.speed_limited, cmd.steer_saturated)
 
 
 def validate_command_input_mode(command_input_mode: str, transport_backend: str) -> str:
@@ -545,6 +553,7 @@ class ControllerServerNode(Node):
             manual_operational_steering_limit_rad=self._manual_operational_steering_limit_rad,
             command_source=command_source,
         )
+        previous, previous_stamp = self._auto_cmd, self._auto_stamp_s
         self._auto_cmd = cmd
         self._auto_stamp_s = time.monotonic()
         if cmd.steer_saturated and (not self._last_steer_saturated):
@@ -559,7 +568,12 @@ class ControllerServerNode(Node):
         elif (not cmd.steer_saturated) and self._last_steer_saturated:
             self.get_logger().info("Ackermann steer saturation cleared")
         self._last_steer_saturated = bool(cmd.steer_saturated)
-        self.get_logger().info(
+        resumed = self._auto_stamp_s - previous_stamp > max(0.0, self._auto_timeout_s)
+        transition = resumed or _command_log_state(cmd) != _command_log_state(previous)
+        logger = self.get_logger()
+        if not transition and not logger.is_enabled_for(LoggingSeverity.DEBUG):
+            return
+        detail = (
             "cmd_vel_final rx "
             f"linear_x={msg.twist.linear.x:.3f} angular_z={msg.twist.angular.z:.3f} "
             f"brake_pct={int(msg.brake_pct)} source={command_source} -> "
@@ -568,6 +582,10 @@ class ControllerServerNode(Node):
             f"steer_deg={math.degrees(cmd.applied_steer_rad):.2f} "
             f"curvature={cmd.applied_curvature_inv_m:.3f} brake_pct={cmd.brake_pct}"
         )
+        if transition:
+            logger.info(detail)
+        else:
+            logger.debug(detail)
 
     def _on_canonical_vehicle_command(self, msg: VehicleCommand) -> None:
         if self._remote_stop_active:
