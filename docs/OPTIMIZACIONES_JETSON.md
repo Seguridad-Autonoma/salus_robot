@@ -182,16 +182,19 @@ incluyen todo el proceso y no estiman el ahorro posible.
 | Controlador UART | 22,50 | 22,70 | 3,78 |
 | `nav_snapshot_server` | 21,68 | 21,66 | 3,61 |
 
-### Receptor opcional del grabador
+### Receptor del grabador de incidentes
 
 El [banco de #452](../tools/incident_dispatch_bench/README.md) compara las dos
 opciones de [incident_recorder](../src/salus_incident/README.md#receptor-configurable)
 en PC. La carga sintética permite verificar las filas contra lo publicado.
 En el banco aislado de ARM el híbrido usó un 36,53 % menos de CPU del proceso
 durante 300 s. Faltaron dos muestras de IMU y el manifiesto indicó disponible.
-La prueba de carga elevada también perdió muestras. Se mantiene Python como
-valor inicial. El efecto en patrulla sigue pendiente. El cambio
-de receptor requiere activación explícita e independiente del árbitro.
+El mismo ensayo con Python perdió 31 mensajes. Con carga elevada faltaron
+201 muestras de IMU en el híbrido. Se eligió el híbrido como receptor inicial
+por el menor consumo y las menores pérdidas observadas en la pareja de 300 s.
+Para seleccionar Python usar `incident_hybrid_dispatch:=false` en bringup
+o `hybrid_dispatch:=false` como parámetro del grabador. La grabación sigue
+siendo opcional e independiente del árbitro. Falta validar en patrulla.
 
 ### Supervisión con Nav Live
 

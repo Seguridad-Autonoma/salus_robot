@@ -73,7 +73,9 @@ def test_installed_recorder_terminates_during_incident(tmp_path, hybrid):
     rclpy.init(args=[])
     peer = rclpy.create_node("late_peer", enable_rosout=False)
     args = [str(script), "--ros-args", "-p", f"root:={tmp_path}", "-p",
-            "minimum_free_bytes:=1", "-p", f"hybrid_dispatch:={str(hybrid).lower()}"]
+            "minimum_free_bytes:=1"]
+    if not hybrid:
+        args.extend(["-p", "hybrid_dispatch:=false"])
 
     def wait_for(predicate):
         end = time.monotonic() + 8

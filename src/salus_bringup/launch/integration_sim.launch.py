@@ -84,7 +84,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument(
                 "sim_hybrid_dispatch", default_value="false", choices=["true", "false"]),
             DeclareLaunchArgument("experimental_collision_hold", default_value="false"),
-            DeclareLaunchArgument("incident_hybrid_dispatch", default_value="false",
+            DeclareLaunchArgument("incident_hybrid_dispatch", default_value="true",
                                   choices=["false", "true"]),
             DeclareLaunchArgument("incident_recording", default_value="false"),
             DeclareLaunchArgument("recordings_config", default_value=""),

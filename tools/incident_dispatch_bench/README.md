@@ -171,7 +171,8 @@ persistentes. No se combinaron tramos de ejecuciones distintas.
 También se comprobó el cierre por señal durante la captura, la conservación de
 ambos mensajes de prueba en un incidente parcial y el reinicio sobre el mismo
 directorio en los dos modos. La prueba aparte de 17 minutos de sellos sintéticos
-usa Python e inyección directa. No mide tráfico DDS durante 17 minutos.
+usó inyección directa en Python. El ensayo actual comprueba además el modo
+predeterminado y cierra ambos hilos. No mide tráfico DDS durante 17 minutos.
 
 El ensayo largo usa 25 tópicos, reloj del sistema y consultas desactivadas.
 No demuestra que DDS entregue todas las muestras bajo cualquier carga, que
@@ -179,10 +180,13 @@ se reduzcan las frenadas ni que el ahorro sea el mismo en ARM.
 
 ## Jetson Orin estacionada · #455 · 27/12/2026
 
-Se mantiene Python como receptor predeterminado. Se exigieron un ahorro de
-al menos 25 % de CPU del proceso, cero mensajes perdidos, disparadores
-correctos, SQLite íntegro, reproducción, cierre y reinicio. El ahorro por
-sí solo no alcanza para cambiar el valor inicial.
+Se fijaron como criterios un ahorro de al menos 25 % de CPU del proceso,
+cero mensajes perdidos, disparadores correctos, SQLite íntegro, reproducción,
+cierre y reinicio. Ambos modos incumplieron el criterio de cero pérdidas.
+Tras revisar los resultados, el operador eligió el híbrido por defecto por su
+menor consumo y las menores pérdidas en la comparación de 300 s. Python
+sigue disponible mediante [selección explícita](../../src/salus_incident/README.md#receptor-configurable).
+La decisión no implica que se hayan resuelto los huecos de IMU.
 
 ### Método
 

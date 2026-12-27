@@ -132,7 +132,7 @@ def test_invalid_patch_is_retained_but_cannot_seed_the_next_segment(recorder, re
     assert next(records(third.parent))[1] == topic
 
 
-@pytest.mark.parametrize("recorder", [[], ["-p", "hybrid_dispatch:=true"]], indirect=True)
+@pytest.mark.parametrize("recorder", [[], ["-p", "hybrid_dispatch:=false"]], indirect=True)
 def test_clock_reset_forgets_prior_map(recorder):
     topic = "/local_costmap/costmap"
     send(recorder, topic, 100, full(100))
@@ -142,7 +142,7 @@ def test_clock_reset_forgets_prior_map(recorder):
     assert json.loads(segment.read_text())["map_issues"][topic + "_updates"] == {"missing_base": 1}
 
 
-@pytest.mark.parametrize("recorder", [[], ["-p", "hybrid_dispatch:=true"]], indirect=True)
+@pytest.mark.parametrize("recorder", [[], ["-p", "hybrid_dispatch:=false"]], indirect=True)
 def test_queue_loss_invalidates_only_the_affected_base(recorder):
     local, glob = "/local_costmap/costmap", "/global_costmap/costmap"
     send(recorder, local, 100, full(100))
@@ -174,6 +174,7 @@ def test_assembled_incident_keeps_patch_across_rotation(recorder, tmp_path):
     assert list(deserialize_message(rows[2][-1], OccupancyGrid).data) == [0, 100, -1, 0, 50, 10]
 
 
+@pytest.mark.parametrize("recorder", [["-p", "hybrid_dispatch:=false"]], indirect=True)
 def test_discovery_keeps_strict_qos_warnings_and_raw_subscriptions(recorder, monkeypatch):
     from rclpy.qos import DurabilityPolicy, ReliabilityPolicy
     from salus_incident.recorder import DURABLE_TOPICS, RELIABLE_TRACE_TOPICS, TOPICS
@@ -274,8 +275,7 @@ def test_stalled_writer_drops_recording_but_independent_reader_receives_commands
             pytest.fail("missing overflow or independent delivery")
         assert [msg.source for msg in received] == [CmdVelFinal.SOURCE_AUTO]
     finally:
-        recorder.stopping.set()
-        recorder.worker.join(timeout=5)
+        recorder.close()
         recorder.destroy_node()
         peer.destroy_node()
         rclpy.shutdown()
@@ -348,7 +348,7 @@ def wait_until(condition):
 
 @pytest.mark.parametrize("recorder", [
     ["-p", "costmap_max_hz:=0.0"],
-    ["-p", "costmap_max_hz:=0.0", "-p", "hybrid_dispatch:=true"],
+    ["-p", "costmap_max_hz:=0.0", "-p", "hybrid_dispatch:=false"],
 ], indirect=True)
 @pytest.mark.parametrize("hold", [False, True])
 def test_real_sqlite_reader_does_not_kill_writer(recorder, monkeypatch, hold):
