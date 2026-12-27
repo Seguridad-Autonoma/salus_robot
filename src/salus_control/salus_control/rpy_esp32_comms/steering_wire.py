@@ -5,12 +5,16 @@ REQUEST_HEADER = 0xF1
 RESPONSE_HEADER = 0xF2
 WIRE_SIZE = 25
 VERSION = 0x10
+# Separate family on the same transport. Legacy steering IDs remain 0..15.
+OTA_STATUS, OTA_OPEN, OTA_CLOSE = 0x20, 0x21, 0x22
+OTA_OPS = (OTA_STATUS, OTA_OPEN, OTA_CLOSE)
 
 
 def encode_request(ticket: int, operation: int, payload: bytes) -> bytes:
-    if not 0 < ticket <= 0xFFFF or not 0 <= operation <= 15 or len(payload) > 8:
+    if not 0 < ticket <= 0xFFFF or not (0 <= operation <= 15 or operation in OTA_OPS) or len(payload) > 8:
         raise ValueError("invalid steering maintenance request")
-    raw = bytes([VERSION | operation]) + ticket.to_bytes(2, "little") + payload.ljust(8, b"\0")
+    tag = operation if operation in OTA_OPS else VERSION | operation
+    raw = bytes([tag]) + ticket.to_bytes(2, "little") + payload.ljust(8, b"\0")
     encoded = bytearray([0xAA, REQUEST_HEADER])
     for byte in raw + bytes([crc8_maxim(raw)]):
         encoded.extend((0x60 | (byte >> 4), 0x60 | (byte & 15)))
@@ -23,9 +27,10 @@ def decode_response(frame: bytes) -> tuple[int, int, bytes]:
     ):
         raise ValueError("invalid steering maintenance framing")
     raw = bytes((hi & 15) << 4 | lo & 15 for hi, lo in zip(frame[1::2], frame[2::2]))
-    if raw[0] & 0xF0 != VERSION or crc8_maxim(raw[:-1]) != raw[-1]:
+    if (raw[0] & 0xF0 != VERSION and raw[0] not in OTA_OPS) or crc8_maxim(raw[:-1]) != raw[-1]:
         raise ValueError("invalid steering maintenance version or CRC")
-    return int.from_bytes(raw[1:3], "little"), raw[0] & 15, raw[3:-1]
+    operation = raw[0] if raw[0] in OTA_OPS else raw[0] & 15
+    return int.from_bytes(raw[1:3], "little"), operation, raw[3:-1]
 
 
 def pair_trial(kp_percent: int, ki_percent: int, seconds: int) -> bytes:

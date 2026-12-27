@@ -511,12 +511,16 @@ class ControllerServerNode(Node):
         )
 
     def _steering_maintenance_request(self, request, response):
+        from .rpy_esp32_comms.steering_wire import OTA_OPEN
+
         try:
             patrol = getattr(self, "_patrol", None)
             if patrol and patrol.busy():
                 if request.operation == 15:
                     patrol.cancel.set()
                 raise ValueError("steering UART transaction already pending")
+            if request.operation == OTA_OPEN and not self._remote_stop_active:
+                raise ValueError("OTA requires maintained remote stop")
             if (request.operation == 14 and len(request.payload) >= 7
                     and request.payload[6] in (4, 5) and not self._allow_friction):
                 raise ValueError("active friction trial disabled at controller startup")
