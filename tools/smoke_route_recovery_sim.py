@@ -335,6 +335,16 @@ def main():
                         for item in node.final[final_before_cancel:]),
             8,
         )
+        if os.environ.get("SMOKE_HYBRID_DISPATCH") == "true":
+            until = time.monotonic() + .6
+            runtime.wait("observe cancel boundary", lambda: time.monotonic() >= until, 2)
+            window = node.final[final_before_cancel:]
+            first = next((i for i, m in enumerate(window)
+                          if m.source == CmdVelFinal.SOURCE_SAFETY and m.brake_pct == 100), None)
+            if first is None or any(m.source == CmdVelFinal.SOURCE_AUTO
+                                    or m.twist.linear.x or m.twist.angular.z
+                                    for m in window[first:]):
+                raise RuntimeError("motion after cancellation or absent safety brake")
         success = True
         print("Route recovery partial-progress simulation smoke passed")
         return 0

@@ -284,3 +284,5 @@ y respaldo de anillos. El cambio requiere un nuevo arranque autorizado.
 Para revertir se selecciona `legacy` en el mismo punto de entrada.
 Los scripts de campo personalizados requieren verificar que reenvíen el
 argumento. No se cambia el perfil en caliente.
+
+En la simulación con obstáculos, `integration_sim.launch.py sim_hybrid_dispatch:=true` selecciona el [despacho híbrido de navegación](../salus_navigation/README.md#despacho-híbrido-en-gazebo). El valor predeterminado es `false`. La opción no modifica el lanzamiento real.

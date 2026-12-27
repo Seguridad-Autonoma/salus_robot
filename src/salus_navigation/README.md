@@ -646,3 +646,20 @@ siguen recibiendo ticks. El árbitro procesa /clock en un grupo separado.
 El banco registra la marca de /odometry/local como odom_local además de
 la señal odom global. Para compilar con una imagen de desarrollo privada
 se puede indicar SALUS_POLO_BUILD_IMAGE al ejecutar build_polo.sh.
+
+## Despacho híbrido en Gazebo
+
+El argumento de lanzamiento `sim_hybrid_dispatch` es booleano, sin unidad y predeterminado en `false`. En `integration_sim.launch.py` con detección de obstáculos y tiempo simulado, `true` selecciona `nav_command_server_hybrid_sim` en lugar del ejecutable habitual. Conserva el nombre ROS `nav_command_server` y la única salida `/cmd_vel_final`. No se habilita en el perfil real ni en el de simulación sin obstáculos.
+
+[El adaptador C++](../salus_navigation_dispatch/README.md) resuelve las entradas con los remapeos del nodo y mantiene estos perfiles volátiles.
+
+| Entrada predeterminada | Tipo | Fiabilidad | Profundidad |
+|---|---|---|---:|
+| /cmd_vel_safe | geometry_msgs/Twist | fiable | 10 |
+| /scan_clean | sensor_msgs/LaserScan | mejor esfuerzo | 5 |
+| /gps/fix | sensor_msgs/NavSatFix | mejor esfuerzo | 5 |
+| /odometry/local | nav_msgs/Odometry | fiable | 1 |
+
+El reloj de simulación tiene su propio ejecutor. La política Python permanece bajo el bloqueo del árbitro. El watchdog usa un temporizador monótono de 20 ms y conserva la validación de odometría al publicar. Si falla un trabajador se enclava el freno de seguridad al 100 % y se informa el error. [Contrato y verificación](../../docs/migration-evidence/intent/nav-hybrid-dispatch.md).
+
+Para los ensayos aislados, solicitar un turno por corrida en la cola compartida. Con `SMOKE_HYBRID_DISPATCH=true`, los scripts de recuperación y rutas habilitan también la retención por colisión. El primero comprueba el límite de cancelación tras recuperar el tramo pendiente. El segundo verifica el recorrido de reemplazo completo con `SMOKE_ROUTE_SCENARIO=restart`.

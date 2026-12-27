@@ -43,7 +43,7 @@ def main():
         for _ in range(40):
             if pub.get_subscription_count() == 1:
                 break
-            node.odom.next()
+            node.dispatch.odom.next()
         assert pub.get_subscription_count() == 1
         for i, (age, speed, stop) in enumerate(
             [
@@ -64,7 +64,7 @@ def main():
                 msg.header.stamp.sec, msg.header.stamp.nanosec = divmod(now - age, 10**9)
                 pub.publish(msg)
                 for _ in range(20):
-                    node.odom.next()
+                    node.dispatch.odom.next()
                     latest = node._latest_odometry()
                     if latest and node._stamp_ns(latest.header.stamp) == now - age:
                         break

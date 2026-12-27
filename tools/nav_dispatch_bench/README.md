@@ -1,6 +1,6 @@
 # Banco de despacho C++ de nav_command_server
 
-Experimento de [#439](https://github.com/Seguridad-Autonoma/salus_robot/issues/439) sobre 3760786. PC x86, ROS 2 Humble, Cyclone DDS local. El directorio queda fuera de colcon. No se instala ni se selecciona en ningún launch.
+Experimento de [#439](https://github.com/Seguridad-Autonoma/salus_robot/issues/439) sobre 3760786. PC x86, ROS 2 Humble, Cyclone DDS local. El banco queda fuera de colcon y usa la extensión instalada de salus_navigation_dispatch. No se instala ni se selecciona en ningún launch.
 
 ## Qué se mide
 
@@ -50,15 +50,15 @@ El proceso ahorró 17,82 puntos de un núcleo, un 62,35 % relativo. La reducció
 
 Las ocho ventanas de 10 s registraron 500 controles cada una, sin pérdida de entradas ni frenos inesperados. Pasaron los ocho casos de borde. Se comprobaron las 24 capturas por suma SHA-256 al copiarlas a la PC y allí se repitió el análisis. El servicio y el contenedor operativos conservaron PID, identidad, inicio y cero reinicios. Las muestras de telemetría antes y después indicaron velocidad cero y tracción deshabilitada.
 
-La medición ARM cubre carga sintética con el robot estacionado. No cuantifica la CPU total en patrulla. Sigue pendiente comprobar el orden de eventos de esta variante en navegación y la relación causal de los picos de Docker con #439. Sin activación ni despliegue.
+La medición ARM cubre carga sintética con el robot estacionado. No cuantifica la CPU total en patrulla. Ver las [transiciones de la versión integrada en Gazebo](../../docs/migration-evidence/intent/nav-hybrid-dispatch.md). Sigue pendiente la causalidad de Docker en #439. Sin activación ni despliegue.
 
 ## Repetición local
 
-Usar una imagen local Humble con rclcpp, pybind11-dev, Python 3.10 de desarrollo, compilador C++17 y un workspace compatible ya compilado en /ros2_ws. Desde la raíz del workspace, con Docker local y la variable IMAGE apuntando a esa imagen, ejecutar en un directorio temporal nuevo. Ajustar la afinidad al host si corresponde.
+Usar una imagen local Humble con rclcpp, pybind11-dev, Python 3.10 de desarrollo, compilador C++17 y un workspace con salus_navigation_dispatch y salus_navigation ya compilado en /ros2_ws. Desde la raíz del workspace, con Docker local y la variable IMAGE apuntando a esa imagen, ejecutar en un directorio temporal nuevo. Ajustar la afinidad al host si corresponde.
 
 ```bash
 out=$(mktemp -d)
-cp tools/nav_dispatch_bench/{*.py,*.cpp,CMakeLists.txt,run.sh} "$out/"
+cp tools/nav_dispatch_bench/{*.py,run.sh} "$out/"
 docker run --rm --pull never --network none --cpuset-cpus 0,2,4,6,8,10 \
   -u "$(id -u):$(id -g)" -e HOME=/tmp -e ROS_LOCALHOST_ONLY=1 -e ROS_DOMAIN_ID=92 \
   -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 \

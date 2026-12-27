@@ -1,4 +1,4 @@
-// Isolated benchmark. No ROS command publisher and no second arbitration policy.
+// Receive-only. The Python arbiter remains the sole owner of output and safety policy.
 #include <chrono>
 #include <memory>
 #include <string>
@@ -15,7 +15,7 @@ class Runtime {
   Runtime() : context_(std::make_shared<rclcpp::Context>()) {
     context_->init(0, nullptr);
   }
-  ~Runtime() { context_->shutdown("benchmark complete"); }
+  ~Runtime() { context_->shutdown("dispatch complete"); }
   rclcpp::Context::SharedPtr context_;
 };
 
@@ -23,7 +23,7 @@ class Dispatcher {
  public:
   Dispatcher(std::shared_ptr<Runtime> runtime, const std::string & name)
       : runtime_(std::move(runtime)),
-        node_("bench439_" + name, rclcpp::NodeOptions().context(runtime_->context_)
+        node_("salus_dispatch_" + name, rclcpp::NodeOptions().context(runtime_->context_)
                   .use_global_arguments(false).enable_rosout(false)
                   .start_parameter_services(false).start_parameter_event_publisher(false)),
         executor_(options(runtime_->context_)) {
@@ -32,8 +32,8 @@ class Dispatcher {
 
   void listen(const std::string & topic, const std::string & type, int depth,
               bool reliable, py::function callback) {
-    if (topic.rfind("/bench439/", 0) != 0 || depth <= 0) {
-      throw std::invalid_argument("only benchmark topics with bounded history");
+    if (topic.empty() || topic.front() != '/' || depth <= 0) {
+      throw std::invalid_argument("only resolved topics with bounded history");
     }
     auto qos = rclcpp::QoS(depth);
     if (!reliable) qos.best_effort();
@@ -79,7 +79,7 @@ class Dispatcher {
   rclcpp::executors::SingleThreadedExecutor executor_;
 };
 
-PYBIND11_MODULE(nav_dispatch, module) {
+PYBIND11_MODULE(_salus_nav_dispatch, module) {
   py::class_<Runtime, std::shared_ptr<Runtime>>(module, "Runtime").def(py::init<>());
   py::class_<Dispatcher>(module, "Dispatcher")
       .def(py::init<std::shared_ptr<Runtime>, const std::string &>())

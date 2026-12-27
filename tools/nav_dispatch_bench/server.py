@@ -86,7 +86,7 @@ class Probe(NavCommandServer):
 
 
 node = Probe()
-assert node._motion_guard and node._odom_receiver
+assert node._motion_guard and (mode == "native" or node._odom_receiver)
 node._final_pub.publish = lambda m: rows.append(
     ("out", mono(), int(m.source), m.brake_pct, m.twist.linear.x, m.twist.angular.z)
 )
@@ -108,6 +108,8 @@ task.join()
 if hasattr(ex, "_executor"):
     ex._executor.shutdown(wait=True)
 node.destroy_node()
+if getattr(node, "dispatch_error", None) is not None:
+    raise node.dispatch_error
 rclpy.shutdown()
 for row in rows:
     print(*row)
