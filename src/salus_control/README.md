@@ -251,9 +251,10 @@ que se debe hacer fuera de un ensayo de dirección.
 El parámetro de arranque `ota_firmware_revision` es un string sin unidades,
 vacío por defecto (radio deshabilitada desde el controlador) o los ocho
 primeros dígitos hexadecimales en minúscula del commit de firmware autorizado.
-Se propaga desde `SALUS_OTA_FIRMWARE_REVISION` en el perfil real. Por ejemplo,
-`74f5e235` identifica el ensayo temporal de reversión. No sustituye a
-`steering_firmware_revision` ni permite modificar la dirección. La revisión
+Se propaga desde `SALUS_OTA_FIRMWARE_REVISION` en el perfil real. En campo
+se configuró `f1cad313` para la versión permanente el 27/12/2026. El valor
+`74f5e235` corresponde al ensayo temporal de reversión. Este permiso es independiente de
+`steering_firmware_revision` y no permite modificar la dirección. La revisión
 configurada para dirección en campo, `f16f7d09`, difiere de la observada.
 Los permisos de escritura de dirección siguen sujetos a su comprobación actual.
 
@@ -265,3 +266,10 @@ puede no haber F3. La apertura exige parada remota mantenida y las condiciones
 locales del firmware. Abrir el AP no acredita que sea posible flashear.
 En el ensayo temporal se indica `upload=blocked`. El cliente nunca transfiere
 firmware ni se ejecuta automáticamente al iniciar el servicio.
+
+Con el robot inmovilizado, la Jetson en `b649229` verificó el ciclo de apertura
+y cierre, la autenticación OTA sin imagen y la consulta de estado después de
+validar `f1cad313`. El estado final fue `AP=off`. La prueba de campo cubrió
+el controlador de esa versión y la parada mantenida. El cliente indica
+`upload=unverified` cuando se requiere comprobar la autenticación por separado.
+Ver el [registro de campo](https://github.com/Seguridad-Autonoma/ESP32_SALUS/issues/39#issuecomment-8125993581).

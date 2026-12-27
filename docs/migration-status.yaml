@@ -8,6 +8,17 @@ allowed_states:
   - parity_passed
   - hardware_validated
 components:
+  ota_window:
+    source: ESP32_SALUS UART maintenance protocol
+    target: salus_control OTA maintenance client and real bringup
+    state: ported
+    evidence:
+      - src/salus_control/README.md
+      - src/salus_control/test/test_ota_window.py
+      - src/salus_control/test/test_uart_rx.py
+    note: >-
+      Stopped robot verified with field controller b649229 and firmware f1cad313.
+      The integrated main stack and patrol performance remain unverified on hardware.
   hybrid_motion_dispatch:
     source: issue 439 CPU measurements and synchronized arbitration trials
     target: salus_navigation and salus_navigation_dispatch
