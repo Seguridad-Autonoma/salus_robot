@@ -1,0 +1,4 @@
+#!/usr/bin/env python3
+from salus_simulation.rs16_sweep import main
+
+main()

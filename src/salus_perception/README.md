@@ -9,7 +9,8 @@ La ruta operativa conserva la nube 3D localmente:
 stride 4 y alcance máximo 12 m. Es una salida diagnóstica remota: nunca será
 entrada de seguridad, Nav2 ni evidencia 3D.
 
-`/scan_3d_raw` preserva la entrada del bridge para diagnóstico y rosbag. En
+`/scan_3d_raw` conserva la nube de entrada para diagnóstico y rosbag. El
+perfil simulado `rs16` ensambla el barrido XYZIRT antes de publicarla. En
 Gazebo Fortress puede llevar un frame interno no resoluble por RViz; por eso el
 display `Raw 3D` queda apagado por defecto. `/scan_3d` normaliza ese frame a
 `lidar_link` y es la primera nube visible y canónica.

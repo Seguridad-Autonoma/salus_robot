@@ -92,6 +92,7 @@ if [[ -n ${SALUS_POLO_OUTER_DIR:-} ]]; then
            -e SALUS_POLO_OUTER_TRIAL=true)
 fi
 docker run "${outer[@]}" "${viewer[@]}" -d --name "$(basename "$d")" --network none --shm-size=1g \
+  -e SALUS_SIM_LIDAR_PROFILE="${SALUS_SIM_LIDAR_PROFILE:-light}" \
   -e SALUS_TRIAL_RVIZ="${SALUS_TRIAL_RVIZ:-true}" \
   -e SALUS_POLO_SHORT_DIRECT="${SALUS_POLO_SHORT_DIRECT:-$consolidated}" \
   -e SALUS_POLO_CONSOLIDATED="$consolidated" -e SALUS_SIM_CONTINUITY=true -e SALUS_PLANNER_CLEARANCE=true \

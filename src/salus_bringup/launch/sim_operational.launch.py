@@ -82,6 +82,8 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("adaptive_dense_horizon_m", default_value="60.0"),
         DeclareLaunchArgument("nav_goal_horizon_m", default_value="120.0"),
         DeclareLaunchArgument(
+            "sim_lidar_profile", default_value="light", choices=["light", "rs16"]),
+        DeclareLaunchArgument(
             "sim_sensor_profile",
             default_value="clean",
             choices=["clean", "independent_nominal", "degraded"],
@@ -159,6 +161,7 @@ def generate_launch_description() -> LaunchDescription:
                 "adaptive_dense_horizon_m": adaptive_dense_horizon_m,
                 "nav_goal_horizon_m": nav_goal_horizon_m,
                 "gz_args": gz_args,
+                "sim_lidar_profile": LaunchConfiguration("sim_lidar_profile"),
                 "world": LaunchConfiguration("world"),
                 "spawn_x": LaunchConfiguration("spawn_x"),
                 "spawn_y": LaunchConfiguration("spawn_y"),

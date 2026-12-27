@@ -588,7 +588,11 @@ components:
       - src/salus_simulation/launch/motion_sim.launch.py
       - tools/smoke_motion_sim.sh
       - docs/migration-evidence/intent/gpu-simulation-guard.md
-    note: Ackermann motion plus reduced GPS/LiDAR simulation are ported. Legacy A/B characterization remains pending.
+      - docs/migration-evidence/intent/rs16-gazebo.md
+      - src/salus_simulation/test/test_rs16_sweep.py
+    note: >-
+      Ackermann motion, GPS, default light LiDAR and opt-in four-sector
+      RS16 simulation are ported. Legacy A/B characterization remains pending.
   localization:
     source: navegacion_gps
     target: salus_localization
@@ -687,7 +691,7 @@ components:
       - src/salus_perception/test/test_scan_ground_filter_adapter.py
       - docs/migration-evidence/intent/rs16-profiles.md
     note: >-
-      Reduced 8-channel Gazebo model and 3D local pipeline are ported.
+      Gazebo supports 8 channels by default and an optional 16-channel XYZIRT sweep.
       Gazebo and the real launch use the native radial classifier. The WP36
       simulation compares processing time and obstacle output on the PC.
       Historical radial ground policy is wired into the real perception launch.
