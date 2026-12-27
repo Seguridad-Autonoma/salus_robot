@@ -61,6 +61,19 @@ autoridad de velocidad.
   la referencia a la orientación actual del robot, también usada como fallback
   si falta una aproximación geométrica válida. Los siguientes checkpoints
   conservan la bisectriz. Los yaws manuales siempre prevalecen.
+- En bucles con `preview_patrol_entry` (perfil `r3`) y tangentes automáticas,
+  el ejecutor puede consultar un rumbo alternativo para un punto normal.
+  En el reintento por `candidate_invalid:clearance_degraded` de un solo
+  checkpoint prueba el arco hacia el siguiente punto normal. En una entrada
+  lateral a un tramo múltiple prueba la tangente original si la regla de 60°
+  la sustituyó por el rumbo del robot. Se mantiene la comprobación inicial
+  de entrada a patrulla y se excluyen los desvíos en curso.
+  Se hace como máximo una consulta adicional por envío. Se comprueba el tramo
+  completo con `GridBased` y `/path_health/evaluate` en modo `PROBE`. Ante un
+  rechazo se mantiene la consigna habitual. El camino consultado nunca se
+  ejecuta directamente. Nav2 vuelve a planificar y validar, con los mismos
+  puntos, tolerancias de llegada y presupuesto de reintentos. Los eventos
+  `ROUTE_ENTRY_PLAN_SELECTED` y `ROUTE_ENTRY_PLAN_REJECTED` registran la decisión.
 - `/goal_pose` es entrada pública exclusiva de `nav_command_server`. El
   listener directo de RViz que Nav2 crea por defecto se remapea a
   `/nav2/internal_goal_pose`, sin productor SALUS; así una publicación no

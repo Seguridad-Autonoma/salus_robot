@@ -154,3 +154,28 @@ de parada y el resultado del recorrido se informan por separado. Las
 capturas de mapa prueban decisiones puntuales, sin demostrar repetibilidad
 en campo. Pendiente verificar en hardware. Sin cambios en las dimensiones,
 los umbrales de coste, el frenado o el contrato ROS.
+
+## Esquina de regreso · aproximación y salida en bucle
+
+La ida y el regreso cercanos al WP22 corresponden a visitas distintas.
+En la ida el 22 estaba ocupado. En el regreso se rechazó por margen la
+aproximación al 39. Al resolver el acceso, la referencia de entrada lateral
+podía provocar un giro en U al planificar el tramo conjunto 40–41.
+
+En el perfil r3 se reutiliza la consulta previa de entrada. Tras el rechazo
+por margen de un único punto automático normal, se prueba el arco hacia el
+siguiente punto normal. El rumbo intermedio también se rechazó en uno de
+los mapas. Al salir, sólo si la regla de incorporación usó el rumbo del
+robot en lugar de la tangente se consulta el tramo con la tangente.
+Se evalúa como máximo una alternativa por envío. La evaluación del camino
+completo en modo PROBE no acredita visitas ni autoriza movimiento.
+
+En Gazebo, con los dos mapas reconstruidos, dinámica pi84 y la ruta original
+en bucle sin coordinador, se acreditaron 39, 40 y 41 con separaciones mínimas
+de 0,88 m y 1,16 m. Con una caja adicional en el 40, el desvío permitió llegar
+al 41 sin acreditar el 40. Hubo varias pausas breves. En la ida se omitió
+el 22 por ocupación confirmada y se acreditó el 23. Un aviso de odometría
+a 2× motivó la repetición de la ida a 1×, que aprobó sin ese aviso.
+
+Son pruebas dirigidas de simulación. Quedan la comparación de la batería
+completa en la versión integrada y la validación en campo en #416 y #419.
