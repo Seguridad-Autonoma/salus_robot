@@ -1,5 +1,6 @@
 """Run the two RS16 perception policies on identical captured returns without ROS I/O."""
 from collections import Counter, defaultdict
+from contextlib import closing
 from functools import partial
 from pathlib import Path
 import sqlite3
@@ -82,7 +83,11 @@ def evaluate(msg, xyz, motion=None):
 
 
 def paired(file, output):
-    db = sqlite3.connect(file.resolve().as_uri() + '?mode=ro&immutable=1', uri=True)
+    with closing(sqlite3.connect(file.resolve().as_uri() + '?mode=ro&immutable=1', uri=True)) as db:
+        replay(db, output)
+
+
+def replay(db, output):
     fixed = mount(db)
     print('static TF', fixed, flush=True)
     motion, status = PointMotion(), Counter()
@@ -92,9 +97,9 @@ def paired(file, output):
     selected = {CLOUD, '/tf', '/odometry/local', '/scan_clean', '/scan', SUPPORT}
     for name, recv, msg in records(db, selected):
         if name == '/tf':
-            motion.observe(msg)
             for tf in msg.transforms:
                 if (tf.header.frame_id, tf.child_frame_id) == ('odom', 'base_footprint'):
+                    motion.observe(type(msg)(transforms=[tf]))
                     transforms.append(motion.history[-1])
             continue
         t = ns(msg.header.stamp)
@@ -102,9 +107,14 @@ def paired(file, output):
             tw = msg.twist.twist
             odom.append((t, tw.linear.x, tw.angular.z))
         elif name != CLOUD:
+            if (msg.header.frame_id != 'base_footprint' or len(msg.ranges) != 360
+                    or not np.allclose([msg.angle_min, msg.angle_increment],
+                                       [-1.5707963, .00872665], rtol=1e-6)):
+                raise ValueError(f'Unexpected scan geometry on {name}')
             stamps[name][t] = (recv, np.array(msg.ranges))
         else:
-            assert msg.header.frame_id == 'lidar_link' and msg.point_step == 26
+            if msg.header.frame_id != 'lidar_link' or msg.point_step != 26:
+                raise ValueError('Expected RS16 XYZIRT in lidar_link')
             xyz = rotate_translate_points(cloud_xyz_points(msg), **fixed)
             arrays['time'].append(t)
             arrays['input_recv'].append(recv)
@@ -121,6 +131,10 @@ def paired(file, output):
                     arrays['projected'].append(raw)
                     arrays['restored'].append(restored)
                     status[state] += 1
+    if not arrays['time'] or len(transforms) < 2 or len(odom) < 2:
+        raise ValueError('Replay requires XYZIRT clouds, odom TF and local odometry')
+    if not any(t in stamps['/scan_clean'] for t in arrays['time']):
+        raise ValueError('No matching /scan_clean stamps for XYZIRT clouds')
     for topic, key in [('/scan_clean', 'field'), ('/scan', 'raw'), (SUPPORT, 'support')]:
         print(topic, len(stamps[topic]))
         for t in arrays['time']:
@@ -129,7 +143,6 @@ def paired(file, output):
             arrays[key+'_recv'].append(recv)
     print('clouds', len(arrays['time']), 'motion', status)
     np.savez(output, tf=transforms, odom=odom, **arrays)
-    db.close()
 
 
 if __name__ == '__main__':

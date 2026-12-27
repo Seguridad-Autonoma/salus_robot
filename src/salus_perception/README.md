@@ -122,3 +122,10 @@ Consume una coincidencia por sello, marco y geometría del escaneo. Solo
 restituye la distancia original de /scan si coincide dentro de 0,1 mm.
 Si la evidencia falta o llega tarde, publica el filtrado habitual sin
 esperar. Los parámetros de limpieza personalizados deshabilitan el apoyo.
+
+### Validación del RS16
+
+Ver las [decisiones de perfil y cobertura](../../docs/migration-evidence/intent/rs16-profiles.md#cierre-de-la-etapa-rs16),
+el [informe de patrulla](../../tools/rs16_validation/PATRULLA.md) y las
+[herramientas de diagnóstico manual](../../tools/rs16_validation/README.md).
+Las herramientas se ejecutan por separado y no se instalan en los nodos ROS.

@@ -83,7 +83,7 @@ def coverage(bag):
     info = yaml.safe_load((bag / 'metadata.yaml').read_text())['rosbag2_bagfile_information']
     counts = {r['topic_metadata']['name']: r['message_count']
               for r in info['topics_with_message_count']}
-    required = '/scan_3d /scan /scan_clean /tf /tf_static /cmd_vel_final /path_health ' \
+    required = '/scan_3d /scan /scan_clean /tf /tf_static /cmd_vel_final /path_health /odometry/local ' \
                '/local_costmap/costmap_raw /global_costmap/costmap_raw /lookahead_collision_arc'
     missing = [name for name in required.split() if not counts.get(name)]
     xyzirt = False
@@ -109,9 +109,31 @@ def capture(root, duration):
         raise ValueError('Duration must be 5 to 300 seconds')
     if not root.is_dir() or not space_ok(root):
         raise RuntimeError('Need an existing state directory with at least 25 GiB free')
-    os.umask(0o077)
-    lock = (root / '.rs16-capture.lock').open('a')
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    previous = os.umask(0o077)
+    try:
+        with (root / '.rs16-capture.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            record(root, duration)
+    finally:
+        os.umask(previous)
+
+
+def stop_recorder(child):
+    # Keep a stuck recorder from continuing to fill the disk after the deadline.
+    if child.poll() is not None:
+        return
+    for sig, timeout in ((signal.SIGINT, 15), (signal.SIGTERM, 5)):
+        child.send_signal(sig)
+        try:
+            child.wait(timeout=timeout)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+    child.kill()
+    child.wait()
+
+
+def record(root, duration):
     dest = Path(tempfile.mkdtemp(prefix='rs16-429-', dir=root))
     print(dest, flush=True)
     bag = dest / 'bag'
@@ -150,13 +172,7 @@ def capture(root, duration):
         except KeyboardInterrupt:
             pass
         finally:
-            if child.poll() is None:
-                child.send_signal(signal.SIGINT)
-                try:
-                    child.wait(timeout=15)
-                except subprocess.TimeoutExpired:
-                    child.terminate()
-                    child.wait(timeout=5)
+            stop_recorder(child)
             meta.update(end=utc(), recorder_exit=child.returncode, camera_ready_end=camera_active())
             meta['video_periods'] = camera_periods(meta['start'], meta['end'])
             meta['video_covers_window'] = video_covers(

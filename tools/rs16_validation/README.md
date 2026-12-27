@@ -1,12 +1,16 @@
 # RS16 · Validación de campo de #429
 
 Estas herramientas se ejecutan a mano. No forman parte de los paquetes ROS,
-del servicio ni del arranque del robot. El análisis usa dos segmentos privados
+del servicio ni del arranque del robot. El primer análisis usa dos segmentos privados
 de la patrulla del 26/12/2026, con `enhanced` de campo en `96f1ae3`. La base
 local es `4d30cb2`. Se verificó que `path_health.py`, `scan_filters.py` y
 `nav2_core_real.yaml` coinciden entre ambas revisiones.
 
-## Resultado
+La [comparación de ambos filtros en movimiento](PATRULLA.md) usa una tercera
+captura con XYZIRT. Las [decisiones de cierre](../../docs/migration-evidence/intent/rs16-profiles.md#cierre-de-la-etapa-rs16)
+resumen las versiones, los límites y la configuración recomendada.
+
+## Reconstrucción de los tres retornos breves
 
 La geometría de los tres grupos basta para reproducir los avisos observados
 en una reconstrucción reducida. Los registros carecen de nube 3D, imagen
@@ -72,6 +76,7 @@ En un contenedor Humble sin red, con el workspace compilado y cargado, montar
 los dos archivos SQLite originales en solo lectura. Usar rutas absolutas.
 
 ```bash
+umask 077
 tools/rs16_validation/replay.sh /datos/primero.db3 /datos/segundo.db3 > /tmp/rs16.json
 python3 -B tools/rs16_validation/test_validation.py /tmp/rs16.json
 python3 -B tools/rs16_validation/test_validation.py
@@ -116,7 +121,7 @@ impreso al inicio, en el volumen persistente del servicio.
 - Se requieren 25 GiB libres al inicio. Se solicita cierre al alcanzar
   4 GiB de datos, bajar de 21 GiB libres o vencer el plazo. Son umbrales
   de parada con margen para la caché. La prioridad del grabador es reducida.
-  Ver la medición parcial de campo al final.
+  Ver la [medición parcial del grabador](PATRULLA.md).
 - Comprobar `record.log`, `window.json` y `bag/metadata.yaml`. El control de
   cierre comprueba presencia de temas y formato de una nube. Conservar también
   las capturas parciales. Analizar fuera de la Jetson los tiempos por punto,
@@ -127,21 +132,27 @@ impreso al inicio, en el volumen persistente del servicio.
   Se verificaron la detección de nube ausente, el aviso de vídeo no confirmado
   y las consultas de solo lectura a un catálogo simulado. No se probó hardware.
 
-La comparación final debe procesar las mismas nubes y TF por ambos perfiles
-y comprobar la primera detección, las marcas residuales y la liberación del
-camino. Distinguir el análisis contrafactual de la actuación observada.
-
 ## [Comparación de la patrulla de las 22:33](PATRULLA.md)
 
 La ventana de 180 s ya se capturó. No repetir la grabación para analizarla.
 En un entorno Humble aislado con el workspace compilado y cargado, desde la
 raíz del repo, usar el SQLite cerrado en solo lectura y una salida privada.
+El directorio de salida debe existir. Conservar el NPZ con los mismos permisos
+que la captura porque contiene la trayectoria. No subir ninguno de los dos.
 
 ```bash
 umask 077
 python3 -B tools/rs16_validation/paired_patrol.py /datos/bag_0.db3 /privado/patrol.npz
 python3 -B tools/rs16_validation/patrol_metrics.py /privado/patrol.npz > /privado/metrics.json
+# Solo para la grabación de referencia de las 22:33
+python3 -B tools/rs16_validation/test_validation.py /privado/metrics.json
 ```
+
+Los tiempos `*_ms`, `*_age` y `*_cpu` se expresan en milisegundos. Los
+percentiles se dan como mediana, p95, p99 y máximo. Las edades incluyen
+primero el número de muestras. Los recuentos de zona se ordenan por
+`legacy`, `enhanced`, campo emparejado y diferencia de pertenencia entre
+perfiles. Son pruebas geométricas sin proyección de frenado.
 
 Estos comandos reproducen las métricas de nubes y scans. La revisión de vídeo,
 el análisis de planes y la prueba de la capa de obstáculos son controles

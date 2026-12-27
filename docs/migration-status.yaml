@@ -690,6 +690,7 @@ components:
       - docs/migration-evidence/lidar-wp36-2026-12-18.md
       - src/salus_perception/test/test_scan_ground_filter_adapter.py
       - docs/migration-evidence/intent/rs16-profiles.md
+      - tools/rs16_validation/PATRULLA.md
     note: >-
       Gazebo supports 8 channels by default and an optional 16-channel XYZIRT sweep.
       Gazebo and the real launch use the native radial classifier. The WP36
@@ -724,6 +725,7 @@ components:
       - src/salus_hardware/launch/rs16_real.launch.py
       - src/salus_hardware/test/test_rs16_real_launch.py
       - docs/migration-evidence/intent/rs16-profiles.md
+      - tools/rs16_validation/PATRULLA.md
       - src/salus_bringup/test/test_lidar_profiles.py
       - docs/migration-evidence/intent/rs16-real-owner-contract-2026-09-03.md
     note: >-
@@ -733,8 +735,10 @@ components:
       base_link-to-lidar_link mount. The default legacy profile uses XYZI.
       The enhanced XYZIRT profile uses sensor offsets anchored to the host.
       Isolated ARM packet replay covers the driver through /scan_clean.
-      A separate field build ran enhanced during patrol. Synchronized
-      comparison in motion and transient return verification remain open in #429.
+      The enhanced field build ran during patrol. Issue 429 compared both
+      filters offline on 1598 XYZIRT clouds and investigated transient returns.
+      No exclusive enhanced stop was identified. Fewer residual marks in
+      turns and the physical origin of brief returns remain unproven.
   navigation:
     source: navegacion_gps
     target: salus_navigation
