@@ -1,11 +1,27 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
+import re
 
 from rclpy.node import Node
 
 from salus_control.control_logic import DesiredCommand
 from salus_control.sim_gazebo_backend import SimGazeboBackend
+
+
+def ota_revisions(setting: str | Path) -> tuple[bytes, ...]:
+    """Accept one installed revision and at most one update or fallback."""
+    if isinstance(setting, str):
+        return (setting.encode("ascii"),) if setting else ()
+    try:
+        with setting.open("rb") as stream:
+            data = stream.read(19)
+    except OSError:
+        return ()
+    if not re.fullmatch(rb"[0-9a-f]{8}(?: [0-9a-f]{8})?\n", data):
+        return ()
+    return tuple(data.split())
 
 
 class UartTransportBackend:
@@ -28,12 +44,17 @@ class UartTransportBackend:
             max_reverse_mps=max_reverse_mps,
         )
 
-    def enable_steering_maintenance(self, firmware_revision: str, ota_revision: str = "") -> None:
-        self._client.ota_firmware_revision = ota_revision.encode("ascii")
+    def enable_steering_maintenance(
+        self, firmware_revision: str, ota_revision: str | Path = ""
+    ) -> None:
+        self._ota_setting = ota_revision
         self._client.steering_firmware_revision = firmware_revision.encode("ascii")
         self._client.steering_maintenance_enabled = True
 
     def steering_transaction(self, ticket: int, operation: int, payload: bytes):
+        # Load only on a revision request, outside both UART threads.
+        if not ticket and operation == 11:
+            self._client.ota_revisions = ota_revisions(self._ota_setting)
         return self._client.steering_transaction(ticket, operation, payload)
 
     def start(self) -> None:
