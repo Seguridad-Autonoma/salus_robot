@@ -95,9 +95,7 @@ de rumbo absoluto de los ensayos rectos no aplica.
   10,04 s de reloj. Al agotarse el margen conservador la distancia al
   camino era 0,79 m. Se activó la protección por colisión prevista y
   terminaron tres intentos con solicitud de intervención. La huella base
-  conservó 0,16 m de separación mínima, sin medición de contacto. Conviene
-  reproducir la misma pose y el mismo camino antes de atribuir el desvío
-  a la reducción de reintentos. La saturación también aparece en pasadas
+  conservó 0,16 m de separación mínima, sin medición de contacto. La reproducción posterior se describe en la sección de elección de lado. La saturación también aparece en pasadas
   correctas y por sí sola no establece la causa.
 - El primer retraído acabó con motivo `NO_VALID_PATH` tras otro despacho.
   Se mantuvo rechazado por falta de la secuencia que acredita tránsito.
@@ -150,3 +148,91 @@ navegación y los plugins, el evaluador y la suite completa de
 `tools/test.sh` (2440 pruebas, 13 omitidas, cero fallos, autoprueba de
 smokes correcta). La evidencia corresponde al simulador. El cambio del
 servicio requiere recompilar conjuntamente sus consumidores.
+
+## Elección de lado junto al camión
+
+Dos reproducciones de los 78 puntos XY del plan fallido desde la misma
+pose terminaron en frenado, con 0,07 y 0,13 m de margen. Las orientaciones
+se reconstruyeron a partir de los puntos. El plan de control de GridBased
+pasó con 1,88 m. La S ya estaba en la trayectoria antes de liberar el
+freno. Eliminar el retardo modelado en la dirección tampoco evitó la parada.
+
+La capa de continuidad fijaba un lado a partir del frente detectado.
+En el caso fallido, siete celdas orientaron la preferencia hacia el lado
+largo del camión. La franja opuesta también rozaba una esquina inflada.
+En los 42 recortes de 9 × 9 m evaluados con esa detección fija se
+descartaron ambos pasos, incluso suponiendo libre el exterior del recorte.
+
+Desde `ab276ea`, [la preferencia de ruta](../../../src/salus_navigation_costmap/README.md#elección-del-lado-de-desvío)
+comprueba el paso paralelo antes de fijar el lado. Si ambos lados se
+descartan, el coste de preferencia es neutro en el tramo de paso.
+El máximo con el mapa maestro conserva los obstáculos y la inflación.
+Se mantienen el PID, el límite de 18° y los controles de admisión y freno.
+
+Banco `f1a90ac8` con la misma fuente del plugin y dinámica pi84 a 1×.
+El margen se mide sobre la misión completa.
+
+| Escena | RTF | Margen (m) | Veredicto |
+|---|---:|---:|---|
+| Camión | 0,910 | 0,85 | Aprobado, hasta WP4 |
+| Camión desde la pose del fallo | 0,999 | 0,91 | Aprobado, hasta WP4 |
+| Reflejado | 0,819 | 1,46 | Rechazado por espera previa, llegó a WP4 |
+| Reflejado, repetición | 0,999 | 1,25 | Aprobado, hasta WP4 |
+| Libre | 1,000 | 2,97 | Aprobado, sin omisiones ni pausas |
+| Solo izquierda libre | 0,999 | 1,09 | Aprobado, se descartó la derecha |
+| Estrecho | 0,998 | 2,44 | Cruce fallido, control de parada aprobado |
+
+Desde la pose del fallo se regeneró el mapa. En el paso hasta x = 69 m
+la demanda equivalente superó 18° durante 1,54 s frente a unos 10 s en
+el fallo. También había una pasada anterior exitosa desde esa pose con
+1,69 m de margen. El ensayo no demuestra una mejora universal de holgura.
+
+En el primer reflejado se registró `ROUTE_BLOCKED_WAITING` 0,177 s
+antes de iniciar la validación del desvío. El veredicto se conserva
+aunque llegó a WP4 sin intervención. La espera ya se había observado
+antes del cambio y no se atribuye a la carga del equipo. El control
+estrecho conserva el [bloqueo conocido](polo-bypass-handoff.md).
+
+## Validación de la rama con main
+
+El 27/12/2026 se integró localmente `main` en `f89d6f1` con los cambios de
+navegación. Se probaron las fuentes de `3116f44` y la copia de simulación
+`d90d922` que añade únicamente el modelo PI84 de banco. Misma configuración
+de patrulla a 1× y observador v4. El número de anclaje es el primer índice
+acreditado. Las pausas usan reloj de simulación.
+
+| Escena | Anclaje | RTF | Pausa en WP1 (s) | Margen (m) | Motivo de omisión | Resultado |
+|---|---:|---:|---:|---:|---|---|
+| Camión | 1 | 0,993 | 16,296 | 1,185 | PERSISTENT_APPROACH_BLOCKED | Aprobado |
+| Retraído | 0 | 0,997 | 13,104 | 1,204 | PERSISTENT_APPROACH_BLOCKED | Aprobado |
+| Cara | 0 | 0,989 | 2,940 | 0,843 | WAYPOINT_OCCUPIED | Aprobado |
+
+El camión con anclaje 1 no es una comparación directa con la referencia
+de anclaje 0. En el segundo fallo de grilla aún se circulaba a 0,52 m/s.
+La recuperación conservó sus reintentos y el corte se produjo en la
+cuarta ronda, ya en reposo. En el retraído se produjo en la segunda.
+Para cara hubo confirmación de ocupación directa sin corte anticipado.
+
+Las tres pasadas omitieron solo WP1, acreditaron una vez y en orden WP2,
+WP3 y WP4 y conservaron el rumbo solicitado de +33,51° en WP3. No hubo
+intervención, parada por colisión prevista ni giro en U ejecutado.
+Los recorridos angulares por tramo desde la liberación hasta WP2 y luego
+a WP3 y WP4 fueron 85°, 118°, 118° en camión, 64°, 72°, 117° en retraído
+y 63°, 118°, 125° en cara. Se rechazaron 19 variantes de las mismas
+trazas con créditos intactos, retirando evidencia o simulando falta
+de freno. Cara siguió exigiendo confirmación de ocupación.
+
+En PC se compilaron los 16 paquetes. En la primera ejecución aislada,
+Cyclone DDS deshabilitó multicast en la interfaz de bucle local, agotó
+los índices de participante e impidió iniciar nodos. Se repitió con el
+perfil de bucle local de Polo, sin cambiar los plazos de prueba. La
+suite completa registró 2462 pruebas, 13 omitidas y cero errores o fallos.
+Este perfil de red pertenece al contenedor de prueba. Antes de desplegar,
+recompilar el conjunto del [contrato ROS](../../decisions/0019-polo-navigation-contract.md).
+No se verificó hardware.
+
+Pasaron los smokes registrados `safety`, `integration`, `navigation` y
+`routes` en la imagen de Gazebo con las bibliotecas de reloj ROS
+(`sha256:0e95fe94250b…`). El primer intento de integración con la
+imagen local anterior falló al arrancar por falta de
+`libcontroller_server_core.so` en `/opt/salus/nav2_sim_clock`.
