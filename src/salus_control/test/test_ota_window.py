@@ -17,7 +17,7 @@ def test_radio_isolated_from_steering_and_control(op):
     assert parser.feed(reply[7:] + control) == [reply, control]
     assert decode_response(reply) == (7, op, payload)
     with pytest.raises(ValueError):
-        decode_response(reply[:-1]+bytes([reply[-1]^1]))
+        decode_response(reply[:-1] + bytes([reply[-1] ^ 1]))
 
 
 @pytest.mark.parametrize('op', [-1, 16, 31, 35, 255])

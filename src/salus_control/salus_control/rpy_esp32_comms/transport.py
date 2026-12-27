@@ -350,7 +350,9 @@ class CommsClient:
                 self._steering_compatible = False
             if operation in OTA_OPS:
                 if now >= self._ota_verified_until:
-                    raise ValueError("OTA compatibility requires a recent matching firmware revision")
+                    raise ValueError(
+                        "OTA compatibility requires a recent matching firmware revision"
+                    )
             elif operation not in (0, 11) and not self._steering_compatible:
                 raise ValueError("read steering status to verify firmware compatibility first")
             if operation in (11, STATUS) or pending is not None:
@@ -501,7 +503,8 @@ class CommsClient:
                         parser.crc_error_frames += 1
                         continue
                     with self._history_lock:
-                        rebooted = self._history.boot is not None and self._history.boot != packet[0]
+                        rebooted = (self._history.boot is not None
+                                    and self._history.boot != packet[0])
                         self._history.receive(packet, time.monotonic(), time.time())
                     if rebooted:
                         with self._steering_lock:
