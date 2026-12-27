@@ -33,7 +33,7 @@ la cámara y el intervalo UTC del grabador existente, sujeto a su propia retenci
 
 | Parámetro del grabador | Valor inicial | Unidad y rango |
 |---|---:|---|
-| `hybrid_dispatch` | false | booleano de arranque, true delega entradas pasivas a rclcpp |
+| `hybrid_dispatch` | true | booleano de arranque, false selecciona recepción Python |
 | `active_queries` | false | booleano, consultas adicionales al iniciar el nodo |
 | `segment_s` | 30 | segundos, entero positivo |
 | `pre_s` y `post_s` | 900 y 120 | segundos, enteros positivos |
@@ -225,25 +225,23 @@ prolongado. Nunca usar esta técnica para diagnosticar un grabador operativo.
 
 ## Receptor configurable
 
-El nodo usa Python por defecto. En `integration_sim.launch.py`,
-`sim_operational.launch.py` y `real_mvp.launch.py`, elegir
-`incident_hybrid_dispatch:=true` junto con `incident_recording:=true`.
-Ambos argumentos son booleanos, sin unidad, y aceptan `true` o `false`.
-Los dos comienzan en `false`. Seleccionar el receptor por sí solo deja
-apagada la grabación. Ejemplo de simulación para un turno reservado en la cola
+El grabador usa el receptor híbrido C++ por defecto. En
+`integration_sim.launch.py`, `sim_operational.launch.py` y `real_mvp.launch.py`
+la grabación sigue desactivada hasta elegir `incident_recording:=true`.
+El argumento independiente `incident_hybrid_dispatch` vale `true` al inicio.
+Ambos son booleanos, sin unidad, y aceptan `true` o `false`.
 
-```bash
-ros2 launch salus_bringup sim_operational.launch.py headless:=true \
-  incident_recording:=true incident_hybrid_dispatch:=true
-```
+| Selección | Con el lanzamiento de bringup | En el nodo independiente |
+|---|---|---|
+| Híbrido C++ | `incident_recording:=true` | `ros2 run salus_incident incident_recorder` |
+| Python | `incident_recording:=true incident_hybrid_dispatch:=false` | `ros2 run salus_incident incident_recorder --ros-args -p hybrid_dispatch:=false` |
 
-Si se ejecuta el grabador por separado, el parámetro ROS es
-`--ros-args -p hybrid_dispatch:=true`. Usar un solo grabador por directorio.
-Para volver a Python, arrancar con el mismo directorio y cambiar el valor a
-`false`. El modo es de sólo lectura durante la sesión. Verificar
-`context.hybrid_dispatch` en el manifiesto. El interruptor de navegación
-`real_hybrid_dispatch` es independiente. El script versionado de arranque
-del servicio real no habilita el grabador ni cambia de receptor.
+Usar un solo grabador por directorio. Para cambiar el receptor, cerrar el
+grabador y arrancar con el mismo directorio y el modo deseado. El parámetro
+es de sólo lectura durante la sesión. Verificar `context.hybrid_dispatch`
+en el manifiesto. Si existe una configuración explícita en `false`, se
+conserva Python. El selector de navegación `real_hybrid_dispatch` es
+independiente. El script versionado del servicio real no activa la grabación.
 
 El modo híbrido necesita la extensión de
 [salus_navigation_dispatch](../salus_navigation_dispatch/README.md).
@@ -252,10 +250,13 @@ Un único ejecutor C++ recibe los tópicos de la
 volátiles y best effort. El reloj, las consultas, los disparadores, los
 mapas, los datos persistentes y la escritura siguen en Python. Ambos
 receptores toman el sello y encolan en el mismo orden. Si la extensión
-falta, el modo solicitado falla al iniciar. Una excepción en recepción
+falta, el modo híbrido falla al iniciar. Se puede arrancar con Python. Una excepción en recepción
 detiene la captura, drena el escritor, informa el fallo y termina con error.
 Un incidente interrumpido queda parcial.
 
-Consultar las [pruebas de integridad y CPU en PC](../../tools/incident_dispatch_bench/README.md).
+En el [banco de PC y Jetson](../../tools/incident_dispatch_bench/README.md)
+el híbrido usó un 36,53 % menos de tiempo de CPU en ARM. En cinco minutos
+faltaron 2 muestras de IMU en el híbrido y 31 mensajes en Python. En diez
+minutos de carga elevada faltaron 201 muestras de IMU en el híbrido.
 La entrega DDS best effort puede perder muestras antes del encolado. El
 manifiesto por sí solo no acredita que se recibió todo lo publicado.

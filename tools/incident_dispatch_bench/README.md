@@ -30,9 +30,20 @@ INCIDENT_BENCH_SECONDS=300 tools/incident_dispatch_bench/bench.sh "$IMAGEN_LOCAL
 python3 tools/incident_dispatch_bench/compare.py "$SALIDA_LARGA"
 ```
 
-`INCIDENT_BENCH_SECONDS` admite 11 (predeterminado) o 300 segundos enteros.
-La prueba larga usa segmentos de 30 s, 176 s previos y 120 posteriores.
-Los disparos ocurren a los 177 y 177,3 s. El margen final permite sellar el
+Para elevar la carga del híbrido durante diez minutos en otro directorio
+
+```bash
+INCIDENT_BENCH_SECONDS=600 tools/incident_dispatch_bench/bench.sh "$IMAGEN_LOCAL" "$SALIDA_ESTRES" hybrid
+```
+
+`INCIDENT_BENCH_SECONDS` admite 11 (predeterminado), 300 o 600 segundos enteros.
+Los ensayos de 300 y 600 s usan segmentos de 30 s, respectivamente 176 y 476 s
+previos, y 120 posteriores. Los dos disparos ocurren un segundo después del
+intervalo previo y 300 ms más tarde. El perfil de 600 s duplica sólo las
+frecuencias de `/salus/imu/data` y `/imu/data` a 200 y 100 Hz. Publica
+373 807 mensajes en 25 tópicos, unos 623 por segundo frente a 473 en el de
+300 s. Comparar CPU únicamente entre corridas de la misma carga y duración.
+El margen final permite sellar el
 incidente antes del cierre. Se conservan los datos de referencia en memoria
 sólo para el cotejo en el banco. No usar estas cifras para dimensionar RAM.
 
@@ -160,8 +171,109 @@ persistentes. No se combinaron tramos de ejecuciones distintas.
 También se comprobó el cierre por señal durante la captura, la conservación de
 ambos mensajes de prueba en un incidente parcial y el reinicio sobre el mismo
 directorio en los dos modos. La prueba aparte de 17 minutos de sellos sintéticos
-usa Python e inyección directa. No mide tráfico DDS durante 17 minutos.
+usó inyección directa en Python. El ensayo actual comprueba además el modo
+predeterminado y cierra ambos hilos. No mide tráfico DDS durante 17 minutos.
 
 El ensayo largo usa 25 tópicos, reloj del sistema y consultas desactivadas.
 No demuestra que DDS entregue todas las muestras bajo cualquier carga, que
 se reduzcan las frenadas ni que el ahorro sea el mismo en ARM.
+
+## Jetson Orin estacionada · #455 · 27/12/2026
+
+Se fijaron como criterios un ahorro de al menos 25 % de CPU del proceso,
+cero mensajes perdidos, disparadores correctos, SQLite íntegro, reproducción,
+cierre y reinicio. Ambos modos incumplieron el criterio de cero pérdidas.
+Tras revisar los resultados, el operador eligió el híbrido por defecto por su
+menor consumo y las menores pérdidas en la comparación de 300 s. Python
+sigue disponible mediante [selección explícita](../../src/salus_incident/README.md#receptor-configurable).
+La decisión no implica que se hayan resuelto los huecos de IMU.
+
+### Método
+
+- Grabador de `e911223` y generador de 300 s de esa revisión. El perfil de
+  600 s en `8e18a85` cambia sólo el banco. La extensión se compiló en ARM
+  con un trabajo, en Release. Se reutilizó una copia independiente de las
+  interfaces del banco de #439 con árbol Git `de4e7573`.
+- Humble, Cyclone DDS, dominio 92, red externa desactivada, IPC privado,
+  sin dispositivos físicos ni socket Docker. Imagen `3601eeb4be47`, prioridad
+  de E/S ociosa, seis CPU disponibles, peso Docker 128, 1536 MiB de memoria.
+  Todos los hilos del grabador corrieron con nice 10. El servicio real siguió
+  activo en `ce29f60` sin reiniciarse. Se compartieron recursos físicos.
+- Se tomaron los archivos sellados del banco y se reabrieron en la PC. El
+  verificador estricto rechaza diferencias entre lo programado y lo recibido.
+  En el diagnóstico de las capturas rechazadas se compararon además el
+  sello, tópico, tipo, secuencia y SHA-256 de cada entrada de la cola con
+  las filas originales, separando las bases de rotación. Se contrastaron los
+  manifiestos y se ensambló y releyó cada incidente hasta su corte temporal.
+  Un recuento correcto desde la cola no garantiza entrega completa por DDS.
+
+### Resultados
+
+| Modo | CPU del proceso (s) | % de un núcleo | Recibidos / publicados | Faltantes | Estado del incidente |
+|---|---:|---:|---:|---:|---|
+| Python, 300 s | 141,439 | 46,99 | 141 876 / 141 907 | 31 | parcial |
+| Híbrido, 300 s | 89,777 | 29,80 | 141 905 / 141 907 | 2 | disponible |
+| Híbrido, 600 s a 623 mensajes/s | 210,343 | 34,98 | 373 606 / 373 807 | 201 | disponible |
+
+Con el mismo tráfico programado durante 300 s, el híbrido consumió
+**36,53 % menos tiempo de CPU** del proceso. Fue una pareja secuencial
+Python e híbrido con distintas pérdidas y carga de fondo variable. El valor
+es orientativo. No equivale a una comparación de dos capturas completas
+ni a un ahorro equivalente en la CPU de toda la Jetson.
+
+- Python perdió el mapa local inicial, 24 muestras de `/salus/imu/data` y
+  una de cada uno de los siguientes tópicos, `/imu/data`, las tres
+  odometrías, `/tf` y `/cmd_vel`. Los 1199 parches locales se recibieron,
+  pero quedaron sin base. De ellos 1187 pertenecían a la ventana archivada.
+- En los 300 s del híbrido faltaron dos mensajes de `/salus/imu/data`,
+  programados a los 65,930 y 65,940 s. Se conservaron las tres odometrías
+  completas. El manifiesto figuró disponible. Su cobertura y sus contadores
+  de cola no detectan todos los huecos anteriores a la recepción.
+- En los 600 s del híbrido faltaron 177 mensajes de `/salus/imu/data` y
+  24 de `/imu/data`. Llegaron las 30 000 muestras de cada odometría y de
+  TF. El mayor intervalo entre recepciones de odometría local fue 121,5 ms,
+  aunque sus sellos sintéticos avanzaban en pasos de 20 ms.
+
+Los 43 archivos SQLite pasaron `PRAGMA integrity_check`. En ninguna variante
+hubo descartes de cola ni diferencias entre las entradas recibidas y las
+filas originales de SQLite. Se recuperaron 140 497, 140 533 y 371 837 filas
+respectivamente en las ventanas de incidente, con sus bases adicionales.
+Los tres manifiestos agruparon `PREDICTED_COLLISION` y `NO_VALID_PATH`. Los
+tres fallaron el control estricto contra las publicaciones programadas.
+Ambos receptores pasaron en ARM la interrupción por señal, recuperación de
+los datos del incidente parcial y reinicio sobre el mismo directorio aislado.
+
+### Coincidencia temporal con #439
+
+Tras observar pérdidas de IMU alrededor del segundo 19 en ambas pruebas
+de 300 s, se muestreó CPU por PID cada 250 ms durante parte de la prueba
+elevada. Se usó la suma de tiempo de usuario y sistema de los procesos
+`dockerd` y `containerd`, excluyendo `containerd-shim`. Entre 19:22:27,745 y
+19:31:18,492 UTC hubo ocho picos separados por un minuto, con un máximo
+combinado de 1,48 núcleos. Se observaron también esperas del planificador
+mediante `schedstat` en los hilos del banco cada 200 ms.
+
+Para alinear el tráfico se sumó el desplazamiento programado de cada muestra
+al instante de creación de la señal de inicio del banco. Es una aproximación
+al horario de emisión, sin medición individual de la llamada a DDS.
+
+| Intervalos por CPU conjunta | Duración observada | IMU programadas | Faltantes |
+|---|---:|---:|---:|
+| Al menos 25 % de un núcleo | 4,00 s | 1202 | 159 |
+| Resto del cruce con el tráfico | 521,63 s aprox. | 156 487 | 20 |
+
+El umbral se eligió para describir los picos observados. Las primeras 22
+pérdidas quedaron fuera de la medición por PID. Al desplazar la alineación
+10 ms en ambos sentidos se mantienen las 159 coincidencias. En las ventanas
+del segundo 18,8 al 19,6, la espera media acumulada del hilo de mayor TID
+del grabador pasó de 39 a 66 ms por muestra de 200 ms. La medida suma todos
+los intervalos en que ese hilo estuvo listo y esperando CPU. En la corrida larga,
+`RcvbufErrors` de UDP permaneció en 21 tras el arranque. Los errores de
+datagrama no cuentan mensajes ROS perdidos.
+
+El ensayo no aísla la causa. Compiten también el publicador, los hilos de
+recepción y escritura y la carga ordinaria de la Jetson. No se reprodujo
+una frenada. El siguiente paso es cruzar el instante efectivo de publicación
+con la llegada al callback y la espera de CPU, y contrastar la misma carga
+con y sin el pico en un entorno controlado. Conservar el watchdog y los
+criterios de integridad.

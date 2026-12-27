@@ -12,14 +12,15 @@ from launch_ros.utilities import evaluate_parameters
 
 
 @pytest.mark.parametrize("profile", ["real_mvp", "integration_sim", "sim_operational"])
-@pytest.mark.parametrize("enabled", [False, True])
-def test_recorder_dispatch_is_opt_in_and_independent(profile, enabled):
+@pytest.mark.parametrize("override", [None, "true", "false"])
+def test_recorder_defaults_to_hybrid_independently_of_recording(profile, override):
     path = Path(__file__).parents[1] / "launch" / f"{profile}.launch.py"
     actions = runpy.run_path(str(path))["generate_launch_description"]().entities
     ctx = LaunchContext()
     key = "incident_hybrid_dispatch"
-    if enabled:
-        ctx.launch_configurations[key] = "true"
+    enabled = override != "false"
+    if override is not None:
+        ctx.launch_configurations[key] = override
     for arg in actions:
         if isinstance(arg, DeclareLaunchArgument) and (
             arg.name.startswith("incident_") or arg.name == "use_sim_time"

@@ -20,7 +20,20 @@ def context(tmp_path, request):
     rclpy.shutdown()
 
 
-def test_default_does_not_load_cpp_or_switch_while_recording(context, monkeypatch):
+def test_hybrid_is_default_and_stops_with_writer(context):
+    node = Recorder()
+    try:
+        assert isinstance(node.receiver, NativeReceiver)
+        assert node.receiver.thread.is_alive()
+        assert node.capture_context()["hybrid_dispatch"] is True
+    finally:
+        node.close()
+        node.destroy_node()
+    assert not node.receiver.thread.is_alive() and not node.worker.is_alive()
+
+
+@pytest.mark.parametrize("context", [["-p", "hybrid_dispatch:=false"]], indirect=True)
+def test_python_does_not_load_cpp_or_switch_while_recording(context, monkeypatch):
     monkeypatch.setitem(sys.modules, "salus_navigation_dispatch", None)
     node = Recorder()
     try:
@@ -36,7 +49,7 @@ def test_default_does_not_load_cpp_or_switch_while_recording(context, monkeypatc
 HYBRID = ["-p", "hybrid_dispatch:=true"]
 
 
-@pytest.mark.parametrize("context", [HYBRID], indirect=True)
+@pytest.mark.parametrize("context", [[], HYBRID], indirect=True)
 def test_missing_extension_fails_before_starting_writer(context, monkeypatch):
     start = Mock()
     monkeypatch.setattr("salus_incident.recorder.Thread.start", start)

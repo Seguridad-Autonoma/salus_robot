@@ -35,7 +35,7 @@ def generate_launch_description() -> LaunchDescription:
             "patrol_turn_profile", default_value="standard", choices=["standard", "r3"],
         ),
         DeclareLaunchArgument("incident_active_queries", default_value="false"),
-        DeclareLaunchArgument("incident_hybrid_dispatch", default_value="false",
+        DeclareLaunchArgument("incident_hybrid_dispatch", default_value="true",
                               choices=["false", "true"]),
         DeclareLaunchArgument("incident_recording", default_value="false"),
         DeclareLaunchArgument("incident_costmap_max_hz", default_value="0.5"),

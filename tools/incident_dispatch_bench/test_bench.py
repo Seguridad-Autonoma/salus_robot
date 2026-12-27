@@ -73,7 +73,9 @@ def test_installed_recorder_terminates_during_incident(tmp_path, hybrid):
     rclpy.init(args=[])
     peer = rclpy.create_node("late_peer", enable_rosout=False)
     args = [str(script), "--ros-args", "-p", f"root:={tmp_path}", "-p",
-            "minimum_free_bytes:=1", "-p", f"hybrid_dispatch:={str(hybrid).lower()}"]
+            "minimum_free_bytes:=1"]
+    if not hybrid:
+        args.extend(["-p", "hybrid_dispatch:=false"])
 
     def wait_for(predicate):
         end = time.monotonic() + 8
@@ -116,3 +118,32 @@ def test_installed_recorder_terminates_during_incident(tmp_path, hybrid):
             child.wait(timeout=5)
         peer.destroy_node()
         rclpy.shutdown()
+
+
+def test_stress_workload_increases_both_imu_rates_and_seals_the_incident():
+    from collections import Counter
+    from traffic import WINDOWS, schedule
+
+    segment, pre, post = WINDOWS[600]
+    events = schedule(600)
+    counts = Counter(name for _, name, _ in events)
+    assert len(counts) == 25 and len(events) == 373807
+    assert counts["/salus/imu/data"] == 600 * 200
+    assert counts["/imu/data"] == 600 * 100
+    assert counts["/odometry/local"] == 600 * 50
+    trigger, = [ms for ms, topic, _ in events if topic == "/controller_server/path_events"]
+    assert 0 < trigger - 1000 * pre < segment * 1000
+    assert trigger + post * 1000 < events[-1][0] < 600000
+
+
+def test_loss_before_writer_is_attributed_even_with_equal_totals(copy_of_trial):
+    path = copy_of_trial / "queue.jsonl"
+    lines = path.read_text().splitlines()
+    first = json.loads(lines[0])
+    missing = first[1]
+    first[1] = "/unexpected"
+    lines[0] = json.dumps(first)
+    path.write_text("\n".join(lines))
+    with pytest.raises(AssertionError, match="Before SQLite") as failure:
+        validate(copy_of_trial)
+    assert missing in str(failure.value) and "/unexpected" in str(failure.value)

@@ -8,7 +8,7 @@ El propietario resuelve los nombres antes de entregarlos. Los receptores utiliza
 
 Antes de destruir el nodo se detienen y esperan los hilos nativos y se liberan las referencias a los callbacks. En navegación, una excepción se entrega al árbitro para enclavar un freno de seguridad. Ver [evidencia y límites](../../docs/migration-evidence/intent/nav-hybrid-dispatch.md).
 
-El [grabador de incidentes](../salus_incident/README.md) usa la fábrica
+El [grabador de incidentes](../salus_incident/README.md) usa por defecto la fábrica
 `raw_dispatcher("incident")` en su propio proceso. El contexto y el ejecutor
 son independientes de navegación. El grabador resuelve los nombres y conserva
 la política de suscripción, el reloj, los disparadores y el cierre. Sólo usa

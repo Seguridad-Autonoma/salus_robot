@@ -117,11 +117,11 @@ de energía. Sin validación física.
 - El ensayo sintético de 17 minutos completó captura y replay. El smoke
   web validó la composición con la grabación opcional desactivada.
 
-## Recepción híbrida opcional · #452
+## Recepción híbrida · #452 y #455
 
 Reducir el coste de recibir mensajes frecuentes sin alterar las condiciones
 de disparo, las cuotas, los mapas, los límites de memoria ni los comandos.
-Python sigue siendo el valor inicial. El grabador puede delegar sus entradas
+El grabador delega por defecto sus entradas
 opacas a un ejecutor rclcpp independiente del árbitro. El orden protegido
 incluye los sellos de las respuestas de planificación. Un fallo del lector
 señala la pérdida y termina el grabador tras drenar la cola. La selección se
@@ -131,4 +131,11 @@ El [banco aislado](../../../tools/incident_dispatch_bench/README.md) contrasta
 el flujo sintético conocido con las filas SQLite y el bag reconstruido.
 Las pruebas cubren además descubrimiento tardío, cambios de reloj, contención
 SQLite, interrupción y reinicio. El servicio de campo conserva su configuración.
-Queda pendiente la validación en ARM.
+El [ensayo ARM de #455](../../../tools/incident_dispatch_bench/README.md)
+mostró pérdidas anteriores a la cola en ambos modos. En 300 segundos el
+híbrido redujo el tiempo de CPU un 36,53 % y perdió 2 mensajes frente a 31
+en Python. El operador eligió el híbrido como receptor predeterminado con
+esas limitaciones documentadas. El criterio inicial de cero pérdidas sigue
+sin cumplirse. La grabación conserva su habilitación independiente.
+Seleccionar Python al arrancar con `incident_hybrid_dispatch:=false` en
+bringup o `hybrid_dispatch:=false` en el nodo.

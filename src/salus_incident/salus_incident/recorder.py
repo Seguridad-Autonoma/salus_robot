@@ -179,7 +179,7 @@ class Recorder(Node):
         # Do not start either worker until configuration and native loading succeed.
         self.arrival = RLock()
         hybrid = self.declare_parameter(
-            "hybrid_dispatch", False, ParameterDescriptor(read_only=True),
+            "hybrid_dispatch", True, ParameterDescriptor(read_only=True),
         ).value
         self.receiver = NativeReceiver(self.reception_failed) if hybrid else None
         self.worker = Thread(target=self.run_guarded, name="incident-sqlite-writer")

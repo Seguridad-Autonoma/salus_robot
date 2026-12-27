@@ -50,7 +50,7 @@ def generate_launch_description() -> LaunchDescription:
         OpaqueFunction(function=validate_real_dispatch),
         DeclareLaunchArgument("patrol_recovery", default_value="false",
                               choices=["false", "true"]),
-        DeclareLaunchArgument("incident_hybrid_dispatch", default_value="false",
+        DeclareLaunchArgument("incident_hybrid_dispatch", default_value="true",
                               choices=["false", "true"]),
         DeclareLaunchArgument("incident_recording", default_value="false"),
         DeclareLaunchArgument("gnss_guard_mode", default_value="off"),

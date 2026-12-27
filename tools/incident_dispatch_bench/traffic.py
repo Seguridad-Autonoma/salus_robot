@@ -23,9 +23,10 @@ from tf2_msgs.msg import TFMessage
 from isolation import require_isolation
 
 SECONDS = int(os.environ.get("INCIDENT_BENCH_SECONDS", "11"))
-if SECONDS not in (11, 300):
-    raise ValueError("Choose 11 or 300 seconds")
-SEGMENT, PRE, POST = (3, 6, 2) if SECONDS == 11 else (30, 176, 120)
+WINDOWS = {11: (3, 6, 2), 300: (30, 176, 120), 600: (30, 476, 120)}
+if SECONDS not in WINDOWS:
+    raise ValueError("Choose 11, 300 or 600 seconds")
+SEGMENT, PRE, POST = WINDOWS[SECONDS]
 NS = 10**9
 LOCAL = "/local_costmap/costmap"
 
@@ -66,15 +67,19 @@ def schedule(seconds=SECONDS):
         add(20 + i, topic, path)
     add(50, "/nav_command_server/events", NavEvent(
         code="PATROL_MISSION_STARTED", details=[KeyValue(key="mission_id", value="bench")]))
-    trigger_ms = (7 if seconds == 11 else 177) * 1000
+    trigger_ms = (WINDOWS[seconds][1] + 1) * 1000
     add(trigger_ms, "/controller_server/path_events", ControllerPathEvent(
         kind=ControllerPathEvent.COLLISION_PREDICTED, plan_sequence=2))
     add(trigger_ms + 300, "/nav_command_server/events", NavEvent(
         code="ROUTE_BLOCKED_WAITING", details=[KeyValue(key="reason", value="NO_VALID_PATH")]))
     for t in range(0, seconds * 1000, 10):
         add(t, "/salus/imu/data", Imu())
-        if t % 20 == 0:
+        if seconds == 600:
+            # Stress the two existing IMU readers at 200 and 100 Hz.
+            add(t+5, "/salus/imu/data", Imu())
+        if t % 20 == 0 or seconds == 600:
             add(t+1, "/imu/data", Imu())
+        if t % 20 == 0:
             for j, suffix in enumerate(("local", "local_global", "global")):
                 odom = Odometry(child_frame_id="base_footprint")
                 odom.pose.pose.position.x = t / 1000

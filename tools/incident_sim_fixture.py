@@ -84,8 +84,7 @@ def run(root):
             time.sleep(.01)
         time.sleep(.4)
     finally:
-        node.stopping.set()
-        node.worker.join()
+        node.close()
         node.destroy_node()
         rclpy.shutdown()
 
@@ -93,6 +92,7 @@ def run(root):
     assert len(paths) == 1, paths
     manifest = json.loads(paths[0].read_text())
     assert manifest["status"] == "available", manifest
+    assert manifest["context"]["hybrid_dispatch"] is True
     assert [item["reason"] for item in manifest["triggers"]] == [
         "STEERING_CURVATURE_JUMP", "PREDICTED_COLLISION",
     ]
