@@ -262,3 +262,59 @@ Correlacionar sellos de sensor, salida del EKF, toma DDS, callback y
 decisión con esperas por hilo. Registrar la salida efectiva por causa y
 repetir la inyección de pérdida. Pendientes la suite global, el smoke en
 Gazebo y la validación de campo por separado.
+
+### Testigos del EKF y ensayo con ARM64 emulado
+
+El [lector de segmentos y el protocolo de comparación](../tools/experiments/odometry_latency/README.md)
+permiten verificar el efecto de la carga al detener el robot. El reposo
+sirve de referencia. Para la comparación causal se necesita la misma carga
+de patrulla en ambas condiciones.
+
+En las dos copias del 26/12 se contaron 15 huecos de sello local mayores
+de 100 ms. En seis había evidencia intermedia de otro tópico. En el de
+179,92 ms, segundo Unix 1798329365, aparecieron dos sellos intermedios
+del retransmisor y otros dos de TF. El EKF sí produjo odometría dentro de
+ese intervalo. En el de 240,78 ms, segundo 1798329650, ninguno de los dos
+aportó sellos intermedios. Las dos entradas IMU grabadas dentro de ese
+hueco no demuestran cuándo las procesó el EKF. Los tres tópicos comparten
+grabador. No interpretar un hueco común como prueba de silencio del EKF.
+
+En la PC, QEMU user ejecutó el binario ARM64 de robot_localization 3.5.5
+con el YAML local de campo, entradas sintéticas de ruedas a 20 Hz y de
+IMU a 10 Hz. Árbitro y lector testigo en x86 con ejecutores separados,
+Cyclone DDS en loopback sin red externa, salida de mando interceptada.
+
+Se hicieron 40 bloques con cuatro condiciones, primero en orden fijo y
+después barajado con semilla 439. Ventanas de 1 s sin consultas añadidas o
+con GET de info e inventario de imágenes al Docker de la PC. En las otras
+dos ventanas se pausó 340 ms únicamente el proceso de prueba del EKF o el
+hilo que recibe odometría en el árbitro. Se dejaron 300 ms de recuperación
+después de cada ventana.
+
+| Condición | Ventanas con freno | Órdenes al 100 % dentro de las ventanas | Testigo más reciente que el árbitro al primer fallo |
+|---|---:|---:|---:|
+| Sin GET añadido | 0/40 | 0 | — |
+| Con GET | 0/40 | 0 | — |
+| EKF pausado | 40/40 | 253 | 0/40 |
+| Receptor pausado | 40/40 | 180 | 40/40 |
+
+La mediana de edad al primer fallo fue de 263,61 ms al pausar el EKF y
+263,15 ms al pausar el receptor. La edad mediana de la última muestra
+del testigo en esos instantes fue de 263,63 y 63,01 ms respectivamente.
+La distinción depende de observar lo que ya había recibido el testigo
+**antes** de cada decisión. Un sello anterior registrado después no basta.
+
+| Medida en ms (p50 / p95 / p99 / máximo) | Sin GET añadido | Con GET |
+|---|---|---|
+| Sello de entrada → publicación DDS del EKF | 19,49 / 36,13 / 36,82 / 38,92 | 19,43 / 36,16 / 36,71 / 37,21 |
+| Publicación → toma RMW | 0,92 / 2,09 / 3,15 / 4,73 | 0,93 / 2,09 / 3,12 / 4,49 |
+| Toma → callback | 0,03 / 0,06 / 0,07 / 0,49 | 0,03 / 0,06 / 0,07 / 0,55 |
+| Edad al decidir | 43,13 / 64,43 / 65,58 / 75,02 | 43,15 / 64,49 / 65,62 / 74,58 |
+
+Se emparejaron con entradas sintéticas los 1017 y 989 sellos recibidos.
+La recepción DDS no aportó timestamp. Las 40 peticiones terminaron en
+su ventana (mediana 97,49 ms). La mediana de espera del hilo del ejecutor
+fue de 0,79 y 1,03 ms/s, muy inferior a la observada en patrulla. Los
+hilos, la carga, la cadencia y la plataforma no son equivalentes a campo.
+Las pausas comprueban la capacidad de distinguir fallos. La atribución del
+evento del 26/12 a Docker sigue abierta.
