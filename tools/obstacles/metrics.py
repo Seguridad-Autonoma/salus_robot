@@ -211,8 +211,9 @@ def analyze(c, rows):
     if result=='éxito' and c['id'].startswith(('camion','ancho')) and (not side or min(side)<=0 or abs(truth[-1][2])>1):
         result='fallo de navegación'
     for t,k,d,s in events:
-        if k == 'ROUTE_CHECKPOINT_SKIPPED' and (d.get('reason_code')!='WAYPOINT_OCCUPIED'
-                                                or c['id'] in ('medio','libre','doble','estrecho')):
+        if (k == 'ROUTE_CHECKPOINT_SKIPPED' and not extra.get('transit')
+                and (d.get('reason_code') != 'WAYPOINT_OCCUPIED'
+                     or c['id'] in ('medio','libre','doble','estrecho'))):
             result='fallo de navegación'
     if c.get('corner') and c['boxes'] and result == 'éxito':
         confirmation = [t for t,k,d,s in events if k == 'ROUTE_CHECKPOINT_OCCUPIED'

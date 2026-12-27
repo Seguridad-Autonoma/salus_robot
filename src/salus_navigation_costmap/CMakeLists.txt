@@ -34,6 +34,9 @@ pluginlib_export_plugin_description_file(nav2_costmap_2d vector_keepout_layer.xm
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_detour test/test_detour.cpp)
+  target_include_directories(test_detour PRIVATE src)
+  ament_target_dependencies(test_detour nav2_costmap_2d)
   ament_add_gtest(test_clearance_plugin test/test_clearance_plugin.cpp)
   ament_target_dependencies(test_clearance_plugin nav2_core nav2_costmap_2d lifecycle_msgs pluginlib)
   ament_add_gtest(test_planner_clearance_costs test/test_planner_clearance_costs.cpp src/planner_clearance_costs.cpp)

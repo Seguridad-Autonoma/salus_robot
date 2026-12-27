@@ -25,6 +25,8 @@ plans = {}
 accepted = None
 preview = None
 last_scan = -1
+odom = None
+aborted = None
 
 
 def stamp(s):
@@ -116,9 +118,13 @@ def plan(m):
 
 
 def event(m):
-    global adoption, preview
+    global adoption, preview, aborted
     details = {v.key: v.value for v in m.details}
     log('event', m.code, details, stamp(m.stamp))
+    if m.code == 'GOAL_RESULT_ABORTED' and details.get('failure_code') == 'NO_VALID_PATH':
+        aborted = stamp(m.stamp)
+    elif m.code == 'GOAL_REQUESTED':
+        aborted = None
     if pending == 'wp2' and m.code == 'ROUTE_CHECKPOINT_REACHED' and details.get('input_index') == '3':
         change()
     if details.get('input_index') == '2':
@@ -150,14 +156,42 @@ def scan(m):
     log('scan', t, m.header.frame_id, hits)
 
 
+def global_pose(m):
+    global odom
+    p = m.pose.pose.position
+    odom = (p.x, p.y, stamp(m.header.stamp))
+    log('odom', *odom)
+
+
+def observe_approach(m):
+    # Independent of the executor's decision. Each abort starts new evidence.
+    if aborted is None or m.header.frame_id != 'map':
+        return
+    grid = costmap_view_from_message(m)
+    t = now()
+    if not (odom and 0 <= t-odom[2] <= .5 and aborted < grid.stamp_s and 0 <= t-grid.stamp_s < 1):
+        log('wp1_approach', grid.stamp_s, False)
+        return
+    approach.observe(aborted, approach_point(wp1, odom), grid, received_at=t)
+    log('wp1_approach', grid.stamp_s, approach.ready_for_preview(aborted, now=t))
+
+
 def sub(kind, topic, callback):
     node.create_subscription(kind, topic, callback, qos_profile_sensor_data)
 
 
 sub(Odometry, '/simulation/ground_truth', pose)
 sub(Odometry, '/odometry/local', lambda m: log('odom_local', stamp(m.header.stamp)))
-sub(Odometry, '/odometry/global', lambda m: log('odom', m.pose.pose.position.x,
-                                              m.pose.pose.position.y, stamp(m.header.stamp)))
+sub(Odometry, '/odometry/global', global_pose)
+if case.get('reentry') in ('camion', 'retraido'):
+    from nav2_msgs.msg import Costmap
+    from salus_navigation.blocked_waypoint import WaypointOccupancy, approach_point
+    from salus_navigation.path_health import costmap_view_from_message
+    from salus_navigation.route_model import RouteWaypoint
+    x, y = case['route'][2]
+    wp1 = RouteWaypoint(0., 0., 0., 2, map_x=x, map_y=y)
+    approach = WaypointOccupancy()
+    sub(Costmap, '/global_costmap/costmap_raw', observe_approach)
 sub(Plan, '/plan', plan)
 if case.get('reentry'):
     sub(ControllerPathEvent, '/controller_server/path_events',
@@ -176,5 +210,5 @@ for topic in ('/cmd_vel', '/cmd_vel_safe'):
 sub(CmdVelFinal, '/cmd_vel_final', lambda m: log('final', m.twist.linear.x, m.brake_pct, m.source))
 sub(DriveTelemetry, '/controller/drive_telemetry',
     lambda m: log('drive', m.speed_mps_measured, m.steer_deg_measured, m.brake_applied_pct))
-log('observer_version', 3)
+log('observer_version', 4)
 rclpy.spin(node)

@@ -45,13 +45,16 @@
       </GuardedPipeline>
       <ReactiveFallback name="RecoveryFallback">
         <GoalUpdated/>
-        <RoundRobin name="RecoveryActions">
-          <Sequence name="ClearCostmaps">
-            <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap" server_timeout="5000"/>
-            <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap" server_timeout="5000"/>
-          </Sequence>
-          <Wait wait_duration="2"/>
-        </RoundRobin>
+        <Sequence name="CheckBeforeRecovery">
+          <ShouldRetryPlanning goals="{goals}"/>
+          <RoundRobin name="RecoveryActions">
+            <Sequence name="ClearCostmaps">
+              <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap" server_timeout="5000"/>
+              <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap" server_timeout="5000"/>
+            </Sequence>
+            <Wait wait_duration="2"/>
+          </RoundRobin>
+        </Sequence>
       </ReactiveFallback>
     </GuardedRecovery>
   </BehaviorTree>

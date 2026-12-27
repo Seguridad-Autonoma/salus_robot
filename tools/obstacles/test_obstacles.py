@@ -231,3 +231,34 @@ class Tests(unittest.TestCase):
         self.assertEqual(r['plans_wp3'][0]['map_deg'],-84.375)
         self.assertEqual(r['wp2_pose'],[0.,0.,-90.,0])
         self.assertFalse(summarize(c,events[1:],rows,[1,3],[2],[(4,0,0,0,0)],[])['bypass'])
+
+    def test_wp1_transit_requires_new_evidence_and_protected_successor(self):
+        from reentry import summarize, verdict
+        c = case('reingreso_wp2_camion')
+        cause = 'PERSISTENT_APPROACH_BLOCKED'
+        def visit(reason):
+            return dict(input_index='2', next_input_index='3', reason_code=reason,
+                        path_health_reason='path_healthy', path_health_state='0')
+        events = [(t,k,d,t) for t,k,d in [
+            (1,'GOAL_RESULT_ABORTED',dict(failure_code='NO_VALID_PATH')),
+            (3,'WAYPOINT_BYPASS_PREVIEW_STARTED',visit('NO_VALID_PATH')),
+            (3.1,'ROUTE_CHUNK_DISPATCHED',dict(input_indices='[3]', yaws_deg='[30]')),
+            (4,'COLLISION_HOLD_RELEASED',dict(waypoint_hold_id='hold')),
+            (4,'WAYPOINT_BYPASS_PREVIEW_ACCEPTED',visit(cause)),
+            (9,'ROUTE_CHECKPOINT_SKIPPED',visit(cause)),
+            (9,'ROUTE_CHECKPOINT_REACHED',dict(input_index='3'))]]
+        rows = [(2.9,0,'wp1_approach',2.8,True), (3.2,0,'final',0,100,3),
+                (3.5,0,'health','path_healthy',.1)]
+        def score(e=events, r=rows, scene=c):
+            ids=[1,3,4,5]
+            info = summarize(scene,e,r,ids,[2],[(9,74.59,-8.73,0,0)],[])
+            self.assertFalse(info['bypass'])
+            return verdict(scene,info,ids,True,False,[],False,[2])
+        self.assertEqual(score(),'éxito')
+        for i in range(len(events)):
+            self.assertEqual(score(e=events[:i]+events[i+1:]),'fallo de navegación')
+        for i in range(len(rows)):
+            self.assertEqual(score(r=rows[:i]+rows[i+1:]),'fallo de navegación')
+        for bad in [(2.9,0,'wp1_approach',.9,True),(2.9,0,'wp1_approach',2.8,False)]:
+            self.assertEqual(score(r=[bad]+rows[1:]),'fallo de navegación')
+        self.assertEqual(score(scene=case('reingreso_wp2_cara')),'fallo de navegación')

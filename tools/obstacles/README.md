@@ -271,7 +271,7 @@ Para reproducir el recorte privado usar `SALUS_POLO_LOCAL="$out/polo.json" bash 
 
 - El margen principal usa la envolvente rectangular conservadora del chasis y las ruedas a cualquier giro permitido, x entre −0,24 y 1,194 m, y entre ±0,565 m. Batalla 0,94 m, vía 0,75 m, radio de rueda 0,24 m, ancho 0,16 m, tope 30°. Se guardan también el polígono Nav2 y su expansión de 0,05 m. Es distancia muestreada sobre pose física, sin sensor de contacto. Un cruce de envolvente impide declarar éxito. No se infiere ausencia de contacto entre muestras. No se cargan zonas prohibidas adicionales.
 - Tiempo y distancia desde el primer |v| ≥ 0,1 m/s hasta la última muestra de Gazebo. Pausas de |v| < 0,05 durante al menos 0,5 s sin unir huecos mayores de 0,25 s. Incluye la transición posterior a P3 hasta el apagado. El RTF efectivo divide tiempo de simulación por pared en esa ventana. Un giro de retorno marca cos(yaw) < −0,7. Las inversiones de dirección excluyen ±3°, los cruces del eje excluyen ±0,5 m. La reincorporación mide el primer regreso a ±0,5 m tras la caja respecto al eje inicial. Indicadores descriptivos, especialmente en rutas no rectas.
-- El cierre exige bloqueo observado, al menos cinco segundos sin desplazamiento apreciable al final, cobertura de señales y ausencia de intersección. Una pausa de seguridad no falla el caso. Los eventos distinguen una solicitud de replanificación de su aceptación. Una omisión sólo es admisible por ocupación y no acredita el punto. La revisión visual complementa los criterios automáticos, en particular anticipación, persistencia y espera evitable.
+- El cierre exige bloqueo observado, al menos cinco segundos sin desplazamiento apreciable al final, cobertura de señales y ausencia de intersección. Una pausa de seguridad no falla el caso. Los eventos distinguen una solicitud de replanificación de su aceptación. Una omisión requiere la evidencia específica del caso y no acredita el punto. La revisión visual complementa los criterios automáticos, en particular anticipación, persistencia y espera evitable.
 - En retirada v2 se exige validación del desvío y correlación del último PLAN_ADOPTED por sello con un plan hacia P3 recibido durante la búsqueda. Se registra la respuesta de Gazebo. Sin confirmación el resultado queda inconcluso. El caso repentino crea una caja al cruzar x=12. La latencia del servicio limita la exactitud temporal. Los fallos de sensores se mantienen fuera de estos cambios geométricos.
 - Cada directorio contiene el mundo, configuración, estado, salida Docker, parámetros, señales crudas y vista HTML. El cursor utiliza el último plan recibido. El visor dibuja la referencia geométrica, que no concede autoridad ni acredita objetivos. Un dato ausente no equivale a cero. Los ensayos son de simulación y no validan circulación real.
 
@@ -316,8 +316,9 @@ Ver [resultados y condiciones de comparación](../../docs/migration-evidence/wp2
 utiliza active_chunk_path, independiente del aviso de despacho. Se
 necesita acreditar los objetivos según los eventos del ejecutor y contrastar la odometría, sin deducir visitas a
 partir de una trayectoria propuesta. El veredicto exige todos los puntos
-1–5 en libre y sólo permite omitir 2 por ocupación confirmada en las
-variantes con camión. Si falta la omisión, queda sin probar esa rama.
+1–5 en libre y sólo permite omitir 2 en las variantes con camión.
+`reentry.bypass` requiere ocupación directa y motivo `WAYPOINT_OCCUPIED`.
+Es la única rama admisible en `cara`. Si falta la omisión, queda sin probar esa rama.
 Una intervención después del desvío puede ser protectora y a la vez
 impedir completar la misión. En cierre se exige bloqueo observado y reposo.
 
@@ -329,8 +330,17 @@ la resolución de la visita pendiente por odometría o al acreditar el
 sucesor, y los créditos en orden de 3, 4 y 5. El 4 debe conservar la
 tangente de ruta al reanudar en esa vuelta si es un punto normal de
 orientación automática. Registrar la mayor pausa, el margen, los vetos
-de giro, la ventana inicial y el factor efectivo. Esta omisión por
-aproximación bloqueada sigue fallando el criterio de ocupación directa.
+de giro, la ventana inicial y el factor efectivo.
+
+Sólo en `camion` y `retraido`, `reentry.transit` verifica la alternativa
+`PERSISTENT_APPROACH_BLOCKED`. El observador v4 registra `wp1_approach`
+con odometría y mapas globales posteriores al aborto. Se exige una única
+secuencia trazable, al menos un segundo de persistencia, despacho de [3],
+freno al 100 % y velocidad ordenada cero durante la validación, camino
+sano antes de liberar y omisión al acreditar el sucesor. Una omisión sin
+evidencia falla aunque se llegue a WP4. Las trazas antiguas sin esa señal
+no pasan automáticamente. Si se retira el obstáculo y se acredita WP1,
+evaluar la continuidad por separado del ensayo estático que exige omisión.
 
 La geometría local es una hipótesis de trabajo. Se emplea una caja de
 13 × 2,5 × 2 m con extremo este a 6,60 m y centro norte a 13,37 m.
