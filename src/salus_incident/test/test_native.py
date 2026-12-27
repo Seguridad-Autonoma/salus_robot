@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import pytest
 import rclpy
 from rclpy.parameter import Parameter
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 
 from salus_incident.native import NativeReceiver, PASSIVE
 from salus_incident.recorder import DURABLE_TOPICS, Recorder, RELIABLE_TRACE_TOPICS, TOPICS
@@ -47,6 +47,35 @@ def test_python_does_not_load_cpp_or_switch_while_recording(context, monkeypatch
 
 
 HYBRID = ["-p", "hybrid_dispatch:=true"]
+
+
+@pytest.mark.parametrize("hybrid", [False, True])
+def test_discovery_reserves_extra_history_only_for_imu(hybrid):
+    # Inspect both registration paths without creating publishers or starting workers.
+    node = Mock()
+    node.subscriptions_by_topic = {}
+    node.receiver = Mock() if hybrid else None
+    node.resolve_topic_name.side_effect = lambda topic: topic
+    imu = {"/imu/data", "/salus/imu/data", "/imu/data_global"}
+    graph = {topic: ["sensor_msgs/msg/Imu"] for topic in imu}
+    graph.update({"/odometry/local": ["nav_msgs/msg/Odometry"],
+                  "/tf": ["tf2_msgs/msg/TFMessage"], "/scan": ["sensor_msgs/msg/LaserScan"]})
+    node.get_topic_names_and_types.return_value = graph.items()
+
+    Recorder.discover(node)
+    if hybrid:
+        node.create_subscription.assert_not_called()
+        calls = node.receiver.subscribe.call_args_list
+        qos_by_topic = {call.args[0]: call.args[3] for call in calls}
+    else:
+        calls = node.create_subscription.call_args_list
+        qos_by_topic = {call.args[1]: call.args[3] for call in calls}
+    assert qos_by_topic.keys() == graph.keys()
+    for topic, qos in qos_by_topic.items():
+        assert qos.depth == (64 if topic in imu else 10)
+        assert qos.history == HistoryPolicy.KEEP_LAST
+        assert qos.reliability == ReliabilityPolicy.BEST_EFFORT
+        assert qos.durability == DurabilityPolicy.VOLATILE
 
 
 @pytest.mark.parametrize("context", [[], HYBRID], indirect=True)

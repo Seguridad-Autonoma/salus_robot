@@ -246,8 +246,14 @@ independiente. El script versionado del servicio real no activa la grabación.
 El modo híbrido necesita la extensión de
 [salus_navigation_dispatch](../salus_navigation_dispatch/README.md).
 Un único ejecutor C++ recibe los tópicos de la
-[lista pasiva](salus_incident/native.py) con historial de 10 muestras,
-volátiles y best effort. El reloj, las consultas, los disparadores, los
+[lista pasiva](salus_incident/native.py) con QoS volátil y best effort.
+En ambos modos, el grabador usa `KEEP_LAST` de 64 muestras por lector para
+`/imu/data`, `/imu/data_global` y `/salus/imu/data`. Los demás tópicos de
+la lista pasiva, incluidas las odometrías y `/tf`, conservan 10 muestras.
+El historial adicional permite recuperar muestras atrasadas. No cambia la
+cola del escritor, los publicadores ni los lectores del control del robot.
+
+El reloj, las consultas, los disparadores, los
 mapas, los datos persistentes y la escritura siguen en Python. Ambos
 receptores toman el sello y encolan en el mismo orden. Si la extensión
 falta, el modo híbrido falla al iniciar. Se puede arrancar con Python. Una excepción en recepción
@@ -255,8 +261,12 @@ detiene la captura, drena el escritor, informa el fallo y termina con error.
 Un incidente interrumpido queda parcial.
 
 En el [banco de PC y Jetson](../../tools/incident_dispatch_bench/README.md)
-el híbrido usó un 36,53 % menos de tiempo de CPU en ARM. En cinco minutos
-faltaron 2 muestras de IMU en el híbrido y 31 mensajes en Python. En diez
-minutos de carga elevada faltaron 201 muestras de IMU en el híbrido.
-La entrega DDS best effort puede perder muestras antes del encolado. El
+con profundidad 10, el híbrido usó un 36,53 % menos de tiempo de CPU en ARM.
+En cinco minutos faltaron 2 muestras de IMU en el híbrido y 31 mensajes
+en Python. En diez minutos de carga elevada faltaron 201 muestras de IMU
+en el híbrido.
+En una comparación posterior en ARM, los lectores de 64 conservaron las
+31 600 muestras de IMU de dos corridas sintéticas. Se observaron pérdidas de
+odometría y TF. Esas mediciones son anteriores al ajuste del publicador del
+banco. La entrega DDS best effort puede perder muestras antes del encolado. El
 manifiesto por sí solo no acredita que se recibió todo lo publicado.

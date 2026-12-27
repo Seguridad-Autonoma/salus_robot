@@ -50,6 +50,7 @@ TOPICS = frozenset("""
 /navigate_to_pose/_action/status /navigate_through_poses/_action/status
 /follow_path/_action/status /diagnostics
 """.split())
+IMU_TOPICS = frozenset({"/imu/data", "/imu/data_global", "/salus/imu/data"})
 BASELINES = frozenset({
     "/tf_static", "/plan", "/route_executor/active_chunk_path",
 })
@@ -93,10 +94,17 @@ def source_version():
         return "unknown"
 
 
+def history_depth(topic):
+    if topic in DURABLE_TOPICS:
+        return 1 if topic == GLOBAL_GRID else 100
+    # Buffer extra IMU samples only in the recorder, independently of the writer queue.
+    return 64 if topic in IMU_TOPICS else 10
+
+
 def metadata(topic, type_name):
     qos = ""
     if topic in DURABLE_TOPICS:
-        depth = 1 if topic == GLOBAL_GRID else 100
+        depth = history_depth(topic)
         qos = (f"- history: 1\n  depth: {depth}\n  reliability: 1\n  durability: 1\n"
                "  deadline: {sec: 9223372036, nsec: 854775807}\n"
                "  lifespan: {sec: 9223372036, nsec: 854775807}\n"
@@ -230,7 +238,7 @@ class Recorder(Node):
             durable = topic in DURABLE_TOPICS
             reliable = durable or topic in RELIABLE_TRACE_TOPICS
             qos = QoSProfile(
-                depth=1 if topic == GLOBAL_GRID else (100 if durable else 10),
+                depth=history_depth(topic),
                 reliability=ReliabilityPolicy.RELIABLE if reliable else ReliabilityPolicy.BEST_EFFORT,
                 durability=DurabilityPolicy.TRANSIENT_LOCAL if durable else DurabilityPolicy.VOLATILE,
             )

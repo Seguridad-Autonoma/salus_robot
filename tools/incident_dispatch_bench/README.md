@@ -58,6 +58,28 @@ la salida en `/results` y cargar los entornos de Humble y del workspace.
 Ejecutar `INCIDENT_VERIFIED_TRIAL=/results/2-hybrid python3 -m pytest -q tools/incident_dispatch_bench/test_bench.py`.
 Las pruebas de corrupción trabajan sobre copias en directorios temporales.
 
+## Ritmo de publicación y atrasos · #439
+
+La duración de entrada es nominal. El generador usa un reloj monótono y
+conserva el programa original mientras cada publicación termine con menos
+de 5 ms de atraso, un período de la IMU más rápida. Al alcanzar ese límite
+desplaza el resto del programa y el final por el atraso acumulado en ese
+instante. Así evita enviar de golpe los mensajes pendientes tras un bloqueo.
+Conserva los mensajes, sus sellos sintéticos, el orden y las coincidencias
+programadas. El grabador sigue recibiendo hasta que termina el publicador y
+da hasta un segundo adicional para recibir faltantes. Se mantiene el límite
+externo de `bench.sh` y el control estricto de integridad de `verify.py`.
+
+`pacing.json` y la sección `pacing` de `timing.json` informan cuántas veces
+se desplazó el programa (`shifts`), la extensión total (`shift_ns`), el peor
+atraso al terminar un envío (`max_lag_ns`), su tópico y su posición en el
+programa (`max_lag_topic`, `max_lag_at_ms`). Comparar también esos datos y
+`elapsed_s` antes de interpretar la CPU de dos corridas.
+
+En el entorno local de Humble, sin iniciar el banco, ejecutar
+`python3 -m pytest -q tools/incident_dispatch_bench/test_pacing.py`.
+Estas pruebas usan un reloj simulado sin enviar tráfico ROS.
+
 ## Qué cambia
 
 - Python usa el descubrimiento y las suscripciones originales. El híbrido usa
@@ -345,3 +367,15 @@ suspendió la carga. El servicio del robot se recuperó automáticamente tras
 tres reintentos, con `REAL_MVP_READINESS_ACTIVE` a las 19:36:37 UTC−3.
 No se ordenaron reinicios ni se modificaron el servicio o sus protecciones.
 No se desplegó la variante del banco.
+
+### Comprobación local del cambio de ritmo
+
+Se usaron los tiempos de las llamadas a publicar IMU y odometría de las
+tres corridas completas del ensayo anterior. En la ventana de 39,600 a
+40,000 s hubo 184 envíos registrados por corrida. Durante los 20 ms
+posteriores a la llamada lenta a `/odometry/local_global` se habían iniciado
+116, 116 y 113 envíos, respectivamente. Aplicando las duraciones registradas
+al programador nuevo con reloj simulado se iniciaron 8 en cada caso.
+Se preservaron los 184 eventos de cada ventana en orden. El cálculo no
+incluye las llamadas sin traza ni reproduce DDS. Quedan sin determinar la
+causa del bloqueo del publicador y la entrega real tras esta corrección.
