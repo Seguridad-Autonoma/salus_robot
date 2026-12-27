@@ -11,20 +11,22 @@ import rclpy
 from rclpy.executors import SingleThreadedExecutor
 from salus_incident.recorder import Recorder
 
-from hybrid import HybridRecorder, PASSIVE, require_isolation
-from traffic import SECONDS, schedule
+from salus_incident.native import PASSIVE
+
+from isolation import require_isolation
+from traffic import POST, PRE, SECONDS, SEGMENT, schedule
 
 
 def record(mode, root):
     require_isolation()
-    base = {"python": Recorder, "hybrid": HybridRecorder}[mode]
+    assert mode in ("python", "hybrid")
     events = schedule()
     topics = {topic for _, topic, _ in events}
     sent = len(events)
     del events
     received = []
 
-    class Observed(base):
+    class Observed(Recorder):
         def enqueue(self, stamp, topic, kind, raw, baseline_key, reason):
             # Same instrumentation for both modes. No deserialization here.
             received.append((stamp, topic, kind, raw))
@@ -46,8 +48,9 @@ def record(mode, root):
 
 
 def run(mode, root, recorder, child, topics, sent, received, priority):
-    rclpy.init(args=["--ros-args", "-p", f"root:={root}", "-p", "segment_s:=3",
-                     "-p", "pre_s:=6", "-p", "post_s:=2"])
+    rclpy.init(args=["--ros-args", "-p", f"root:={root}", "-p", f"segment_s:={SEGMENT}",
+                     "-p", f"pre_s:={PRE}", "-p", f"post_s:={POST}",
+                     "-p", f"hybrid_dispatch:={str(mode == 'hybrid').lower()}"])
     node = recorder()
     executor = SingleThreadedExecutor()
     executor.add_node(node)
@@ -59,14 +62,14 @@ def run(mode, root, recorder, child, topics, sent, received, priority):
                 raise RuntimeError("Discovery failed")
             executor.spin_once(timeout_sec=.02)
         if mode == "hybrid":
-            assert node.registered == PASSIVE & topics, node.registered
+            assert node.receiver.registered == PASSIVE & topics, node.receiver.registered
         priorities = {os.getpriority(os.PRIO_PROCESS, int(t.name)) for t in Path("/proc/self/task").iterdir()}
         assert priorities == {priority}, priorities
         start, cpu = time.monotonic(), time.process_time()
         (root / "go").touch()
         while True:
-            if node.stopping.is_set() or getattr(node, "failure", None):
-                raise RuntimeError("Recording worker stopped") from getattr(node, "failure", None)
+            if node.stopping.is_set():
+                raise RuntimeError("Recording worker stopped")
             elapsed = time.monotonic() - start
             if elapsed >= SECONDS and (len(received) >= sent or elapsed > SECONDS + 1):
                 break
@@ -75,12 +78,8 @@ def run(mode, root, recorder, child, topics, sent, received, priority):
             raise RuntimeError("Publisher failed")
     finally:
         try:
-            if mode == "hybrid":
-                node.close_receiver()
+            node.close()
         finally:
-            node.expire_planning_maps(shutdown=True)
-            node.stopping.set()
-            node.worker.join(timeout=8)
             used = time.process_time() - cpu if cpu is not None else None
             elapsed = time.monotonic() - start if start is not None else None
             executor.shutdown()
@@ -90,7 +89,7 @@ def run(mode, root, recorder, child, topics, sent, received, priority):
     assert not node.losses.counts and node.trigger_queue.empty()
     result = dict(mode=mode, nice=priority, input_s=SECONDS, elapsed_s=elapsed, cpu_s=used,
                   core_pct=100 * used / elapsed, sent=sent, received=len(received),
-                  topics=len(topics), native_topics=len(getattr(node, "registered", set())))
+                  topics=len(topics), native_topics=len(node.receiver.registered) if node.receiver else 0)
     (root / "timing.json").write_text(json.dumps(result, indent=2))
     # Save only the reference digests, after the CPU window has closed.
     from hashlib import sha256

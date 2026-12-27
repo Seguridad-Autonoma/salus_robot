@@ -7,7 +7,9 @@ shift 2
 [[ "$(docker context inspect --format '{{.Endpoints.docker.Host}}')" == unix:///var/run/docker.sock && -z "${DOCKER_HOST:-}" ]]
 [[ ! -e "$out" && "$out" != "$PWD" && "$out" != "$PWD/"* && -f install/setup.bash ]]
 [[ $# -gt 0 ]] || set -- python hybrid hybrid python
-opts=()
+duration="${INCIDENT_BENCH_SECONDS:-11}"
+[[ "$duration" == 11 || "$duration" == 300 ]]
+opts=(-e "INCIDENT_BENCH_SECONDS=$duration")
 if [[ -n "${BENCH_CPUS:-}" ]]; then opts+=(--cpuset-cpus "$BENCH_CPUS"); fi
 mkdir -m 700 "$out"
 git rev-parse HEAD > "$out/base"
@@ -26,7 +28,7 @@ docker run "${extra[@]}" --pull never --rm --network none --cap-drop=ALL "${opts
     for mode in "$@"; do
         i=$((i+1))
         dir="/results/$i-$mode"
-        timeout 55s python3 trial.py "$mode" "$dir"
+        timeout "$((INCIDENT_BENCH_SECONDS + 55))s" python3 trial.py "$mode" "$dir"
         python3 verify.py "$dir"
     done
     ' bench "$@"

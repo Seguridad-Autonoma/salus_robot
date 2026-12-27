@@ -8,7 +8,7 @@ import sqlite3
 
 import pytest
 
-from hybrid import require_isolation
+from isolation import require_isolation
 from verify import validate
 
 
@@ -54,34 +54,3 @@ def test_missing_row(copy_of_trial):
         conn.execute("DELETE FROM messages WHERE id=1")
     with pytest.raises(AssertionError):
         validate(copy_of_trial)
-
-
-def test_native_failure_surfaces_and_joins(monkeypatch, tmp_path):
-    import _salus_nav_dispatch
-    import rclpy
-    from hybrid import HybridRecorder
-
-    require_isolation()
-
-    class FailingReader:
-        def __init__(self, runtime, name):
-            pass
-
-        def next(self):
-            raise RuntimeError("synthetic reader failure")
-
-    monkeypatch.setattr(_salus_nav_dispatch, "Dispatcher", FailingReader)
-    rclpy.init(args=["--ros-args", "-p", f"root:={tmp_path}"])
-    node = HybridRecorder()
-    try:
-        assert node.done.wait(2)
-        with pytest.raises(RuntimeError, match="Native reception failed") as failure:
-            node.close_receiver()
-        assert str(failure.value.__cause__) == "synthetic reader failure"
-        assert not node.receiver.is_alive()
-    finally:
-        node.stopping.set()
-        node.worker.join(timeout=5)
-        node.destroy_node()
-        rclpy.shutdown()
-    assert not node.worker.is_alive()

@@ -1,6 +1,7 @@
 """Deterministic mixed ROS workload. Publication runs in a separate process."""
 
 from array import array
+import os
 from pathlib import Path
 import sys
 import time
@@ -19,14 +20,17 @@ from salus_interfaces.msg import (
 from sensor_msgs.msg import Imu, LaserScan, NavSatFix
 from tf2_msgs.msg import TFMessage
 
-from hybrid import require_isolation
+from isolation import require_isolation
 
-SECONDS = 11
+SECONDS = int(os.environ.get("INCIDENT_BENCH_SECONDS", "11"))
+if SECONDS not in (11, 300):
+    raise ValueError("Choose 11 or 300 seconds")
+SEGMENT, PRE, POST = (3, 6, 2) if SECONDS == 11 else (30, 176, 120)
 NS = 10**9
 LOCAL = "/local_costmap/costmap"
 
 
-def schedule():
+def schedule(seconds=SECONDS):
     """Times are offsets in ms. Every input is distinguishable within its topic."""
     events = []
 
@@ -43,10 +47,10 @@ def schedule():
         grid.info.resolution = .05
         grid.data = array("b", [0]) * size**2
         add(0, topic, grid)
-        for i, ms in enumerate(range(350, SECONDS * 1000, 250)):
-            patch = OccupancyGridUpdate(x=i, y=i, width=32, height=32)
+        for i, ms in enumerate(range(350, seconds * 1000, 250)):
+            patch = OccupancyGridUpdate(x=i % 128, y=i % 128, width=32, height=32)
             patch.header.frame_id = "map"
-            patch.data = array("b", [i + 1]) * 1024
+            patch.data = array("b", [i % 100 + 1]) * 1024
             add(ms, topic + "_updates", patch)
     fixed = TransformStamped(child_frame_id="lidar")
     fixed.header.frame_id = "base_footprint"
@@ -62,11 +66,12 @@ def schedule():
         add(20 + i, topic, path)
     add(50, "/nav_command_server/events", NavEvent(
         code="PATROL_MISSION_STARTED", details=[KeyValue(key="mission_id", value="bench")]))
-    add(7000, "/controller_server/path_events", ControllerPathEvent(
+    trigger_ms = (7 if seconds == 11 else 177) * 1000
+    add(trigger_ms, "/controller_server/path_events", ControllerPathEvent(
         kind=ControllerPathEvent.COLLISION_PREDICTED, plan_sequence=2))
-    add(7300, "/nav_command_server/events", NavEvent(
+    add(trigger_ms + 300, "/nav_command_server/events", NavEvent(
         code="ROUTE_BLOCKED_WAITING", details=[KeyValue(key="reason", value="NO_VALID_PATH")]))
-    for t in range(0, SECONDS * 1000, 10):
+    for t in range(0, seconds * 1000, 10):
         add(t, "/salus/imu/data", Imu())
         if t % 20 == 0:
             add(t+1, "/imu/data", Imu())

@@ -14,7 +14,7 @@ from rclpy.serialization import deserialize_message, serialize_message
 from salus_incident.recorder import BASELINES, FULL_COSTMAPS, PATCHES
 from salus_incident.replay import assemble, records
 
-from hybrid import require_isolation
+from isolation import require_isolation
 from traffic import schedule
 
 
@@ -37,14 +37,15 @@ def sql_rows(segment):
 def validate(root):
     require_isolation()
     reference = defaultdict(deque)
-    for _, topic, msg in schedule():
-        reference[topic].append(msg)
     timing = json.loads((root / "timing.json").read_text())
+    for _, topic, msg in schedule(timing["input_s"]):
+        reference[topic].append(msg)
     ingress = [json.loads(line) for line in (root / "queue.jsonl").read_text().splitlines()]
     assert len(ingress) == timing["sent"] == timing["received"]
     assert all(a[0] <= b[0] for a, b in zip(ingress, ingress[1:]))
     marker, = root.glob("incidents/*/manifest.json")
     info = json.loads(marker.read_text())
+    assert info["context"]["hybrid_dispatch"] == (timing["mode"] == "hybrid")
     assert info["status"] == "available" and info["mission_id"] == "bench", info
     assert all(not info[k] for k in ("missing_topics", "drops", "gaps_ns", "map_issues"))
     assert [e["reason"] for e in info["triggers"]] == ["PREDICTED_COLLISION", "NO_VALID_PATH"]
@@ -53,7 +54,7 @@ def validate(root):
     segments = {p.parent.name: p for p in root.glob("ring/*/segment.json")}
     segments.update({p.parent.name: p for p in marker.parent.glob("*/segment.json")})
     assert len(segments) >= 4, segments
-    grids, baselines = {}, {}
+    grids, baselines, coverage = {}, {}, {}
     patch_count = Counter()
     original, replay, seeds = [], [], 0
     for path in sorted(segments.values()):
@@ -63,6 +64,9 @@ def validate(root):
         assert Counter(r[1] for r in rows) == {k: v["count"] for k, v in meta["topics"].items()}
         if path.parent.parent == marker.parent:
             for stamp, topic, kind, raw in rows:
+                stats = coverage.setdefault(topic, dict(first_ns=stamp, count=0))
+                stats["count"] += 1
+                stats["last_ns"] = stamp
                 if stamp <= info["end_ns"]:
                     name = "/incident_replay" + topic if topic.startswith("/cmd_vel") else topic
                     replay.append((stamp, name, kind, digest(raw)))
@@ -101,6 +105,7 @@ def validate(root):
                     grid.data[(actual.y + row) * grid.info.width + actual.x + col] = value
                 grid.header.stamp = actual.header.stamp
                 patch_count[name] += 1
+    assert coverage == info["coverage"]
     assert not any(reference.values())
     assert original == ingress, "SQLite order, receipt stamp, topic, type or payload mismatch"
     with tempfile.TemporaryDirectory(dir=root) as tmp:
