@@ -10,7 +10,31 @@ breves. El intervalo global, la CPU del host y los cgroups son independientes.
 El agente necesita acceso autorizado al socket indicado en el archivo.
 No se incluyen credenciales ni datos de los volúmenes.
 
-## Instalación en un agente existente
+## Estado de campo del 27/12/2026
+
+Con el vehículo detenido se desactivó el módulo Docker en la Jetson.
+El volumen persistente de Netdata no tenía archivo local
+`/etc/netdata/go.d.conf`. Se creó únicamente con este contenido.
+
+```yaml
+modules:
+  docker: no
+```
+
+Se conservó el perfil de 60 s de `go.d/docker.conf`. Al reiniciar sólo
+`netdata_salus`, se dejó de actualizar el inventario y la salud de los
+contenedores en `docker_local`. Las muestras históricas pueden seguir
+disponibles en la API. Comprobar el avance de los timestamps de CPU, RAM,
+red, disco y cgroups, además de la ausencia de las series activas del módulo.
+El descubrimiento de contenedores por otros componentes puede continuar.
+
+Para volver a los 60 s en una ventana autorizada, comprobar que
+`go.d/docker.conf` sigue coincidiendo con el del repositorio. Retirar sólo
+la opción añadida en `go.d.conf`, respetando cualquier otro ajuste posterior.
+Si el archivo contiene únicamente el bloque anterior, se puede restaurar
+su ausencia original. Reiniciar sólo Netdata y verificar las series activas.
+
+## Instalación opcional del perfil de 60 s en un agente existente
 
 Desde la raíz del repositorio en la Jetson, verificar el contenedor, la
 persistencia de /etc/netdata y la configuración previa. Si el archivo ya
