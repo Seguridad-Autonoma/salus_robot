@@ -42,9 +42,10 @@ def generate_launch_description() -> LaunchDescription:
     return LaunchDescription([
         DeclareLaunchArgument("lidar_profile", default_value="legacy",
                               choices=["legacy", "enhanced"]),
-        DeclareLaunchArgument("real_hybrid_dispatch", default_value="false",
-                              choices=["false", "true"]),
         DeclareLaunchArgument("real_rolling_horizon", default_value="true",
+                              choices=["false", "true"]),
+        DeclareLaunchArgument("real_hybrid_dispatch",
+                              default_value=LaunchConfiguration("real_rolling_horizon"),
                               choices=["false", "true"]),
         DeclareLaunchArgument("experimental_collision_hold", default_value="true"),
         OpaqueFunction(function=validate_real_dispatch),

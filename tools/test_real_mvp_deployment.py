@@ -69,10 +69,12 @@ class DeploymentContractTests(unittest.TestCase):
             config = root / "src" / "fixture.yaml"
             config.parent.mkdir()
             config.touch()
-            for rolling, hybrid, valid in (
-                (None, None, True), ("false", "false", True), ("true", "true", True),
-                (None, "true", True), ("false", "true", False),
-                ("invalid", None, False), (None, "invalid", False),
+            for rolling, hybrid, expected in (
+                (None, None, "true"), ("true", None, "true"),
+                ("false", None, "false"), ("false", "false", "false"),
+                ("true", "true", "true"), (None, "true", "true"),
+                (None, "false", "false"), ("true", "false", "false"),
+                ("false", "true", None), ("invalid", None, None), (None, "invalid", None),
             ):
                 with self.subTest(rolling=rolling, hybrid=hybrid):
                     env = {"PATH": os.defpath, "SALUS_BATTERY_SERIAL_PORT": "fixture",
@@ -83,14 +85,14 @@ class DeploymentContractTests(unittest.TestCase):
                         env["SALUS_REAL_HYBRID_DISPATCH"] = hybrid
                     result = subprocess.run(["bash", str(start)], env=env,
                                             capture_output=True, text=True)
-                    if not valid:
+                    if expected is None:
                         self.assertEqual(result.returncode, 2)
                         self.assertEqual(result.stdout, "")
                     else:
                         self.assertEqual(result.returncode, 0, result.stderr)
                         args = result.stdout.splitlines()
                         self.assertIn(f"real_rolling_horizon:={rolling or 'true'}", args)
-                        self.assertIn(f"real_hybrid_dispatch:={hybrid or 'false'}", args)
+                        self.assertIn(f"real_hybrid_dispatch:={expected}", args)
 
     def test_real_runtime_waits_for_clock_sync_before_launch(self) -> None:
         runtime = ROOT / "tools/real_runtime_exec.sh"
@@ -159,6 +161,8 @@ class DeploymentContractTests(unittest.TestCase):
         env = ENV.read_text(encoding="utf-8")
         runbook = RUNBOOK.read_text(encoding="utf-8")
         self.assertIn("src/salus_hardware/config/rtk_sources.local.yaml", env)
+        self.assertIn("SALUS_REAL_ROLLING_HORIZON=true", env.splitlines())
+        self.assertIn("SALUS_REAL_HYBRID_DISPATCH=true", env.splitlines())
         self.assertIn("SALUS_FIELD_OUTER_RESTART=true", env)
         self.assertIn("SALUS_FIELD_OUTER_RESTART", runbook)
         self.assertIn("SALUS_PATROL_RUNTIME_DIR=/ros2_ws/log/runtime/patrol", env)

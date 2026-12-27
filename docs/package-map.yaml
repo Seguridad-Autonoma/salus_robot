@@ -78,7 +78,7 @@ packages:
     build_type: ament_cmake
     language: cpp
     may_depend_on: []
-    status: opt_in_sim_real_rolling_and_default_incident_receiver
+    status: opt_in_sim_default_real_rolling_and_incident_receiver
   salus_navigation_bt:
     owner: autonomy_bt
     transit_hint: optional_single_goal_visit_preference_with_final_path_admission

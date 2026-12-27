@@ -30,7 +30,8 @@ components:
       - src/salus_bringup/test/test_real_stack_integration.py
       - src/salus_navigation/test/test_rolling_protection.py
     note: >-
-      Opt-in Gazebo and real rolling profiles. Python owns all final publications.
+      Hybrid inputs default to on for real rolling navigation and off in Gazebo.
+      Python owns all final publications. An explicit false selects Python inputs.
       The real composition is tested on PC with synthetic sensors.
       Field deployment and verification under patrol load are pending.
   field_outer_restart:
