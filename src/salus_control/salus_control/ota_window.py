@@ -40,6 +40,11 @@ def exchange(request, action):
     raise RuntimeError(f'OTA {action} unconfirmed, state={STATES[status[1]]}')
 
 
+def describe(status):
+    upload = 'blocked' if status[3] else 'unverified'
+    return f'AP={STATES[status[1]]} reset_reason={status[2]} upload={upload}'
+
+
 def main():
     import rclpy
     from .steering_maintenance_cli import Observer
@@ -54,7 +59,7 @@ def main():
         if not observer.client.wait_for_service(timeout_sec=3):
             raise RuntimeError('controller maintenance service unavailable')
         status = exchange(observer.request, args.action)
-        print(f'AP={STATES[status[1]]} reset_reason={status[2]}')
+        print(describe(status))
     finally:
         node.destroy_node()
         rclpy.shutdown()

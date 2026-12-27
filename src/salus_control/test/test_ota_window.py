@@ -84,3 +84,10 @@ def test_actual_transport_requires_revision_and_matches_ticket():
     transaction(33, b'abcd', bytes([0, 1])+bytes(6))
     transaction(34, b'abcd', bytes([0, 3])+bytes(6))
     client._running = False
+
+
+@pytest.mark.parametrize('trial, upload', [(1, 'blocked'), (0, 'unverified')])
+def test_ready_ap_never_claims_upload_available(trial, upload):
+    from salus_control.ota_window import describe
+    status = bytes([0, 2, 3, trial]) + bytes(4)
+    assert describe(status) == f'AP=ready reset_reason=3 upload={upload}'
