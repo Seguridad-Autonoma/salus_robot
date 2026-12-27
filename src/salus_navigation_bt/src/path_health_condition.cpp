@@ -7,6 +7,7 @@
 
 #include "behaviortree_cpp_v3/bt_factory.h"
 #include "behaviortree_cpp_v3/decorator_node.h"
+#include "behaviortree_cpp_v3/condition_node.h"
 #include "nav2_behavior_tree/bt_service_node.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "salus_navigation_bt/guarded_control.hpp"
@@ -52,6 +53,9 @@ public:
       logDecision(config(), "started", planner, "requested");
     }
     const auto status = child_node_->executeTick();
+    if (planner == "DirectCandidate" && status != BT::NodeStatus::RUNNING) {
+      config().blackboard->set("salus_direct_failed", status == BT::NodeStatus::FAILURE);
+    }
     if (status == BT::NodeStatus::FAILURE) {
       logDecision(config(), "failed", planner, "compute_path_failed");
     }
@@ -349,11 +353,21 @@ public:
       const auto now = node_->now();
       trace_.request_stamp = now;
       config().blackboard->set("salus_plan_request", now.nanoseconds());
+      config().blackboard->set("salus_direct_failed", false);
       publish(Trace::REQUESTED, false);
       running_ = true;
     }
     const auto status = child_node_->executeTick();
     if (status != BT::NodeStatus::RUNNING) {
+      // A computed but rejected candidate is not a double compute failure.
+      const bool both_failed = status == BT::NodeStatus::FAILURE &&
+        config().blackboard->get<bool>("salus_direct_failed");
+      const auto board = config().blackboard;
+      WindowGoals previous;
+      const bool repeated = both_failed && board->get("salus_failed_goals", previous) &&
+        previous == trace_.goals;
+      board->set("salus_repeat_no_path", repeated);
+      board->set("salus_failed_goals", both_failed ? trace_.goals : WindowGoals{});
       finish(status == BT::NodeStatus::SUCCESS);
       resetChild();
     }
@@ -391,6 +405,56 @@ private:
   rclcpp::Publisher<Trace>::SharedPtr publisher_;
   Trace trace_;
   bool running_{false};
+};
+
+// Advisory check only at the outer recovery boundary. A standalone Nav2
+// launch without a route executor must still load the tree and retry normally.
+class ShouldRetryPlanning : public BT::ConditionNode
+{
+  using Check = salus_interfaces::srv::CheckRouteGuides;
+
+public:
+  ShouldRetryPlanning(const std::string & name, const BT::NodeConfiguration & config)
+  : BT::ConditionNode(name, config)
+  {
+    const auto node = config.blackboard->get<rclcpp::Node::SharedPtr>("node");
+    group_ = node->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive, false);
+    executor_.add_callback_group(group_, node->get_node_base_interface());
+    client_ = node->create_client<Check>(
+      "/route_executor/check_guides", rmw_qos_profile_services_default, group_);
+  }
+
+  static BT::PortsList providedPorts() {return {BT::InputPort<WindowGoals>("goals")};}
+
+  BT::NodeStatus tick() override
+  {
+    const auto board = config().blackboard;
+    bool repeated = false, waiting = false;
+    board->get("salus_maneuver_wait", waiting);
+    auto request = std::make_shared<Check::Request>();
+    if (waiting || !board->get("salus_repeat_no_path", repeated) || !repeated ||
+      !getInput("goals", request->goals) || request->goals.size() < 2 ||
+      request->goals != board->get<WindowGoals>("salus_failed_goals") ||
+      !client_->service_is_ready())
+    {
+      return BT::NodeStatus::SUCCESS;
+    }
+    auto reply = client_->async_send_request(request);
+    if (executor_.spin_until_future_complete(reply, std::chrono::milliseconds(50)) !=
+      rclcpp::FutureReturnCode::SUCCESS)
+    {
+      client_->remove_pending_request(reply);
+      return BT::NodeStatus::SUCCESS;
+    }
+    if (!reply.get()->approach_blocked) {return BT::NodeStatus::SUCCESS;}
+    logDecision(config(), "stop_retry", "GridBased", "persistent_approach_blocked");
+    return BT::NodeStatus::FAILURE;
+  }
+
+private:
+  rclcpp::CallbackGroup::SharedPtr group_;
+  rclcpp::executors::SingleThreadedExecutor executor_;
+  rclcpp::Client<Check>::SharedPtr client_;
 };
 
 // Only the rolling tree uses these nodes. The action holds the ordered
@@ -489,6 +553,7 @@ BT_REGISTER_NODES(factory)
   factory.registerNodeType<salus_navigation_bt::GuardedPipeline>("GuardedPipeline");
   factory.registerNodeType<salus_navigation_bt::TracePlanning>("TracePlanning");
   factory.registerNodeType<salus_navigation_bt::PreferTransitVisit>("PreferTransitVisit");
+  factory.registerNodeType<salus_navigation_bt::ShouldRetryPlanning>("ShouldRetryPlanning");
   factory.registerNodeType<salus_navigation_bt::CheckRouteGuides>("CheckRouteGuides");
   factory.registerNodeType<salus_navigation_bt::TracePlannerAttempt>("TracePlannerAttempt");
   factory.registerNodeType<salus_navigation_bt::SelectWindow>("SelectWindow");

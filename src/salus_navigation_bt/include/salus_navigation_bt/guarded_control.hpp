@@ -4,6 +4,7 @@
 
 #include <string>
 #include "behaviortree_cpp_v3/control_node.h"
+#include "salus_navigation_bt/rolling_window.hpp"
 
 namespace salus_navigation_bt
 {
@@ -94,6 +95,8 @@ public:
     BT::ControlNode::halt();
     recovering_ = false;
     attempts_ = 0;
+    config().blackboard->set("salus_repeat_no_path", false);
+    config().blackboard->set("salus_failed_goals", WindowGoals{});
     config().blackboard->set("salus_maneuver_wait", false);
     config().blackboard->set("salus_maneuver_terminal", false);
     config().blackboard->set("salus_stop_path", false);
