@@ -321,11 +321,11 @@ class NavCommandServer(Node):
         self._final_pub = self.create_publisher(CmdVelFinal, str(p("cmd_vel_final_topic")), 10)
         self._telemetry_pub = self.create_publisher(NavTelemetry, str(p("telemetry_topic")), 10)
         self._event_pub = self.create_publisher(NavEvent, str(p("event_topic")), 10)
-        self.create_subscription(Twist, str(p("cmd_vel_safe_topic")), self._on_safe, 10)
+        self._motion_input(Twist, str(p("cmd_vel_safe_topic")), self._on_safe, 10)
         self.create_subscription(CmdVelFinal, str(p("teleop_cmd_topic")), self._on_teleop, 10)
         self.create_subscription(CollisionMonitorState, str(p("collision_monitor_state_topic")), self._on_monitor_state, 10)
-        self.create_subscription(LaserScan, str(p("safety_scan_topic")), self._on_scan, qos_profile_sensor_data)
-        self.create_subscription(NavSatFix, str(p("gps_topic")), self._on_gps, qos_profile_sensor_data)
+        self._motion_input(LaserScan, str(p("safety_scan_topic")), self._on_scan, qos_profile_sensor_data)
+        self._motion_input(NavSatFix, str(p("gps_topic")), self._on_gps, qos_profile_sensor_data)
         self.create_subscription(PathHealth, str(p("path_health_topic")), self._on_path_health, 10)
         self.create_subscription(Log, "/rosout", self._on_rosout, 10)
         if self._experimental_collision_hold:
@@ -352,22 +352,7 @@ class NavCommandServer(Node):
                 callback_group=self._client_group,
             )
         if self._experimental_collision_hold or self._motion_guard:
-            # Keep the arbitration node's remaps, without inheriting its node name.
-            owner = self
-            topic = "/odometry/local"
-            if self._polo_motion or self._motion_guard:
-                topic = self.resolve_topic_name(topic)
-                self._odom_receiver = Node(
-                    "polo_odometry_receiver", namespace=self.get_namespace(),
-                    context=self.context, use_global_arguments=False,
-                    start_parameter_services=False, enable_rosout=False)
-                owner = self._odom_receiver
-            self._odometry_group = MutuallyExclusiveCallbackGroup()
-            owner.create_subscription(
-                Odometry, topic, self._on_restart_odometry,
-                QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE),
-                callback_group=self._odometry_group,
-            )
+            self._subscribe_odometry()
         keepout_qos = QoSProfile(
             depth=1,
             reliability=ReliabilityPolicy.RELIABLE,
@@ -430,8 +415,7 @@ class NavCommandServer(Node):
             callback_group=self._client_group,
         )
         if self._motion_guard:
-            self.create_timer(.02, self._watch_motion, callback_group=MutuallyExclusiveCallbackGroup(),
-                              clock=Clock(clock_type=ClockType.STEADY_TIME))
+            self._start_motion_timer()
         self.create_timer(1.0 / max(1.0, float(p("manual_watchdog_hz"))), self._manual_watchdog)
         if self._experimental_collision_hold:
             self._early_restart_timer = self.create_timer(
@@ -444,6 +428,31 @@ class NavCommandServer(Node):
         self.create_timer(1.0 / max(1.0, float(p("nav_telemetry_hz"))), self._publish_telemetry)
         self._brake_hold_hz = max(1.0, float(p("brake_hold_publish_hz")))
         self.get_logger().info("nav command server ready: safe/manual commands and LL route chunks")
+
+    def _motion_input(self, msg_type, topic, callback, qos):
+        self.create_subscription(msg_type, topic, callback, qos)
+
+    def _subscribe_odometry(self):
+        # Keep the arbitration node's remaps, without inheriting its node name.
+        owner = self
+        topic = "/odometry/local"
+        if self._polo_motion or self._motion_guard:
+            topic = self.resolve_topic_name(topic)
+            self._odom_receiver = Node(
+                "polo_odometry_receiver", namespace=self.get_namespace(),
+                context=self.context, use_global_arguments=False,
+                start_parameter_services=False, enable_rosout=False)
+            owner = self._odom_receiver
+        self._odometry_group = MutuallyExclusiveCallbackGroup()
+        owner.create_subscription(
+            Odometry, topic, self._on_restart_odometry,
+            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE),
+            callback_group=self._odometry_group,
+        )
+
+    def _start_motion_timer(self):
+        self.create_timer(.02, self._watch_motion, callback_group=MutuallyExclusiveCallbackGroup(),
+                          clock=Clock(clock_type=ClockType.STEADY_TIME))
 
     def _now_s(self) -> float:
         return time.monotonic()

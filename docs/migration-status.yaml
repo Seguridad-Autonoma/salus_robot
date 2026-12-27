@@ -8,6 +8,17 @@ allowed_states:
   - parity_passed
   - hardware_validated
 components:
+  hybrid_motion_dispatch:
+    source: issue 439 CPU measurements and synchronized arbitration trials
+    target: salus_navigation and salus_navigation_dispatch
+    state: characterized
+    evidence:
+      - docs/migration-evidence/intent/nav-hybrid-dispatch.md
+      - src/salus_navigation/test/test_hybrid_dispatch.py
+      - tools/nav_dispatch_bench/README.md
+    note: >-
+      Opt-in Gazebo and isolated bench only. Python owns all final publications.
+      Field deployment and verification under patrol load are pending.
   field_outer_restart:
     source: Polo outer slow zone restart experiment
     target: real runtime Nav2 collision monitor with measured steering and drive telemetry

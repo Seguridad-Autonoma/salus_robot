@@ -2762,11 +2762,14 @@ class RouteExecutorNode(Node):
 
     def _select_entry_heading(self, preview):
         self._entry_preview = None
-        if (not self._pose_sample_is_fresh()
-                or hypot(self._pose.x - preview["start"][0],
-                         self._pose.y - preview["start"][1]) > 0.25
-                or self._pose_heading_deg is None
-                or abs((self._pose_heading_deg - preview["heading"] + 180) % 360 - 180) > 5):
+        # Only the optional exit tangent is independent of the starting pose.
+        fixed_tangent = preview["optional"] and not preview["require_validated_path"]
+        valid_pose = self._pose_sample_is_fresh() and self._pose_heading_deg is not None
+        if valid_pose and not fixed_tangent:
+            moved = hypot(self._pose.x - preview["start"][0], self._pose.y - preview["start"][1])
+            turn = abs((self._pose_heading_deg - preview["heading"] + 180) % 360 - 180)
+            valid_pose = moved <= 0.25 and turn <= 5
+        if not valid_pose:
             self._pause("ROUTE_ENTRY_POSE_CHANGED")
             return
         request = preview["request"]

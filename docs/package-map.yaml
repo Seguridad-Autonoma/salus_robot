@@ -70,8 +70,14 @@ packages:
     simulation_route_preference: ordered_active_chunk_reference_and_terminal_pose_validation
     build_type: ament_python
     language: python
-    may_depend_on: [salus_interfaces, salus_description, salus_navigation_bt]
+    may_depend_on: [salus_interfaces, salus_description, salus_navigation_bt, salus_navigation_dispatch]
     status: ported_nav2_routes_recovery_capability_profiles_patrol_battery_home_and_snapshot_real_composed_pc_validated
+  salus_navigation_dispatch:
+    owner: autonomy
+    build_type: ament_cmake
+    language: cpp
+    may_depend_on: []
+    status: opt_in_simulation_and_isolated_benchmark
   salus_navigation_bt:
     owner: autonomy_bt
     transit_hint: optional_single_goal_visit_preference_with_final_path_admission

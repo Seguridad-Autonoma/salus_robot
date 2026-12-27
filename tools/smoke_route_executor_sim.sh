@@ -16,6 +16,7 @@ elif [[ "${route_scenario}" == "loop" ]]; then
   default_auto_yaws="1"
 fi
 docker compose run --rm \
+  -e SMOKE_HYBRID_DISPATCH="${SMOKE_HYBRID_DISPATCH:-false}" \
   -e ROS_DOMAIN_ID="${SMOKE_ROS_DOMAIN_ID:-47}" \
   -e GZ_PARTITION="${SMOKE_GZ_PARTITION:-salus-routes-$$}" \
   -e SMOKE_RUN_TOKEN="${SMOKE_RUN_TOKEN:-direct}" \
@@ -38,7 +39,7 @@ docker compose run --rm \
   smoke_init routes-free-world
   trap smoke_cleanup EXIT
   free_world="$(ros2 pkg prefix salus_simulation)/share/salus_simulation/worlds/free.world"
-  smoke_start_launch routes "ros2 launch salus_bringup integration_sim.launch.py launch_routes:=true route_execution_mode:=${SMOKE_ROUTE_EXECUTION_MODE} nav_goal_horizon_m:=${SMOKE_NAV_GOAL_HORIZON_M} world:=${free_world} incident_recording:=${SMOKE_INCIDENT_RECORDING} incident_root:=${SMOKE_RUNTIME_DIR}/incidents"
+  smoke_start_launch routes "ros2 launch salus_bringup integration_sim.launch.py zones_runtime_dir:=${SMOKE_RUNTIME_DIR}/zones sim_hybrid_dispatch:=${SMOKE_HYBRID_DISPATCH} experimental_collision_hold:=${SMOKE_HYBRID_DISPATCH} launch_routes:=true route_execution_mode:=${SMOKE_ROUTE_EXECUTION_MODE} nav_goal_horizon_m:=${SMOKE_NAV_GOAL_HORIZON_M} world:=${free_world} incident_recording:=${SMOKE_INCIDENT_RECORDING} incident_root:=${SMOKE_RUNTIME_DIR}/incidents"
   if [[ "${SMOKE_INCIDENT_MEASURE}" == true ]]; then
     smoke_run route_executor "python3 /ros2_ws/tools/incident_load_probe.py --output ${SMOKE_ARTIFACT_DIR}/incident_load.json -- python3 /ros2_ws/tools/smoke_route_executor_sim.py"
   else

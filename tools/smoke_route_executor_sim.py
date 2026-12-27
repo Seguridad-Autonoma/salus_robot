@@ -988,6 +988,29 @@ def main():
                 stimulate=state_poller.poll,
             )
             state = state_poller.latest
+            if os.environ.get("SMOKE_HYBRID_DISPATCH") == "true":
+                new_id = state.mission_id
+
+                def replacement_done():
+                    current = state_poller.latest
+                    if (not new_id or current.mission_id != new_id
+                            or current.status in ("CANCELLED", "ABORTED", "PAUSED")):
+                        raise RuntimeError("replacement mission interrupted")
+                    return current.status == "COMPLETED"
+
+                wait(node, replacement_done, 55, "replacement did not complete",
+                     stimulate=state_poller.poll)
+                state = state_poller.latest
+                credits = []
+                for event in node.events:
+                    if event.code == "ROUTE_CHECKPOINT_REACHED":
+                        fields = {v.key: v.value for v in event.details}
+                        if fields.get("mission_id") == new_id:
+                            credits.append(int(fields["input_index"]))
+                replacement_result = dict(old=paused_id, new=new_id, status=state.status,
+                                          credits=credits)
+                if credits != [0, 1, 2]:
+                    raise RuntimeError(f"unexpected replacement credits: {credits}")
         if (not scenario_cancelled and scenario != "takeover"
                 and state.status != "COMPLETED"):
             result = call(node, node.cancel, CancelRouteMission.Request())
@@ -1019,6 +1042,7 @@ def main():
         raise
     finally:
         runtime.finish(success, error=failure, evidence={
+            "replacement": locals().get("replacement_result"),
             "odometry": len(node.odom),
             "local_odometry": len(node.local_odom),
             "mission_paths": len(node.mission_paths),
