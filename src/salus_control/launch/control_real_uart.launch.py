@@ -18,6 +18,7 @@ def generate_launch_description() -> LaunchDescription:
     return LaunchDescription(
         [
             DeclareLaunchArgument("steering_firmware_revision", default_value=""),
+            DeclareLaunchArgument("ota_firmware_revision", default_value=""),
             DeclareLaunchArgument("allow_steering_friction_trial", default_value="false"),
             DeclareLaunchArgument("steering_maintenance_enabled", default_value="false"),
             DeclareLaunchArgument("serial_port", default_value="auto"),
@@ -36,6 +37,9 @@ def generate_launch_description() -> LaunchDescription:
                         "transport_backend": "uart",
                         "enable_wheel_samples": ParameterValue(
                             LaunchConfiguration("enable_wheel_samples"), value_type=bool
+                        ),
+                        "ota_firmware_revision": ParameterValue(
+                            LaunchConfiguration("ota_firmware_revision"), value_type=str
                         ),
                         "steering_firmware_revision": LaunchConfiguration(
                             "steering_firmware_revision"

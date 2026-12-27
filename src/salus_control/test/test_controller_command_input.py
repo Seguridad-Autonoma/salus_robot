@@ -97,3 +97,22 @@ def test_sim_rearm_requires_stopped_telemetry_and_clears_cached_command(speed, a
         controller._apply_to_controller.assert_called_once_with(safe_command())
     else:
         controller._apply_to_controller.assert_not_called()
+
+
+def test_ota_open_requires_remote_stop_before_dispatch():
+    from types import SimpleNamespace
+    from salus_control.controller_server_node import ControllerServerNode
+    from salus_control.rpy_esp32_comms.steering_wire import OTA_OPEN
+
+    calls = []
+    node = SimpleNamespace(
+        _remote_stop_active=False,
+        _client=SimpleNamespace(steering_transaction=lambda *a: (calls.append(a) or 12, None)),
+    )
+    request = SimpleNamespace(operation=OTA_OPEN, ticket=0, payload=b'abcd')
+    dispatch = ControllerServerNode._steering_maintenance_request
+    result = dispatch(node, request, SimpleNamespace())
+    assert 'remote stop' in result.error and not calls
+    node._remote_stop_active = True
+    result = dispatch(node, request, SimpleNamespace())
+    assert result.ok and result.pending and calls == [(0, OTA_OPEN, b'abcd')]

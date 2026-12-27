@@ -165,3 +165,22 @@ def test_trace_expiry_reset_wrap_and_queue():
         add(10+k, k, k)
     assert len(h.events) == 32 and h.overruns > 0 and len(h.pending) == 16
     assert not h.take(301)
+
+
+def test_reboot_invalidates_pending_radio_reply_and_revision():
+    import pytest
+
+    client = CommsClient()
+    client._running = client.steering_maintenance_enabled = True
+    client.ota_firmware_revision = b'74f5e235'
+    client._history.boot = 122  # Next F3 has boot 123.
+    ticket, _ = client.steering_transaction(0, 11, b'')
+    client._steering_transaction.sent = True
+    revision = b'\xf2' + encode_request(ticket, 11, b'74f5e235')[2:]
+    receive(client, frame(), revision, health(), revision, frame())
+    with pytest.raises(ValueError, match='restarted'):
+        client.steering_transaction(ticket, 11, b'')
+    with pytest.raises(ValueError, match='compatibility'):
+        client.steering_transaction(0, 32, b'')
+    assert client.get_stats().rx_control_frames_ok == 2
+    assert client.get_stats().rx_crc_errors == 0

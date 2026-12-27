@@ -28,7 +28,8 @@ class UartTransportBackend:
             max_reverse_mps=max_reverse_mps,
         )
 
-    def enable_steering_maintenance(self, firmware_revision: str) -> None:
+    def enable_steering_maintenance(self, firmware_revision: str, ota_revision: str = "") -> None:
+        self._client.ota_firmware_revision = ota_revision.encode("ascii")
         self._client.steering_firmware_revision = firmware_revision.encode("ascii")
         self._client.steering_maintenance_enabled = True
 

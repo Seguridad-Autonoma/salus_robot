@@ -23,6 +23,7 @@ setup(
         "console_scripts": [
             "remote_link_monitor = salus_control.remote_link_monitor:main",
             "controller_server_node = salus_control.controller_server_node:main",
+            "ota_window = salus_control.ota_window:main",
             "steering_maintenance = salus_control.steering_maintenance_cli:main",
             "legacy_vehicle_command_node = salus_control.legacy_vehicle_command_node:main",
             "vehicle_command_comparison_node = salus_control.vehicle_command_comparison_node:main",

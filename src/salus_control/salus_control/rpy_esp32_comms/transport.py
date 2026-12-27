@@ -16,7 +16,7 @@ from .protocol import HEALTH_HEADER, TRACE_HEADER
 from .traction_trace import TraceHistory, decode_trace
 from .telemetry import BatteryTelemetry, Telemetry
 from ..steering_observer import CONFIGURE, STATUS, STOP, decode_state
-from .steering_wire import RESPONSE_HEADER, decode_response, encode_request
+from .steering_wire import OTA_OPS, RESPONSE_HEADER, decode_response, encode_request
 
 
 @dataclass(slots=True)
@@ -89,6 +89,8 @@ class CommsClient:
         self._log_enabled = False
         self.steering_maintenance_enabled = False
         self.steering_firmware_revision = b""
+        self.ota_firmware_revision = b""
+        self._ota_verified_until = 0.0
         self._steering_lock = threading.Lock()
         self._steering_ticket = secrets.randbelow(65535)
         self._steering_transaction: SteeringTransaction | None = None
@@ -123,6 +125,7 @@ class CommsClient:
         with self._steering_lock:
             self._steering_transaction = None
             self._steering_compatible = False
+            self._ota_verified_until = 0.0
             self._observer_token = None
         self._stop_event.clear()
         self._tx_thread = threading.Thread(target=self._tx_loop, name="rpy-uart-tx", daemon=True)
@@ -337,11 +340,20 @@ class CommsClient:
                 if failure:
                     self._steering_transaction = None
                     self._steering_compatible = False
+                    self._ota_verified_until = 0.0
                     raise ValueError(f"steering UART ticket {ticket}: {failure}")
                 return ticket, None
             if pending is not None and now < pending.deadline:
                 raise ValueError("steering UART transaction already pending")
-            if operation not in (0, 11) and not self._steering_compatible:
+            if pending is not None or operation == 11:
+                self._ota_verified_until = 0.0
+                self._steering_compatible = False
+            if operation in OTA_OPS:
+                if now >= self._ota_verified_until:
+                    raise ValueError(
+                        "OTA compatibility requires a recent matching firmware revision"
+                    )
+            elif operation not in (0, 11) and not self._steering_compatible:
                 raise ValueError("read steering status to verify firmware compatibility first")
             if operation in (11, STATUS) or pending is not None:
                 self._observer_token = None
@@ -414,7 +426,7 @@ class CommsClient:
             return
         with self._steering_lock:
             tx = self._steering_transaction
-            if (tx is not None and tx.sent and time.monotonic() < tx.deadline
+            if (tx is not None and tx.sent and not tx.failure and time.monotonic() < tx.deadline
                     and (tx.ticket, tx.operation) == (ticket, operation)):
                 tx.result = payload
                 if operation in (STATUS, CONFIGURE, STOP):
@@ -428,6 +440,12 @@ class CommsClient:
                             pass
                 if operation == 11:
                     self._steering_compatible = payload == self.steering_firmware_revision
+                    # Cover one AP exchange (5 s polling plus UART transactions).
+                    # Never use the steering allowlist to authorize radio commands.
+                    if self.ota_firmware_revision and payload == self.ota_firmware_revision:
+                        self._ota_verified_until = time.monotonic() + 8.0
+                    else:
+                        self._ota_verified_until = 0.0
 
     def _tx_loop(self) -> None:
         next_tick = time.monotonic()
@@ -485,7 +503,18 @@ class CommsClient:
                         parser.crc_error_frames += 1
                         continue
                     with self._history_lock:
+                        rebooted = (self._history.boot is not None
+                                    and self._history.boot != packet[0])
                         self._history.receive(packet, time.monotonic(), time.time())
+                    if rebooted:
+                        with self._steering_lock:
+                            self._ota_verified_until = 0.0
+                            self._steering_compatible = False
+                            self._observer_token = None
+                            tx = self._steering_transaction
+                            if tx is not None:
+                                tx.result = None
+                                tx.failure = "ESP32 restarted"
                     continue
                 if self.steering_maintenance_enabled and frame[0] == RESPONSE_HEADER:
                     self._read_steering_response(frame)

@@ -238,3 +238,38 @@ con frescura propia de 3 s, última muestra, descartes de la cola local y hasta
 32 ventanas con rechazos. Los eventos 0xF3 mantienen su semántica anterior.
 El [procedimiento de medición](../../docs/runbooks/traction-capture.md)
 describe los campos, las limitaciones y la comparación con GNSS.
+
+### ESP32 #39 · Compatibilidad del mantenimiento OTA por UART
+
+El controlador sigue siendo el único dueño del puerto. Con el servicio
+`steering_maintenance_enabled` activo, `ros2 run salus_control ota_window probe`
+consulta solo la revisión (11) sin encender la radio. Es compatible con el
+firmware de campo `bdb10b82`. El estado clásico (0) sigue disponible.
+La lectura de revisión invalida el testigo de sesión del observador, por lo
+que se debe hacer fuera de un ensayo de dirección.
+
+El parámetro de arranque `ota_firmware_revision` es un string sin unidades,
+vacío por defecto (radio deshabilitada desde el controlador) o los ocho
+primeros dígitos hexadecimales en minúscula del commit de firmware autorizado.
+Se propaga desde `SALUS_OTA_FIRMWARE_REVISION` en el perfil real. En campo
+se configuró `f1cad313` para la versión permanente el 27/12/2026. El valor
+`74f5e235` corresponde al ensayo temporal de reversión. Este permiso es independiente de
+`steering_firmware_revision` y no permite modificar la dirección. La revisión
+configurada para dirección en campo, `f16f7d09`, difiere de la observada.
+Los permisos de escritura de dirección siguen sujetos a su comprobación actual.
+
+Las acciones `status`, `open` y `close` leen primero la revisión. Solo una
+coincidencia reciente (8 s, para cubrir los 5 s de sondeo y el transporte)
+permite emitir los comandos 32–34. Una nueva consulta, el cambio de arranque
+detectado por F3 o un ticket vencido invalidan el permiso. Durante el ensayo
+puede no haber F3. La apertura exige parada remota mantenida y las condiciones
+locales del firmware. Abrir el AP no acredita que sea posible flashear.
+En el ensayo temporal se indica `upload=blocked`. El cliente nunca transfiere
+firmware ni se ejecuta automáticamente al iniciar el servicio.
+
+Con el robot inmovilizado, la Jetson en `b649229` verificó el ciclo de apertura
+y cierre, la autenticación OTA sin imagen y la consulta de estado después de
+validar `f1cad313`. El estado final fue `AP=off`. La prueba de campo cubrió
+el controlador de esa versión y la parada mantenida. El cliente indica
+`upload=unverified` cuando se requiere comprobar la autenticación por separado.
+Ver el [registro de campo](https://github.com/Seguridad-Autonoma/ESP32_SALUS/issues/39#issuecomment-8125993581).
