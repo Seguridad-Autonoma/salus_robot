@@ -11,6 +11,7 @@ setup(name=package_name, version="0.1.0", packages=find_packages(),
       maintainer="SALUS maintainers", maintainer_email="leonel.sole423@gmail.com",
       description="Navigation and missions for SALUS.", license="MIT", extras_require={"test": ["pytest"]}, entry_points={"console_scripts": [
           "nav_command_server = salus_navigation.nav_command_server:main",
+          "nav_command_server_hybrid_sim = salus_navigation.hybrid_dispatch:main",
           "nav_observer = salus_navigation.nav_observer:main",
           "nav2_startup_coordinator = salus_navigation.nav2_startup_coordinator:main",
           "navigation_profile_coordinator = salus_navigation.navigation_profile_coordinator:main",

@@ -6,13 +6,16 @@ from nav_msgs.msg import Odometry
 from rclpy.time import Time
 from salus_interfaces.msg import CmdVelFinal, PathHealth
 from salus_navigation.nav_command_server import NavCommandServer
+from salus_navigation.hybrid_dispatch import HybridSimServer
 
 
-@pytest.mark.parametrize("prefix,hold,rolling,real", [
-    (False, False, False, False), (False, True, True, False),
-    (True, True, False, False), (True, True, True, False),
-    (False, True, False, True), (True, True, False, True)])
-def test_independent_odometry_stop(monkeypatch, prefix, hold, rolling, real):
+@pytest.mark.parametrize("prefix,hold,rolling,profile", [
+    (False, False, False, "sim"), (False, True, True, "sim"),
+    (True, True, False, "sim"), (True, True, True, "sim"),
+    (False, True, False, "real"), (True, True, False, "real"),
+    (True, True, True, "hybrid")])
+def test_independent_odometry_stop(monkeypatch, prefix, hold, rolling, profile):
+    real = profile == "real"
     args = ["--ros-args", "-p", "use_sim_time:=" + str(not real).lower(),
             "-p", "real_rolling_horizon:=true" if real else "sim_motion_guard:=true",
             "-p", "experimental_collision_hold:=" + str(hold).lower()]
@@ -21,7 +24,7 @@ def test_independent_odometry_stop(monkeypatch, prefix, hold, rolling, real):
     if rolling:
         args += ["-p", "sim_rolling_bt:=rolling.xml"]
     rclpy.init(args=args)
-    node = NavCommandServer()
+    node = HybridSimServer() if profile == "hybrid" else NavCommandServer()
     try:
         assert any("sim_rolling_goal_ll" in s.srv_name for s in node.services) == rolling
         commands = []

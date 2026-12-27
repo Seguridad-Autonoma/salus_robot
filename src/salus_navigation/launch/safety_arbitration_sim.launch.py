@@ -6,7 +6,7 @@ from pathlib import Path
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -16,6 +16,7 @@ def generate_launch_description() -> LaunchDescription:
     config = Path(get_package_share_directory("salus_navigation")) / "config" / "collision_monitor.yaml"
     return LaunchDescription([
         DeclareLaunchArgument("use_sim_time", default_value="true"),
+        DeclareLaunchArgument("sim_hybrid_dispatch", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("experimental_collision_hold", default_value="false"),
         Node(
             package="nav2_collision_monitor",
@@ -33,7 +34,10 @@ def generate_launch_description() -> LaunchDescription:
         ),
         Node(
             package="salus_navigation",
-            executable="nav_command_server",
+            executable=PythonExpression([
+                "'nav_command_server_hybrid_sim' if '", LaunchConfiguration("sim_hybrid_dispatch"),
+                "' == 'true' else 'nav_command_server'",
+            ]),
             name="nav_command_server",
             output="screen",
             parameters=[{

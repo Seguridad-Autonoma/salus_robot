@@ -81,6 +81,8 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("enable_remote_link_monitor", default_value="false"),
             DeclareLaunchArgument("operator_health_url", default_value=""),
             DeclareLaunchArgument("use_sim_time", default_value="true"),
+            DeclareLaunchArgument(
+                "sim_hybrid_dispatch", default_value="false", choices=["true", "false"]),
             DeclareLaunchArgument("experimental_collision_hold", default_value="false"),
             DeclareLaunchArgument("incident_recording", default_value="false"),
             DeclareLaunchArgument("recordings_config", default_value=""),
@@ -400,7 +402,8 @@ def generate_launch_description() -> LaunchDescription:
             ),
             _include(
                 "salus_navigation", "safety_arbitration_sim.launch.py",
-                {**common, "experimental_collision_hold": experimental_collision_hold},
+                {**common, "experimental_collision_hold": experimental_collision_hold,
+                 "sim_hybrid_dispatch": LaunchConfiguration("sim_hybrid_dispatch")},
                 condition=IfCondition(obstacle_detection_enabled),
             ),
             _include(

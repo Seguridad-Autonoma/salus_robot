@@ -6,6 +6,7 @@ ENV GZ_VERSION=fortress
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
+    pybind11-dev python3-dev \
     ffmpeg \
     util-linux \
     git \

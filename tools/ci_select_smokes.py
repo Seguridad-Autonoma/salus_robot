@@ -70,6 +70,7 @@ PACKAGE_SMOKES = {
         "patrol_battery",
         "snapshot",
     },
+    "src/salus_navigation_dispatch/": {"safety", "navigation", "routes"},
     "src/salus_navigation_bt/": {
         "integration",
         "navigation",

@@ -7,6 +7,7 @@ ENV ROS_DISTRO=humble
 # rendering and transport packages intentionally do not belong to this image.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
+    pybind11-dev python3-dev \
     git \
     util-linux \
     python3-colcon-common-extensions \

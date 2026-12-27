@@ -30,6 +30,7 @@
   <exec_depend>nav2_lifecycle_manager</exec_depend>
   <exec_depend>robot_localization</exec_depend>
   <exec_depend>salus_navigation_costmap</exec_depend>
+  <exec_depend>salus_navigation_dispatch</exec_depend>
   <exec_depend>salus_navigation_bt</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-opencv</exec_depend>
