@@ -280,3 +280,33 @@ validar `f1cad313`. El estado final fue `AP=off`. La prueba de campo cubrió
 el controlador de esa versión y la parada mantenida. El cliente indica
 `upload=unverified` cuando se requiere comprobar la autenticación por separado.
 Ver el [registro de campo](https://github.com/Seguridad-Autonoma/ESP32_SALUS/issues/39#issuecomment-8125993581).
+
+### Prototipo local de freno por margen de ruta
+
+`experimental_path_brake` es un booleano desactivado por defecto en
+`nav_command_server` y `controller_server`. Solo se evaluó en PC. El selector de arranque
+`SALUS_EXPERIMENTAL_PATH_BRAKE` (true o false, por defecto false) se pasa
+a ambos nodos con el mismo valor. Requiere horizonte deslizante y retención
+por colisión. Mantener desactivado en patrulla. Requiere validar en banco la protección
+complementaria del firmware ante pérdida de UART antes de considerar uso real.
+La trama UART v2 conserva sus siete bytes.
+
+Con horizonte real, meta activa y movimiento autorizado, el árbitro puede
+marcar el freno por `REPLAN/clearance_degraded` como
+`CmdVelFinal.SOURCE_PATH_BRAKE` (4). El único formato admitido tiene Twist
+cero y freno 100. La publicación conserva tópico, QoS y ciclo de vida. El
+controlador UART aplica tracción deshabilitada, velocidad y dirección cero,
+freno 100 sin solicitar el enclavamiento E-STOP. Con la opción desactivada
+o el formato inválido, la fuente 4 se trata como emergencia. El adaptador
+canónico de sombra trata la fuente nueva como inválida con parada completa.
+Revisar también consumidores externos que supongan fuentes de 0 a 3.
+
+El árbitro mantiene el bloqueo hasta KEEP_PATH. El controlador descarta
+avance previo a observar telemetría reciente posterior a la entrega del
+freno al transporte, con freno 100, fuente NONE, enlace vigente y sin
+E-STOP ni failsafe. Solo una orden automática positiva posterior puede
+reanudar. No se inserta neutro y no se concede marcha por tiempo. El
+vencimiento del mando durante la retención escala a emergencia. El sello
+de recepción de telemetría no es un acuse numerado de la trama UART.
+El límite de odometría de 250 ms y la parada remota siguen vigentes.
+Ver la [evaluación local](../../docs/FRENO_TRAYECTORIA_438.md).

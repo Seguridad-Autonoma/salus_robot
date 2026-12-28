@@ -232,6 +232,7 @@ class NavCommandServer(Node):
             "real_rolling_horizon": False,
             "sim_motion_guard": False,
             "experimental_collision_hold": False,
+            "experimental_path_brake": False,
             "experimental_collision_restart": True,
             "manual_cmd_timeout_s": 0.4, "collision_monitor_timeout_s": 1.0,
             "manual_watchdog_hz": 10.0, "nav_telemetry_hz": 5.0, "brake_hold_publish_hz": 10.0,
@@ -266,6 +267,7 @@ class NavCommandServer(Node):
             raise ValueError("real rolling horizon requires collision hold and obstacle detection")
         self._motion_guard = bool(real_rolling or (simulated and (
             p("sim_motion_guard") or p("sim_rolling_bt"))))
+        self._path_brake_enabled = bool(real_rolling and p("experimental_path_brake"))
         self._motion_armed = False
         self._near_obstacle = False
         self._polo_motion = bool(self._experimental_collision_hold and (
@@ -511,6 +513,23 @@ class NavCommandServer(Node):
             response.message = "Localization hold released; no mission was resumed"
             return response
 
+    def _clearance_brake_source(self):
+        # Only the path evaluation and already-admitted automatic Twist may
+        # request service braking. Independent safety events always win.
+        if (getattr(self, "_path_brake_enabled", False)
+                and self._motion_armed and self._goal_active_locked()
+                and not self._goal_cancel_requested
+                and self._arbiter.path_health_state == PathHealth.REPLAN
+                and self._arbiter.path_health_reason == "clearance_degraded"
+                and not self._arbiter.predicted_collision_latched
+                and self._arbiter.monitor_action != CollisionMonitorState.STOP
+                and not self._remote_link_paused and not self._localization_paused
+                and not self._auto_blocked_locked(self._now_s())
+                and self._arbiter.scan_is_fresh(self._now_s())
+                and self._motion_odom_fault() is None):
+            return CmdVelFinal.SOURCE_PATH_BRAKE
+        return CmdVelFinal.SOURCE_SAFETY
+
     def _publish(self, command: CmdVelFinal, *, watchdog_fault=None) -> None:
         fault = watchdog_fault
         if ((getattr(self, "_remote_link_paused", False) or getattr(self, "_localization_paused", False))
@@ -523,7 +542,11 @@ class NavCommandServer(Node):
                 self._motion_armed = False
             elif self._near_obstacle:
                 # FollowPath cancellation can leave positive Twist samples in flight.
-                command = CommandArbiter.stop(CmdVelFinal.SOURCE_SAFETY, 100)
+                source = CmdVelFinal.SOURCE_SAFETY
+                if (fault is None and command.source in (
+                        CmdVelFinal.SOURCE_AUTO, CmdVelFinal.SOURCE_PATH_BRAKE)):
+                    source = self._clearance_brake_source()
+                command = CommandArbiter.stop(source, 100)
             else:
                 moving = command.source == CmdVelFinal.SOURCE_AUTO and bool(command.twist.linear.x)
                 if fault is None and (moving or self._motion_armed):
@@ -609,7 +632,11 @@ class NavCommandServer(Node):
                       and message.reason in ("clearance_degraded", "path_collision")):
                     self._near_obstacle = True
                 if self._near_obstacle and not self._arbiter.manual_enabled:
-                    self._publish(self._arbiter.stop(CmdVelFinal.SOURCE_SAFETY, 100))
+                    # Classify in _publish under the same lock, after dispatch checks.
+                    candidate = (CmdVelFinal.SOURCE_PATH_BRAKE
+                                 if getattr(self, "_path_brake_enabled", False)
+                                 else CmdVelFinal.SOURCE_SAFETY)
+                    self._publish(self._arbiter.stop(candidate, 100))
                     return
             stop = (message.state == PathHealth.STOP_AND_WAIT
                     and not self._arbiter.manual_enabled)

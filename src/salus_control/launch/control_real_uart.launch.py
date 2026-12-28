@@ -24,6 +24,9 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("serial_port", default_value="auto"),
             DeclareLaunchArgument("enable_wheel_samples", default_value="false"),
             DeclareLaunchArgument("battery_source", default_value="external"),
+            DeclareLaunchArgument(
+                "experimental_path_brake", default_value="false", choices=["false", "true"]
+            ),
             DeclareLaunchArgument("enable_uart_remote_stop", default_value="false"),
             DeclareLaunchArgument("remote_stop_state_file", default_value=""),
             Node(
@@ -49,6 +52,9 @@ def generate_launch_description() -> LaunchDescription:
                         ),
                         "steering_maintenance_enabled": ParameterValue(
                             LaunchConfiguration("steering_maintenance_enabled"), value_type=bool
+                        ),
+                        "experimental_path_brake": ParameterValue(
+                            LaunchConfiguration("experimental_path_brake"), value_type=bool
                         ),
                         "enable_uart_remote_stop": ParameterValue(
                             LaunchConfiguration("enable_uart_remote_stop"), value_type=bool

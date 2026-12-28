@@ -237,7 +237,10 @@ class CommsClient:
 
     def _set_safe_state(self, *, preserve_estop: bool = False) -> None:
         with self._state_lock:
-            estop = preserve_estop and self._state.estop
+            estop = preserve_estop and (
+                self._state.estop
+                or (self._state.brake_pct == 100 and not self._state.drive_enabled)
+            )
             self._state.safe_reset()
             self._producer_at = None
             if estop:

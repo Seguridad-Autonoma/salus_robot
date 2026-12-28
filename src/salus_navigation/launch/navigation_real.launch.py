@@ -54,6 +54,8 @@ def generate_launch_description() -> LaunchDescription:
     return LaunchDescription([
         DeclareLaunchArgument("real_rolling_horizon", default_value="true",
                               choices=["false", "true"]),
+        DeclareLaunchArgument("experimental_path_brake", default_value="false",
+                              choices=["false", "true"]),
         DeclareLaunchArgument("real_hybrid_dispatch",
                               default_value=LaunchConfiguration("real_rolling_horizon"),
                               choices=["false", "true"]),
@@ -179,6 +181,8 @@ def generate_launch_description() -> LaunchDescription:
                 "safety_scan_topic": "/scan_clean",
                 "gps_topic": "/salus/gps/fix",
                 "obstacle_detection_required": True,
+                "experimental_path_brake": ParameterValue(
+                    LaunchConfiguration("experimental_path_brake"), value_type=bool),
                 "experimental_collision_hold": ParameterValue(collision_hold, value_type=bool),
                 "experimental_collision_restart": ParameterValue(
                     LaunchConfiguration("experimental_collision_restart"), value_type=bool

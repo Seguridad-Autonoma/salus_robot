@@ -83,3 +83,64 @@ def test_independent_odometry_stop(monkeypatch, prefix, hold, rolling, profile):
     finally:
         node.destroy_node()
         rclpy.shutdown()
+
+
+@pytest.mark.parametrize("server", [NavCommandServer, HybridRealServer])
+def test_only_clearance_may_request_the_experimental_path_brake(monkeypatch, server):
+    rclpy.init(args=["--ros-args", "-p", "real_rolling_horizon:=true",
+                    "-p", "experimental_collision_hold:=true",
+                    "-p", "experimental_path_brake:=true"])
+    node = server()
+    try:
+        sent = []
+        monkeypatch.setattr(node._final_pub, "publish", sent.append)
+        now = 10_000_000_000
+        monkeypatch.setattr(node.get_clock(), "now", lambda: Time(nanoseconds=now))
+        node._goal_pending = True
+        node._arbiter.set_scan_received(node._now_s(), source_age_s=0.)
+        sample = Odometry()
+        sample.header.stamp = Time(nanoseconds=now).to_msg()
+        sample.twist.twist.linear.x = 1.5
+        node._on_restart_odometry(sample)
+        twist = Twist()
+        twist.linear.x = 1.6
+        good = PathHealth(state=PathHealth.KEEP_PATH, reason="path_healthy")
+        clearance = PathHealth(state=PathHealth.REPLAN, reason="clearance_degraded")
+        node._on_path_health(good)
+        node._on_safe(twist)
+        assert sent[-1].twist.linear.x == 1.6
+        node._on_path_health(clearance)
+        node._on_safe(twist)
+        for cmd in sent[-2:]:
+            assert cmd.source == CmdVelFinal.SOURCE_PATH_BRAKE
+            assert cmd.brake_pct == 100 and cmd.twist == Twist()
+        node._on_path_health(good)
+        assert sent[-1].brake_pct == 100
+        node._on_safe(twist)
+        assert sent[-1].twist.linear.x == 1.6
+        node._on_path_health(PathHealth(state=PathHealth.REPLAN, reason="path_collision"))
+        assert sent[-1].source == CmdVelFinal.SOURCE_SAFETY
+        node._goal_cancel_requested = True
+        node._on_path_health(clearance)
+        assert sent[-1].source == CmdVelFinal.SOURCE_SAFETY
+        node._goal_cancel_requested = False
+        node._arbiter.set_scan_received(node._now_s(), source_age_s=10.)
+        node._on_path_health(clearance)
+        assert sent[-1].source == CmdVelFinal.SOURCE_SAFETY
+        node._arbiter.set_scan_received(node._now_s(), source_age_s=0.)
+        node._arbiter.predicted_collision_latched = True
+        node._on_path_health(clearance)
+        assert sent[-1].source == CmdVelFinal.SOURCE_SAFETY
+        node._arbiter.predicted_collision_latched = False
+        node._on_path_health(clearance)
+        node._publish(node._arbiter.stop(CmdVelFinal.SOURCE_SAFETY, 100))
+        assert sent[-1].source == CmdVelFinal.SOURCE_SAFETY
+        now += 250_000_001
+        node._watch_motion()
+        assert sent[-1].source == CmdVelFinal.SOURCE_SAFETY
+        assert sent[-1].brake_pct == 100
+        node._on_path_health(clearance)
+        assert sent[-1].source == CmdVelFinal.SOURCE_SAFETY
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
