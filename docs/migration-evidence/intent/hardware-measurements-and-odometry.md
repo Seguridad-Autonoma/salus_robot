@@ -1,5 +1,7 @@
 # Intención: mediciones de hardware y odometría
 
+[Medición del AS5600, recepción UART y límites del ensayo de giro](steering-timing-420.md).
+
 ## Hechos caracterizados
 
 | Dato actual | Observación física | Limitación |

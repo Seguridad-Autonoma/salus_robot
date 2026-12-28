@@ -1,5 +1,7 @@
 # Arranque GNSS y salida del reposo · 28 de diciembre de 2026
 
+[Efecto de conservar el tiempo de origen del GPS sobre el guard y Nav2](gnss-clock-420.md).
+
 ## Qué cambia en el software
 
 En el guard de inicialización, una posición podía confirmar un rumbo previo.
