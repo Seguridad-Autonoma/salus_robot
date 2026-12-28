@@ -3,7 +3,9 @@
 
 def validate_real_dispatch(context):
     args = context.launch_configurations
-    if args["real_hybrid_dispatch"] == "true" and (
-        args["real_rolling_horizon"] != "true" or args["experimental_collision_hold"] != "true"
-    ):
-        raise RuntimeError("real_hybrid_dispatch requires real_rolling_horizon and experimental_collision_hold")
+    for option in ("real_hybrid_dispatch", "experimental_path_brake"):
+        if args.get(option) == "true" and (
+            args["real_rolling_horizon"] != "true" or args["experimental_collision_hold"] != "true"
+        ):
+            raise RuntimeError(
+                f"{option} requires real_rolling_horizon and experimental_collision_hold")

@@ -44,6 +44,9 @@ def generate_launch_description() -> LaunchDescription:
                               choices=["legacy", "enhanced"]),
         DeclareLaunchArgument("real_rolling_horizon", default_value="true",
                               choices=["false", "true"]),
+        DeclareLaunchArgument("experimental_path_brake",
+                              default_value=LaunchConfiguration("real_rolling_horizon"),
+                              choices=["false", "true"]),
         DeclareLaunchArgument("real_hybrid_dispatch",
                               default_value=LaunchConfiguration("real_rolling_horizon"),
                               choices=["false", "true"]),
@@ -206,6 +209,7 @@ def generate_launch_description() -> LaunchDescription:
                 "allow_steering_friction_trial": LaunchConfiguration(
                     "allow_steering_friction_trial"
                 ),
+                "experimental_path_brake": LaunchConfiguration("experimental_path_brake"),
                 "enable_uart_remote_stop": LaunchConfiguration("enable_uart_remote_stop"),
                 "remote_stop_state_file": LaunchConfiguration("remote_stop_state_file"),
             },
@@ -239,6 +243,7 @@ def generate_launch_description() -> LaunchDescription:
             {
                 "gnss_guard_mode": LaunchConfiguration("gnss_guard_mode"),
                 "experimental_collision_hold": LaunchConfiguration("experimental_collision_hold"),
+                "experimental_path_brake": LaunchConfiguration("experimental_path_brake"),
                 "real_hybrid_dispatch": LaunchConfiguration("real_hybrid_dispatch"),
                 "real_rolling_horizon": LaunchConfiguration("real_rolling_horizon"),
                 "patrol_recovery": LaunchConfiguration("patrol_recovery"),

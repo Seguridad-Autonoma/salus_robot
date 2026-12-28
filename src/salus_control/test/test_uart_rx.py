@@ -184,3 +184,58 @@ def test_reboot_invalidates_pending_radio_reply_and_revision():
         client.steering_transaction(0, 32, b'')
     assert client.get_stats().rx_control_frames_ok == 2
     assert client.get_stats().rx_crc_errors == 0
+
+
+def test_path_brake_probe_requires_matching_live_revision_without_maintenance():
+    for revision in (b'a84e7e5b', b'88668706', b'00000000'):
+        client = CommsClient()
+        client.probe_path_brake = True
+        client.ota_revisions = (revision,)
+        client.steering_firmware_revision = revision
+        client._queue_brake_probe()
+        tx = client._steering_transaction
+        assert tx.frame == encode_request(tx.ticket, 11, b'')
+        response = b'\xf2' + encode_request(tx.ticket, 11, revision)[2:]
+        receive(client, response)  # echo before sending
+        assert not client.path_brake_compatible
+        tx.sent = True
+        other = tx.ticket % 65535 + 1
+        receive(client, b'\xf2' + encode_request(other, 11, revision)[2:])
+        assert not client.path_brake_compatible
+        receive(client, response)
+        assert client.path_brake_compatible == (revision == b'a84e7e5b')
+        assert client._steering_transaction is None
+        assert not client.steering_maintenance_enabled
+        assert not client._steering_compatible and not client._ota_verified_until
+        client._history.boot = 122
+        receive(client, health(), response)
+        assert not client.path_brake_compatible
+
+
+def test_path_brake_probe_discards_timeout():
+    client = CommsClient()
+    client.probe_path_brake = True
+    client._queue_brake_probe()
+    tx = client._steering_transaction
+    tx.sent = True
+    tx.deadline = 0.
+    receive(client, b'\xf2' + encode_request(tx.ticket, 11, b'a84e7e5b')[2:])
+    assert not client.path_brake_compatible
+
+
+def test_brake_probe_is_queued_only_at_enabled_start(monkeypatch):
+    from unittest.mock import Mock
+    from salus_control.rpy_esp32_comms import transport
+
+    monkeypatch.setattr(transport.serial, 'Serial', Mock())
+    monkeypatch.setattr(transport.threading, 'Thread', Mock())
+    for enabled in (False, True):
+        client = CommsClient()
+        client.probe_path_brake = enabled
+        client.start()
+        assert not client.path_brake_compatible
+        tx = client._steering_transaction
+        assert bool(tx) == enabled
+        if enabled:
+            assert tx.brake_probe and tx.operation == 11 and not tx.sent
+            assert tx.frame == encode_request(tx.ticket, 11, b'')

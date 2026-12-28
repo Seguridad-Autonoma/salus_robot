@@ -16,6 +16,7 @@ from salus_interfaces.msg import (
     VehicleCommand,
 )
 from salus_interfaces.srv import SetSimBatteryPreset, SetSimBatteryState, SteeringMaintenance
+from geometry_msgs.msg import Twist
 from rclpy.duration import Duration
 from rclpy.logging import LoggingSeverity
 from rclpy.node import Node
@@ -136,6 +137,7 @@ class ControllerServerNode(Node):
         self.declare_parameter("transport_backend", "uart")
         self.declare_parameter("remote_stop_state_file", "")
         self.declare_parameter("enable_uart_remote_stop", False)
+        self.declare_parameter("experimental_path_brake", False)
         self.declare_parameter("enable_remote_link_motion_hold", False)
         self.declare_parameter("command_input_mode", "legacy_cmd_vel")
         self.declare_parameter("canonical_command_topic", "/vehicle/command_shadow")
@@ -360,6 +362,15 @@ class ControllerServerNode(Node):
             sim_invert_measured_steer_sign=self._sim_invert_measured_steer_sign,
             sim_max_joint_odom_steer_delta_deg=self._sim_max_joint_odom_steer_delta_deg,
         )
+        self._path_brake_sent_at = None
+        self._path_brake_ns = 0
+        self._path_brake_enabled = (
+            self._transport_backend == "uart"
+            and self._command_input_mode == "legacy_cmd_vel"
+            and bool(self.get_parameter("experimental_path_brake").value)
+        )
+        if self._path_brake_enabled:
+            self._client.enable_path_brake_probe()
         self._remote_stop_active = False
         uart_remote_stop = self._transport_backend == "uart" and bool(
             self.get_parameter("enable_uart_remote_stop").value
@@ -545,6 +556,20 @@ class ControllerServerNode(Node):
             response.error = str(exc)
         return response
 
+    def _path_brake_confirmed(self, now: float) -> bool:
+        sent = self._path_brake_sent_at
+        if sent is None or self._remote_link_motion_hold or not self._client.path_brake_compatible:
+            return False
+        t = self._client.get_latest_telemetry()
+        return bool(
+            t is not None and sent < t.rx_monotonic_s <= now
+            and now - t.rx_monotonic_s <= self._telemetry_stale_timeout_s
+            and t.ready and t.pi_fresh and not t.failsafe_active
+            and not t.estop_active and not t.overspeed_active
+            and t.control_source.name == "NONE" and t.brake_applied_pct == 100
+            and t.speed_mps is not None and math.isfinite(t.speed_mps)
+        )
+
     def _on_cmd_vel_final(self, msg: CmdVelFinal) -> None:
         if self._remote_stop_active:
             return
@@ -567,8 +592,40 @@ class ControllerServerNode(Node):
             command_source=command_source,
         )
         previous, previous_stamp = self._auto_cmd, self._auto_stamp_s
+        now = time.monotonic()
+        if command_source == CmdVelFinal.SOURCE_PATH_BRAKE:
+            # An unknown, disabled or malformed request must fail closed.
+            if (getattr(self, "_path_brake_enabled", False)
+                    and self._client.path_brake_compatible
+                    and msg.brake_pct == 100 and msg.twist == Twist()
+                    and not self._remote_link_motion_hold):
+                self._path_brake_ns = msg.path_brake_ns
+                self._resume_after_ns = time.time_ns()
+                cmd = DesiredCommand(brake_pct=100, command_source=command_source)
+            else:
+                cmd = ControllerServerNode._remote_stop_command()
+        elif previous.command_source == CmdVelFinal.SOURCE_PATH_BRAKE and not cmd.estop:
+            # Never insert a neutral or cache a move for later replay. Only
+            # a new automatic command after feedback can end this hold.
+            now_ns = time.time_ns()
+            if (command_source != CmdVelFinal.SOURCE_AUTO or not cmd.drive_enabled
+                    or msg.path_brake_ns != self._path_brake_ns
+                    or not 0 < msg.path_brake_ns <= self._resume_after_ns
+                    or not self._resume_after_ns < msg.safe_source_ns <= now_ns
+                    or now_ns - msg.safe_source_ns > 250_000_000
+                    or not math.isfinite(msg.twist.linear.x)
+                    or not math.isfinite(msg.twist.angular.z)
+                    or cmd.speed_mps <= 0 or not 0 <= now - previous_stamp <= self._auto_timeout_s):
+                return
+            # Consume the sample even if feedback is still missing. A second
+            # delivery of this same sample can never become a new command.
+            self._resume_after_ns = msg.safe_source_ns
+            if not self._path_brake_confirmed(now):
+                return
+        if cmd.command_source != CmdVelFinal.SOURCE_PATH_BRAKE:
+            self._path_brake_sent_at = None
         self._auto_cmd = cmd
-        self._auto_stamp_s = time.monotonic()
+        self._auto_stamp_s = now
         if cmd.steer_saturated and (not self._last_steer_saturated):
             self.get_logger().warning(
                 "Ackermann steer saturated "
@@ -698,6 +755,7 @@ class ControllerServerNode(Node):
         self, _request: Trigger.Request, response: Trigger.Response,
     ) -> Trigger.Response:
         self._remote_stop_active = True
+        self._path_brake_sent_at = None
         if getattr(self, "_patrol", None):
             self._patrol.cancel.set()
         self._control_tick()
@@ -818,6 +876,10 @@ class ControllerServerNode(Node):
         )
         cmd = apply_link_loss_pause(result.command, paused=self._remote_link_motion_hold)
 
+        if (auto_cmd.command_source == CmdVelFinal.SOURCE_PATH_BRAKE
+                and (not result.fresh or self._remote_link_motion_hold
+                     or not self._client.path_brake_compatible)):
+            cmd = ControllerServerNode._remote_stop_command()
         if cmd.estop:
             cmd = DesiredCommand(
                 drive_enabled=False,
@@ -831,10 +893,15 @@ class ControllerServerNode(Node):
             source = result.source
 
         self._apply_to_controller(cmd)
+        if (cmd.command_source == CmdVelFinal.SOURCE_PATH_BRAKE
+                and self._path_brake_sent_at is None):
+            self._path_brake_sent_at = time.monotonic()
         self._last_source = source
 
         status = {
             "mode": "auto",
+            "path_brake_available": bool(getattr(self, "_path_brake_enabled", False)
+                                         and self._client.path_brake_compatible),
             "source": source,
             "fresh": result.fresh,
             "global_estop": False,

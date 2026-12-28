@@ -256,3 +256,33 @@ def test_hybrid_preflight_precedes_all_processes(missing):
                 action.execute(ctx)
             return
     pytest.fail("Missing real hybrid preflight")
+
+
+@pytest.mark.parametrize("value", [None, "false", "true"])
+@pytest.mark.parametrize("rolling", ["true", "false"])
+def test_path_brake_selection_is_shared_and_follows_rolling(value, rolling):
+    key = "experimental_path_brake"
+    desc = runpy.run_path(str(MVP))["generate_launch_description"]()
+    ctx = LaunchContext()
+    ctx.launch_configurations["real_rolling_horizon"] = rolling
+    if value is not None:
+        ctx.launch_configurations[key] = value
+    for action in desc.entities:
+        if isinstance(action, DeclareLaunchArgument) and action.name == key:
+            action.execute(ctx)
+    forwarded = [dict(a.launch_arguments)[key].perform(ctx) for a in desc.entities
+                 if isinstance(a, IncludeLaunchDescription) and key in dict(a.launch_arguments)]
+    assert forwarded == [value or rolling] * 2
+
+
+@pytest.mark.parametrize("missing", ["real_rolling_horizon", "experimental_collision_hold"])
+def test_path_brake_preflight_runs_even_with_python_dispatch(missing):
+    from salus_navigation.real_dispatch_launch import validate_real_dispatch
+    ctx = LaunchContext()
+    ctx.launch_configurations.update({
+        "real_hybrid_dispatch": "false", "experimental_path_brake": "true",
+        "real_rolling_horizon": "true", "experimental_collision_hold": "true"})
+    validate_real_dispatch(ctx)
+    ctx.launch_configurations[missing] = "false"
+    with pytest.raises(RuntimeError, match="experimental_path_brake requires"):
+        validate_real_dispatch(ctx)

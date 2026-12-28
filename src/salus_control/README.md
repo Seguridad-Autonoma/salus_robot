@@ -280,3 +280,51 @@ validar `f1cad313`. El estado final fue `AP=off`. La prueba de campo cubrió
 el controlador de esa versión y la parada mantenida. El cliente indica
 `upload=unverified` cuando se requiere comprobar la autenticación por separado.
 Ver el [registro de campo](https://github.com/Seguridad-Autonoma/ESP32_SALUS/issues/39#issuecomment-8125993581).
+
+### Prototipo local de freno por margen de ruta
+
+El perfil completo real solicita `experimental_path_brake` en ambos nodos
+por defecto con horizonte deslizante y retención por colisión. El servicio
+acepta `SALUS_EXPERIMENTAL_PATH_BRAKE=false` para desactivarlo. Los nodos
+aislados y la simulación siguen desactivados por defecto.
+
+El controlador consulta una vez la revisión por UART al arrancar, con la
+operación de lectura 11 y el presupuesto de transmisión existente. Solo
+`a84e7e5b` habilita esta trayectoria. La consulta interna no concede permisos
+OTA ni de dirección. Sin confirmación, ante una revisión distinta o al detectar
+un cambio de arranque de la placa se usa la parada de emergencia. Verificar
+`path_brake_available` en el estado automático además de los parámetros.
+Antes de patrullar se requiere verificar el comportamiento físico con
+tracción aislada, incluida pérdida de UART y retorno de RC.
+La trama UART v2 conserva sus siete bytes.
+
+Con horizonte real, meta activa y movimiento autorizado, el árbitro puede
+marcar el freno por `REPLAN/clearance_degraded` como
+`CmdVelFinal.SOURCE_PATH_BRAKE` (4). El único formato admitido tiene Twist
+cero y freno 100. La publicación conserva tópico, QoS y ciclo de vida. El
+controlador UART aplica tracción deshabilitada, velocidad y dirección cero,
+freno 100 sin solicitar el enclavamiento E-STOP. Con la opción desactivada
+o el formato inválido, la fuente 4 se trata como emergencia. El adaptador
+canónico de sombra trata la fuente nueva como inválida con parada completa.
+Revisar también consumidores externos que supongan fuentes de 0 a 3.
+
+El árbitro mantiene el bloqueo hasta KEEP_PATH. El controlador descarta
+avance previo a observar telemetría reciente posterior a la entrega del
+freno al transporte, con freno 100, fuente NONE, enlace vigente y sin
+E-STOP ni failsafe. Solo una orden automática positiva posterior puede
+reanudar. No se inserta neutro y no se concede marcha por tiempo. El
+vencimiento del mando durante la retención escala a emergencia. El sello
+de recepción de telemetría no es un acuse numerado de la trama UART.
+El límite de odometría de 250 ms y la parada remota siguen vigentes.
+Ver la [evaluación local](../../docs/FRENO_TRAYECTORIA_438.md).
+
+La [revisión del rearme](../../docs/decisions/0020-path-brake-release.md)
+exige en ambos receptores del perfil real una publicación DDS de
+`/cmd_vel_safe` posterior al permiso efectivo. El instante de recepción
+del callback no acredita que la orden sea nueva. Una salida automática
+que puede reanudar el freno de trayectoria transmite en `CmdVelFinal`
+la referencia del último freno y el instante de publicación de la muestra.
+El controlador rechaza muestras sin marca, anteriores o simultáneas a la
+recepción del freno, futuras, repetidas tras rechazo por telemetría o de
+más de 250 ms. El formato nuevo exige recompilar productores y consumidores
+juntos. La colisión prevista conserva el enclavamiento de emergencia.

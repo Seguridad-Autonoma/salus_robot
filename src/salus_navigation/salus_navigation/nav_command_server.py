@@ -42,6 +42,30 @@ from salus_interfaces.srv import (
 from salus_navigation.planner_failure import PlannerFailureEvidence
 
 
+class SourceTimeMixin:
+    """Humble normally discards the DDS publication timestamp before dispatch."""
+
+    def _take_subscription(self, sub):
+        if not getattr(sub, "include_source_time", False):
+            return super()._take_subscription(sub)
+        with sub.handle:
+            sample = sub.handle.take_message(sub.msg_type, sub.raw)
+        if sample is not None:
+            message, info = sample
+            source_ns = info.get("source_timestamp", 0)
+            if sub.msg_type is Odometry:
+                return message, source_ns, time.time_ns()
+            return message, source_ns
+
+
+class MotionExecutor(SourceTimeMixin, MultiThreadedExecutor):
+    pass
+
+
+class OdometryExecutor(SourceTimeMixin, SingleThreadedExecutor):
+    pass
+
+
 def clamp_brake_pct(value: int) -> int:
     return max(0, min(100, int(value)))
 
@@ -232,6 +256,7 @@ class NavCommandServer(Node):
             "real_rolling_horizon": False,
             "sim_motion_guard": False,
             "experimental_collision_hold": False,
+            "experimental_path_brake": False,
             "experimental_collision_restart": True,
             "manual_cmd_timeout_s": 0.4, "collision_monitor_timeout_s": 1.0,
             "manual_watchdog_hz": 10.0, "nav_telemetry_hz": 5.0, "brake_hold_publish_hz": 10.0,
@@ -266,6 +291,11 @@ class NavCommandServer(Node):
             raise ValueError("real rolling horizon requires collision hold and obstacle detection")
         self._motion_guard = bool(real_rolling or (simulated and (
             p("sim_motion_guard") or p("sim_rolling_bt"))))
+        self._path_brake_enabled = bool(real_rolling and p("experimental_path_brake"))
+        self._real_rolling = real_rolling
+        self._safe_after_ns = 0
+        self._safe_source_ns = 0
+        self._path_brake_ns = 0
         self._motion_armed = False
         self._near_obstacle = False
         self._polo_motion = bool(self._experimental_collision_hold and (
@@ -286,6 +316,8 @@ class NavCommandServer(Node):
         self._odom_lock = threading.Lock()
         self._restart_odometry = None
         self._odom_received_ns = None
+        self._odom_source_ns = self._odom_entry_ns = 0
+        self._odom_waiting = self._odom_followup = None
         self._odom_receiver = None
         self._odom_executor = None
         self._odom_worker = None
@@ -323,7 +355,10 @@ class NavCommandServer(Node):
         self._final_pub = self.create_publisher(CmdVelFinal, str(p("cmd_vel_final_topic")), 10)
         self._telemetry_pub = self.create_publisher(NavTelemetry, str(p("telemetry_topic")), 10)
         self._event_pub = self.create_publisher(NavEvent, str(p("event_topic")), 10)
-        self._motion_input(Twist, str(p("cmd_vel_safe_topic")), self._on_safe, 10)
+        if real_rolling:
+            self._subscribe_safe_velocity(str(p("cmd_vel_safe_topic")))
+        else:
+            self._motion_input(Twist, str(p("cmd_vel_safe_topic")), self._on_safe, 10)
         self.create_subscription(CmdVelFinal, str(p("teleop_cmd_topic")), self._on_teleop, 10)
         self.create_subscription(CollisionMonitorState, str(p("collision_monitor_state_topic")), self._on_monitor_state, 10)
         self._motion_input(LaserScan, str(p("safety_scan_topic")), self._on_scan, qos_profile_sensor_data)
@@ -431,6 +466,17 @@ class NavCommandServer(Node):
         self._brake_hold_hz = max(1.0, float(p("brake_hold_publish_hz")))
         self.get_logger().info("nav command server ready: safe/manual commands and LL route chunks")
 
+    def _subscribe_safe_velocity(self, topic):
+        def receive(sample):
+            # A stock Humble executor cannot supply evidence for a restart.
+            if isinstance(sample, tuple):
+                self._on_safe(*sample)
+            else:
+                self._on_safe(sample)
+
+        sub = self.create_subscription(Twist, topic, receive, 10)
+        sub.include_source_time = True
+
     def _motion_input(self, msg_type, topic, callback, qos):
         self.create_subscription(msg_type, topic, callback, qos)
 
@@ -446,11 +492,18 @@ class NavCommandServer(Node):
                 start_parameter_services=False, enable_rosout=False)
             owner = self._odom_receiver
         self._odometry_group = MutuallyExclusiveCallbackGroup()
-        owner.create_subscription(
-            Odometry, topic, self._on_restart_odometry,
+        def receive(sample):
+            if isinstance(sample, tuple):
+                self._on_restart_odometry(*sample)
+            else:
+                self._on_restart_odometry(sample)
+
+        sub = owner.create_subscription(
+            Odometry, topic, receive,
             QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE),
             callback_group=self._odometry_group,
         )
+        sub.include_source_time = self._real_rolling
 
     def _start_motion_timer(self):
         self.create_timer(.02, self._watch_motion, callback_group=MutuallyExclusiveCallbackGroup(),
@@ -511,6 +564,23 @@ class NavCommandServer(Node):
             response.message = "Localization hold released; no mission was resumed"
             return response
 
+    def _clearance_brake_source(self):
+        # Only the path evaluation and already-admitted automatic Twist may
+        # request service braking. Independent safety events always win.
+        if (getattr(self, "_path_brake_enabled", False)
+                and self._motion_armed and self._goal_active_locked()
+                and not self._goal_cancel_requested
+                and self._arbiter.path_health_state == PathHealth.REPLAN
+                and self._arbiter.path_health_reason == "clearance_degraded"
+                and not self._arbiter.predicted_collision_latched
+                and self._arbiter.monitor_action != CollisionMonitorState.STOP
+                and not self._remote_link_paused and not self._localization_paused
+                and not self._auto_blocked_locked(self._now_s())
+                and self._arbiter.scan_is_fresh(self._now_s())
+                and self._motion_odom_fault() is None):
+            return CmdVelFinal.SOURCE_PATH_BRAKE
+        return CmdVelFinal.SOURCE_SAFETY
+
     def _publish(self, command: CmdVelFinal, *, watchdog_fault=None) -> None:
         fault = watchdog_fault
         if ((getattr(self, "_remote_link_paused", False) or getattr(self, "_localization_paused", False))
@@ -523,7 +593,11 @@ class NavCommandServer(Node):
                 self._motion_armed = False
             elif self._near_obstacle:
                 # FollowPath cancellation can leave positive Twist samples in flight.
-                command = CommandArbiter.stop(CmdVelFinal.SOURCE_SAFETY, 100)
+                source = CmdVelFinal.SOURCE_SAFETY
+                if (fault is None and command.source in (
+                        CmdVelFinal.SOURCE_AUTO, CmdVelFinal.SOURCE_PATH_BRAKE)):
+                    source = self._clearance_brake_source()
+                command = CommandArbiter.stop(source, 100)
             else:
                 moving = command.source == CmdVelFinal.SOURCE_AUTO and bool(command.twist.linear.x)
                 if fault is None and (moving or self._motion_armed):
@@ -534,6 +608,9 @@ class NavCommandServer(Node):
                     command = CommandArbiter.stop(CmdVelFinal.SOURCE_SAFETY, 100)
                 else:
                     self._motion_armed = moving
+        if command.source == CmdVelFinal.SOURCE_PATH_BRAKE:
+            # A subsequent brake invalidates even a delayed, previously valid restart.
+            self._path_brake_ns = command.path_brake_ns = time.time_ns()
         self._final_pub.publish(command)
 
         if fault is not None:
@@ -544,7 +621,10 @@ class NavCommandServer(Node):
                 f"{fault}", throttle_duration_sec=0.5)
 
     def _motion_odom_fault(self):
-        odom = self._latest_odometry()
+        with self._odom_lock:
+            odom = self._restart_odometry
+            if self._real_rolling:
+                source, entry, received = self._odom_source_ns, self._odom_entry_ns, self._odom_received_ns
         if odom is None:
             return "missing"
         if not math.isfinite(odom.twist.twist.linear.x):
@@ -553,7 +633,19 @@ class NavCommandServer(Node):
         age = now - self._stamp_ns(odom.header.stamp)
         if 0 <= age <= 250_000_000:
             return None
-        return f"ros_ns={now} age_ns={age}"
+        fault = f"ros_ns={now} age_ns={age}"
+        if self._real_rolling and age > 250_000_000:
+            fault += (f" stamp_ns={now-age} dds_ns={source} entry_ns={entry}"
+                      f" callback_ns={received}")
+            with self._odom_lock:
+                if self._odom_waiting is None and self._odom_followup is None:
+                    if self._restart_odometry is odom:
+                        self._odom_waiting = now
+                    else:
+                        # The reader advanced between snapshot and decision.
+                        self._odom_followup = (now, self._restart_odometry, self._odom_source_ns,
+                                               self._odom_entry_ns, self._odom_received_ns)
+        return fault
 
     def _watch_motion(self):
         """Stop on loss of odometry even if safe Twist callbacks also cease."""
@@ -604,12 +696,18 @@ class NavCommandServer(Node):
             self._arbiter.set_path_health(message)
             if getattr(self, "_motion_guard", False):
                 if message.state == PathHealth.KEEP_PATH:
+                    if self._near_obstacle and self._real_rolling:
+                        self._safe_after_ns = time.time_ns()
                     self._near_obstacle = False
                 elif (message.state == PathHealth.REPLAN
                       and message.reason in ("clearance_degraded", "path_collision")):
                     self._near_obstacle = True
                 if self._near_obstacle and not self._arbiter.manual_enabled:
-                    self._publish(self._arbiter.stop(CmdVelFinal.SOURCE_SAFETY, 100))
+                    # Classify in _publish under the same lock, after dispatch checks.
+                    candidate = (CmdVelFinal.SOURCE_PATH_BRAKE
+                                 if getattr(self, "_path_brake_enabled", False)
+                                 else CmdVelFinal.SOURCE_SAFETY)
+                    self._publish(self._arbiter.stop(candidate, 100))
                     return
             stop = (message.state == PathHealth.STOP_AND_WAIT
                     and not self._arbiter.manual_enabled)
@@ -723,7 +821,7 @@ class NavCommandServer(Node):
     def start_odometry_receiver(self):
         if self._odom_receiver is None or self._odom_worker is not None:
             return
-        executor = SingleThreadedExecutor(context=self.context)
+        executor = OdometryExecutor(context=self.context)
         executor.add_node(self._odom_receiver)
         self._odom_executor = executor
 
@@ -744,12 +842,16 @@ class NavCommandServer(Node):
             self._odom_receiver.destroy_node()
         return super().destroy_node()
 
-    def _on_restart_odometry(self, message):
+    def _on_restart_odometry(self, message, source_ns=0, entry_ns=0):
         # Only swap the reference. No logging, services or arbitration under this lock.
         received_ns = self.get_clock().now().nanoseconds
         with self._odom_lock:
             self._restart_odometry = message
             self._odom_received_ns = received_ns
+            self._odom_source_ns, self._odom_entry_ns = source_ns, entry_ns
+            if getattr(self, "_odom_waiting", None) is not None:
+                self._odom_followup = (self._odom_waiting, message, source_ns, entry_ns, received_ns)
+                self._odom_waiting = None
 
     def _latest_odometry(self):
         with self._odom_lock:
@@ -823,6 +925,8 @@ class NavCommandServer(Node):
                 or self._arbiter.manual_enabled or self._goal_cancel_requested
                 or not self._goal_active_locked() or not future.result().clear):
             return
+        if getattr(self, "_real_rolling", False):
+            self._safe_after_ns = time.time_ns()
         self._restart_permission = (
             preview.curvature, started, goal_epoch, self._stamp_ns(future.result().valid_until),
         )
@@ -839,6 +943,9 @@ class NavCommandServer(Node):
         odom = self._latest_odometry()
         if permission is None:
             return self._restart_wait("awaiting_arc_validation")
+        if (getattr(self, "_real_rolling", False)
+                and not self._fresh_after_release(self._safe_source_ns)):
+            return self._restart_wait("awaiting_new_command")
         if (odom is None or self._collision_event is None
                 or self._restart_scan_stamp_ns <= self._stamp_ns(self._collision_event.stamp)
                 or not self._arbiter.predicted_collision_latched
@@ -879,13 +986,22 @@ class NavCommandServer(Node):
             keepouts = self._projected_keepouts
         return projected_keepouts_contain(keepouts, x_m, y_m)
 
-    def _on_safe(self, message: Twist) -> None:
+    def _fresh_after_release(self, source_ns):
+        now_ns = time.time_ns()
+        return (0 < self._safe_after_ns < source_ns <= now_ns
+                and now_ns - source_ns <= 250_000_000)
+
+    def _on_safe(self, message: Twist, source_ns: int = 0) -> None:
         with self._lock:
             now_s = self._now_s()
             # A Twist carries no goal identity. Never cache or replay samples
             # received during cancellation, including the gap after its result.
             if self._auto_blocked_locked(now_s):
                 return
+            if (getattr(self, "_safe_after_ns", 0) and message.linear.x
+                    and not self._near_obstacle and not self._fresh_after_release(source_ns)):
+                return
+            self._safe_source_ns = source_ns
             self._last_safe, self._last_safe_stamp_s = message, now_s
             polo = getattr(self, "_polo_motion", False)
             pending = polo and self._arbiter.path_health_reason in OBSTACLE_REPLAN_REASONS
@@ -934,6 +1050,13 @@ class NavCommandServer(Node):
                         f"held_ns={held_ns}")
             self._failure_code, self._failure_component = (("SAFETY_SCAN_STALE", "perception") if reason == "scan_stale" else ("COLLISION_STOP", "collision_monitor") if reason == "collision_stop" else ("", ""))
             if command is not None:
+                if (getattr(self, "_path_brake_ns", 0) and command.source == CmdVelFinal.SOURCE_AUTO
+                        and command.twist.linear.x > 0. and not self._near_obstacle
+                        and self._arbiter.path_health_state == PathHealth.KEEP_PATH
+                        and self._goal_active_locked() and not self._goal_cancel_requested
+                        and self._fresh_after_release(source_ns)):
+                    command.path_brake_ns = self._path_brake_ns
+                    command.safe_source_ns = source_ns
                 self._publish(command)
         if reason == "scan_stale":
             self._event(DiagnosticStatus.ERROR, "SAFETY_SCAN_STALE", "automatic command stopped because /scan_clean is stale")
@@ -1506,7 +1629,19 @@ class NavCommandServer(Node):
             response.robot_lon = 0.0 if fix is None else fix.longitude
         return response
 
+    def _report_odom_followup(self):
+        # Use the existing telemetry timer. Never log from the DDS reader.
+        with self._odom_lock:
+            sample, self._odom_followup = self._odom_followup, None
+        if sample is not None:
+            decision, odom, source, entry, received = sample
+            self.get_logger().info(
+                f"ROLLING_ODOM_NEXT decision_ns={decision} stamp_ns={self._stamp_ns(odom.header.stamp)} "
+                f"dds_ns={source} entry_ns={entry} callback_ns={received}")
+
     def _publish_telemetry(self) -> None:
+        if getattr(self, "_real_rolling", False):
+            self._report_odom_followup()
         with self._lock:
             now_s, manual, fix = self._now_s(), self._arbiter.manual_command, self._last_fix
             message = NavTelemetry()
@@ -1545,7 +1680,7 @@ def spin_supervised(server_type, args=None):
     except BaseException:
         rclpy.try_shutdown()
         raise
-    executor = MultiThreadedExecutor(num_threads=3)
+    executor = MotionExecutor(num_threads=3)
     executor.add_node(node)
     try:
         node.start_odometry_receiver()
@@ -1563,7 +1698,7 @@ def spin_supervised(server_type, args=None):
 def main(args=None) -> None:
     rclpy.init(args=args)
     node = NavCommandServer()
-    executor = MultiThreadedExecutor(num_threads=3)
+    executor = MotionExecutor(num_threads=3)
     executor.add_node(node)
     try:
         node.start_odometry_receiver()

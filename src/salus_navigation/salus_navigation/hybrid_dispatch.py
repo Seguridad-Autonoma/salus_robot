@@ -1,8 +1,10 @@
 """Opt-in receive path. All decisions and final publications stay in NavCommandServer."""
 
+from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from rcl_interfaces.msg import SetParametersResult
 from rclpy.qos import QoSProfile, ReliabilityPolicy
+from rclpy.serialization import deserialize_message
 
 from salus_interfaces.msg import CmdVelFinal
 from salus_navigation_dispatch import MotionDispatch
@@ -26,6 +28,15 @@ class NativeInputs:
             self.dispatch.close()
             raise
 
+    def _subscribe_safe_velocity(self, topic):
+        def receive(x, y, z, ax, ay, az, source_ns):
+            msg = Twist()
+            msg.linear.x, msg.linear.y, msg.linear.z = x, y, z
+            msg.angular.x, msg.angular.y, msg.angular.z = ax, ay, az
+            self._on_safe(msg, source_ns)
+
+        self.dispatch.inputs.safe_velocity(self.resolve_topic_name(topic), receive)
+
     def _motion_input(self, msg_type, topic, callback, qos):
         if isinstance(qos, int):
             qos = QoSProfile(depth=qos, reliability=ReliabilityPolicy.RELIABLE)
@@ -34,6 +45,12 @@ class NativeInputs:
         )
 
     def _subscribe_odometry(self):
+        if self._real_rolling:
+            def receive(data, source_ns, entry_ns):
+                self._on_restart_odometry(deserialize_message(data, Odometry), source_ns, entry_ns)
+
+            self.dispatch.odom.odometry(self.resolve_topic_name("/odometry/local"), receive)
+            return
         self.dispatch.subscribe(
             self.dispatch.odom, Odometry, self.resolve_topic_name("/odometry/local"),
             self._on_restart_odometry, QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)

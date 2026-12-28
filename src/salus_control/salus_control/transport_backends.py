@@ -44,6 +44,13 @@ class UartTransportBackend:
             max_reverse_mps=max_reverse_mps,
         )
 
+    def enable_path_brake_probe(self) -> None:
+        self._client.probe_path_brake = True
+
+    @property
+    def path_brake_compatible(self) -> bool:
+        return self._client.path_brake_compatible
+
     def enable_steering_maintenance(
         self, firmware_revision: str, ota_revision: str | Path = ""
     ) -> None:

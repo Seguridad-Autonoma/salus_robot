@@ -29,6 +29,16 @@ case "${SALUS_REAL_HYBRID_DISPATCH}" in
     fi ;;
   *) echo "SALUS_REAL_HYBRID_DISPATCH must be true or false" >&2; exit 2 ;;
 esac
+SALUS_EXPERIMENTAL_PATH_BRAKE="${SALUS_EXPERIMENTAL_PATH_BRAKE:-${SALUS_REAL_ROLLING_HORIZON}}"
+case "${SALUS_EXPERIMENTAL_PATH_BRAKE}" in
+  false) ;;
+  true)
+    if [[ "${SALUS_REAL_ROLLING_HORIZON}" != true ]]; then
+      echo "SALUS_EXPERIMENTAL_PATH_BRAKE requires SALUS_REAL_ROLLING_HORIZON=true" >&2
+      exit 2
+    fi ;;
+  *) echo "SALUS_EXPERIMENTAL_PATH_BRAKE must be true or false" >&2; exit 2 ;;
+esac
 SALUS_USE_KEEPOUT="${SALUS_USE_KEEPOUT:-true}"
 SALUS_PATROL_TURN_PROFILE="${SALUS_PATROL_TURN_PROFILE:-r3}"
 case "${SALUS_PATROL_TURN_PROFILE}" in
@@ -90,6 +100,7 @@ exec "${runtime_exec}" "${runtime_args[@]}" -- \
     camera_channel:=${SALUS_CAMERA_CHANNEL} \
     camera_presets_file:=${SALUS_CAMERA_PRESETS_FILE} \
     \"\$@\"" salus-real-launch \
+    "experimental_path_brake:=${SALUS_EXPERIMENTAL_PATH_BRAKE}" \
     "real_hybrid_dispatch:=${SALUS_REAL_HYBRID_DISPATCH}" \
     "real_rolling_horizon:=${SALUS_REAL_ROLLING_HORIZON}" \
     "enable_remote_link_monitor:=${SALUS_ENABLE_REMOTE_LINK_MONITOR}" \
