@@ -1,5 +1,6 @@
 """Synthetic checks for the isolated Humble backend. No ROS graph required."""
 
+import math
 import os
 import subprocess
 import unittest
@@ -72,6 +73,25 @@ class ReplayTest(unittest.TestCase):
                  else row for row in rows]
         unlevered = [row.replace(" .66 .2", " 0 0") for row in rows]
         self.assertEqual(replay(fixed), replay(unlevered))
+
+    def test_antenna_uses_the_requested_heading_before_the_next_correction(self):
+        # Same physical antenna, expressed as base positions for two headings.
+        # The later H must not change the orientation used for this fix.
+        for sign in (-1, 1):
+            with self.subTest(sign=sign):
+                yaw = sign * math.pi / 2
+                rows = [f"0 H {yaw} .01", "100000000 H 0 .001"]
+                fixed = replay(rows + ["200000000 P 0 0 .000169 0 .000169"])
+                # At ±90 degrees the antenna is at (∓0.20, ±0.66).
+                # The recorded base assumed yaw zero, subtracting (0.66, 0.20).
+                x = -sign * .20 - .66
+                y = sign * .66 - .20
+                corrected = replay(rows + [
+                    f"200000000 G {x} {y} .000169 0 .000169 0 0 .66 .20"
+                ])
+                self.assertLess(abs(fixed[1][3]), .2)
+                for actual, expected in zip(corrected[-1], fixed[-1]):
+                    self.assertAlmostEqual(actual, expected, places=10)
 
     def test_reject_ambiguous_inputs(self):
         for rows in (["10 " + ZERO, "5 " + ZERO], ["0 V 0"], ["0 H nan .1"],

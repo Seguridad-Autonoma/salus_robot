@@ -72,3 +72,21 @@ Segundos de avance hasta la primera autorización de ruta. Cinco segundos inicia
 Solo X/Y fue la opción más sencilla que superó las comparaciones iniciales. El aumento es de 30 veces y todavía carece de calibración física. El percentil 95 de la desviación estándar que el filtro declara en X pasó de 0,15–0,19 m a 0,81–0,87 m en los dos registros principales. Esta cifra mide incertidumbre declarada, no distancia real al camino. La variante combinada quedó en 0,46–0,50 m con saltos similares. En seis curvas breves del 26 el RMS del incremento de rumbo frente a LiDAR fue 1,35° actual, 0,56° solo X/Y y 0,59° combinado. El LiDAR puede compartir odometría en la corrección temporal.
 
 Validar en sombra con otra patrulla, referencia independiente de posición, giros y cortes GNSS. Comparar variación de posición, incertidumbre declarada, rechazos, TF y mando. Mantener #464 para verificar la compensación y #465 para el sesgo de la Pixhawk. Ninguna de estas pruebas demuestra una reducción del desvío físico o de las oscilaciones del volante. No se modificó la Jetson, el firmware ni el perfil activo.
+
+## #464 · Mantener la compensación de la antena
+
+Con el [perfil combinado de 0,50](balanced.yaml), conservar la geometría de
+navsat_transform y el guard actual del banco. El [ensayo de antena](https://github.com/Seguridad-Autonoma/salus_robot/issues/464#issuecomment-8137552328)
+midió la realimentación y comparó la propagación del rumbo al sello del fix
+y la ponderación por la incertidumbre del brazo. Ninguna de las dos dio una
+mejora consistente. En 687 correspondencias únicas de campo, el desfase
+mediano entre fix y TF fue de 41 ms y el p95 de 86 ms. Los 100 ms del
+banco numérico siguen siendo una hipótesis de sensibilidad.
+
+Para repetir la comprobación geométrica, ejecutar las pruebas del
+[banco aislado](../README.md). El caso de regresión contrasta un dato G
+con su equivalente P para ambos sentidos de giro, aunque haya entrado
+una corrección de rumbo más reciente que el sello solicitado. Si reaparece
+el síntoma, conservar desde antes de frenar los fix originales, ambos TF,
+la odometría local, la salida de navsat_transform y los datos admitidos por
+el guard. Conservar privados los registros y el datum.
