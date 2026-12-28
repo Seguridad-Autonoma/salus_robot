@@ -79,5 +79,5 @@ Al recalcular el brazo con 100 ms, el pico del núcleo pasó de 15,93° a 2,42°
 el 26 y de 10,18° a 1,15° el 27. La opción dinámica por sí sola introdujo
 desacuerdos en reposo de hasta 17,5° en esos casos. Bajar el ruido estático
 también ralentiza la adquisición con rumbo inicial equivocado. El perfil real
-queda intacto. Falta reproducir las decisiones del guard y verificar con
-referencia externa la recuperación antes de adoptar parámetros.
+queda intacto. El [ensayo con el guard y navsat_transform](gnss/README.md) amplía esta
+comparación. Falta una validación de trayectoria independiente.
