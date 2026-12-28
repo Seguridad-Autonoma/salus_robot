@@ -369,6 +369,8 @@ class ControllerServerNode(Node):
             and self._command_input_mode == "legacy_cmd_vel"
             and bool(self.get_parameter("experimental_path_brake").value)
         )
+        if self._path_brake_enabled:
+            self._client.enable_path_brake_probe()
         self._remote_stop_active = False
         uart_remote_stop = self._transport_backend == "uart" and bool(
             self.get_parameter("enable_uart_remote_stop").value
@@ -556,7 +558,7 @@ class ControllerServerNode(Node):
 
     def _path_brake_confirmed(self, now: float) -> bool:
         sent = self._path_brake_sent_at
-        if sent is None or self._remote_link_motion_hold:
+        if sent is None or self._remote_link_motion_hold or not self._client.path_brake_compatible:
             return False
         t = self._client.get_latest_telemetry()
         return bool(
@@ -594,6 +596,7 @@ class ControllerServerNode(Node):
         if command_source == CmdVelFinal.SOURCE_PATH_BRAKE:
             # An unknown, disabled or malformed request must fail closed.
             if (getattr(self, "_path_brake_enabled", False)
+                    and self._client.path_brake_compatible
                     and msg.brake_pct == 100 and msg.twist == Twist()
                     and not self._remote_link_motion_hold):
                 self._path_brake_ns = msg.path_brake_ns
@@ -874,7 +877,8 @@ class ControllerServerNode(Node):
         cmd = apply_link_loss_pause(result.command, paused=self._remote_link_motion_hold)
 
         if (auto_cmd.command_source == CmdVelFinal.SOURCE_PATH_BRAKE
-                and (not result.fresh or self._remote_link_motion_hold)):
+                and (not result.fresh or self._remote_link_motion_hold
+                     or not self._client.path_brake_compatible)):
             cmd = ControllerServerNode._remote_stop_command()
         if cmd.estop:
             cmd = DesiredCommand(
@@ -896,6 +900,8 @@ class ControllerServerNode(Node):
 
         status = {
             "mode": "auto",
+            "path_brake_available": bool(getattr(self, "_path_brake_enabled", False)
+                                         and self._client.path_brake_compatible),
             "source": source,
             "fresh": result.fresh,
             "global_estop": False,

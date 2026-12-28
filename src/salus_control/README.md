@@ -283,12 +283,19 @@ Ver el [registro de campo](https://github.com/Seguridad-Autonoma/ESP32_SALUS/iss
 
 ### Prototipo local de freno por margen de ruta
 
-`experimental_path_brake` es un booleano desactivado por defecto en
-`nav_command_server` y `controller_server`. Solo se evaluó en PC. El selector de arranque
-`SALUS_EXPERIMENTAL_PATH_BRAKE` (true o false, por defecto false) se pasa
-a ambos nodos con el mismo valor. Requiere horizonte deslizante y retención
-por colisión. Mantener desactivado en patrulla. Requiere validar en banco la protección
-complementaria del firmware ante pérdida de UART antes de considerar uso real.
+El perfil completo real solicita `experimental_path_brake` en ambos nodos
+por defecto con horizonte deslizante y retención por colisión. El servicio
+acepta `SALUS_EXPERIMENTAL_PATH_BRAKE=false` para desactivarlo. Los nodos
+aislados y la simulación siguen desactivados por defecto.
+
+El controlador consulta una vez la revisión por UART al arrancar, con la
+operación de lectura 11 y el presupuesto de transmisión existente. Solo
+`a84e7e5b` habilita esta trayectoria. La consulta interna no concede permisos
+OTA ni de dirección. Sin confirmación, ante una revisión distinta o al detectar
+un cambio de arranque de la placa se usa la parada de emergencia. Verificar
+`path_brake_available` en el estado automático además de los parámetros.
+Antes de patrullar se requiere verificar el comportamiento físico con
+tracción aislada, incluida pérdida de UART y retorno de RC.
 La trama UART v2 conserva sus siete bytes.
 
 Con horizonte real, meta activa y movimiento autorizado, el árbitro puede

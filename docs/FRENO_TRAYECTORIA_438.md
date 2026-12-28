@@ -66,9 +66,14 @@ a una consigna de mantenimiento tras perder UART en freno completo.
 Un E-STOP conserva su propio enclavamiento. El protocolo UART sigue en v2.
 No usar el modo experimental con el firmware anterior.
 
-El servicio lee `SALUS_EXPERIMENTAL_PATH_BRAKE=false`. Solo en un banco
-aislado y tras verificar la revisión de la placa se puede ensayar el valor
-`true`. El arranque requiere horizonte real y retención por colisión.
+El perfil inicial se ensayó con activación explícita. En la revisión
+posterior del 28/12 el arranque estándar solicita el freno por defecto con
+horizonte real y retención por colisión. `SALUS_EXPERIMENTAL_PATH_BRAKE=false`
+lo desactiva. El controlador exige confirmación por UART de `a84e7e5b`.
+Comprobar `path_brake_available` en el estado automático. Si se conserva un
+lanzador externo que fuerza el valor por SHA de ROS, actualizarlo en
+mantenimiento para delegar en el perfil estándar o reenviar el valor correcto.
+La lista OTA de revisiones autorizadas no sustituye la comprobación UART.
 Verificar el mismo valor en los dos nodos. La interfaz CmdVelFinal
 incorpora una constante y requiere regenerar interfaces y consumidores.
 

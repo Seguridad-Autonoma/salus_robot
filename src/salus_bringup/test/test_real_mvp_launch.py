@@ -259,10 +259,12 @@ def test_hybrid_preflight_precedes_all_processes(missing):
 
 
 @pytest.mark.parametrize("value", [None, "false", "true"])
-def test_path_brake_selection_is_shared_and_off_by_default(value):
+@pytest.mark.parametrize("rolling", ["true", "false"])
+def test_path_brake_selection_is_shared_and_follows_rolling(value, rolling):
     key = "experimental_path_brake"
     desc = runpy.run_path(str(MVP))["generate_launch_description"]()
     ctx = LaunchContext()
+    ctx.launch_configurations["real_rolling_horizon"] = rolling
     if value is not None:
         ctx.launch_configurations[key] = value
     for action in desc.entities:
@@ -270,7 +272,7 @@ def test_path_brake_selection_is_shared_and_off_by_default(value):
             action.execute(ctx)
     forwarded = [dict(a.launch_arguments)[key].perform(ctx) for a in desc.entities
                  if isinstance(a, IncludeLaunchDescription) and key in dict(a.launch_arguments)]
-    assert forwarded == [value or "false"] * 2
+    assert forwarded == [value or rolling] * 2
 
 
 @pytest.mark.parametrize("missing", ["real_rolling_horizon", "experimental_collision_hold"])

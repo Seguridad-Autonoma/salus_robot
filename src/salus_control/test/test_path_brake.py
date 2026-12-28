@@ -23,6 +23,7 @@ class Bench:
     def __init__(self):
         self._client = UartTransportBackend(
             port='/dev/null', baud=115200, tx_hz=50, max_speed_mps=2., max_reverse_mps=1.)
+        self._client._client.path_brake_compatible = True  # model the known bench revision
         self._client.get_latest_telemetry = Mock(return_value=None)
         self._remote_stop_active = self._remote_link_motion_hold = False
         self._canonical_consumer = self._path_brake_sent_at = None
@@ -197,3 +198,19 @@ def test_rejected_before_feedback_cannot_be_replayed(rig):
     assert rig.tick()[5] == 100
     rig._on_cmd_vel_final(advance(rig))
     assert rig.tick()[1:6] == bytes([34, 0, 160, 0, 0])
+
+
+@pytest.mark.parametrize('when', ['initial', 'during'])
+def test_unconfirmed_firmware_requires_emergency_brake(rig, when):
+    if when == 'during':
+        hold(rig)
+        assert rig.tick()[1:6] == bytes([32, 0, 0, 0, 100])
+    rig._client._client.path_brake_compatible = False
+    if when == 'initial':
+        hold(rig)
+    else:
+        rig.now += .03
+        rig._client.get_latest_telemetry.return_value = Telemetry(
+            9, 0., 0., 100, 0, 0, rig.now)
+        rig._on_cmd_vel_final(advance(rig))
+    assert rig.tick()[1:6] == bytes([33, 0, 0, 0, 100])

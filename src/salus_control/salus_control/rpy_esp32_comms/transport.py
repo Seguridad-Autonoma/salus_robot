@@ -41,6 +41,7 @@ class SteeringTransaction:
     sent: bool = False
     result: bytes | None = None
     failure: str = ""
+    brake_probe: bool = False
 
 
 class CommsClient:
@@ -88,6 +89,8 @@ class CommsClient:
         self._running = False
         self._log_enabled = False
         self.steering_maintenance_enabled = False
+        self.probe_path_brake = False
+        self.path_brake_compatible = False
         self.steering_firmware_revision = b""
         self.ota_revisions: tuple[bytes, ...] = ()
         self._ota_verified_until = 0.0
@@ -97,6 +100,15 @@ class CommsClient:
         self._steering_compatible = False
         self._observer_version = 0
         self._observer_token = None
+
+    def _queue_brake_probe(self) -> None:
+        # One read-only revision request. Never authorize OTA or steering
+        # from this ticket. Use the existing TX budget and ticket deadline.
+        self._steering_ticket = self._steering_ticket % 65535 + 1
+        ticket = self._steering_ticket
+        deadline = time.monotonic() + .85
+        self._steering_transaction = SteeringTransaction(
+            ticket, 11, encode_request(ticket, 11, b""), deadline, deadline, brake_probe=True)
 
     def start(self, *, preserve_estop: bool = False) -> None:
         if self._running:
@@ -124,6 +136,9 @@ class CommsClient:
 
         with self._steering_lock:
             self._steering_transaction = None
+            self.path_brake_compatible = False
+            if self.probe_path_brake:
+                self._queue_brake_probe()
             self._steering_compatible = False
             self._ota_verified_until = 0.0
             self._observer_token = None
@@ -431,6 +446,12 @@ class CommsClient:
             tx = self._steering_transaction
             if (tx is not None and tx.sent and not tx.failure and time.monotonic() < tx.deadline
                     and (tx.ticket, tx.operation) == (ticket, operation)):
+                if operation == 11 and self.probe_path_brake:
+                    # A managed OTA allowlist can include an incompatible rollback.
+                    self.path_brake_compatible = payload == b"a84e7e5b"
+                    if tx.brake_probe:
+                        self._steering_transaction = None
+                        return
                 tx.result = payload
                 if operation in (STATUS, CONFIGURE, STOP):
                     self._observer_token = None
@@ -455,13 +476,15 @@ class CommsClient:
         while not self._stop_event.is_set():
             self._write_current_frame()
             next_tick += self.tx_period_s
-            if self.steering_maintenance_enabled:
+            if self.steering_maintenance_enabled or (
+                    self.probe_path_brake and self._steering_transaction is not None):
                 self._send_steering_request(next_tick)
             wait_s = max(0.0, next_tick - time.monotonic())
             self._stop_event.wait(wait_s)
 
     def _rx_loop(self) -> None:
-        parser = EspFrameParser(maintenance=self.steering_maintenance_enabled)
+        maintenance = self.steering_maintenance_enabled or self.probe_path_brake
+        parser = EspFrameParser(maintenance=maintenance)
         while not self._stop_event.is_set():
             with self._serial_lock:
                 ser = self._serial
@@ -512,6 +535,7 @@ class CommsClient:
                     if rebooted:
                         with self._steering_lock:
                             self._ota_verified_until = 0.0
+                            self.path_brake_compatible = False
                             self._steering_compatible = False
                             self._observer_token = None
                             tx = self._steering_transaction
@@ -519,7 +543,7 @@ class CommsClient:
                                 tx.result = None
                                 tx.failure = "ESP32 restarted"
                     continue
-                if self.steering_maintenance_enabled and frame[0] == RESPONSE_HEADER:
+                if maintenance and frame[0] == RESPONSE_HEADER:
                     self._read_steering_response(frame)
                     continue
                 try:

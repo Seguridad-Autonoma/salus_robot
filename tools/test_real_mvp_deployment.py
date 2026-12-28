@@ -93,9 +93,9 @@ class DeploymentContractTests(unittest.TestCase):
                         args = result.stdout.splitlines()
                         self.assertIn(f"real_rolling_horizon:={rolling or 'true'}", args)
                         self.assertIn(f"real_hybrid_dispatch:={expected}", args)
-                        self.assertIn("experimental_path_brake:=false", args)
+                        self.assertIn(f"experimental_path_brake:={rolling or 'true'}", args)
             for rolling, brake, status in [
-                ("true", "true", 0), ("false", "true", 2), ("true", "invalid", 2),
+                ("true", "true", 0), ("true", "false", 0), ("false", "true", 2), ("true", "invalid", 2),
             ]:
                 env = {"PATH": os.defpath, "SALUS_BATTERY_SERIAL_PORT": "fixture",
                        "SALUS_NTRIP_CONFIG_PATH": str(config),
@@ -107,7 +107,7 @@ class DeploymentContractTests(unittest.TestCase):
                 if status:
                     self.assertEqual(result.stdout, "")
                 else:
-                    self.assertIn("experimental_path_brake:=true", result.stdout.splitlines())
+                    self.assertIn(f"experimental_path_brake:={brake}", result.stdout.splitlines())
 
     def test_real_runtime_waits_for_clock_sync_before_launch(self) -> None:
         runtime = ROOT / "tools/real_runtime_exec.sh"
