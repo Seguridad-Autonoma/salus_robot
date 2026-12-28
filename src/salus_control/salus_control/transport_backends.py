@@ -79,6 +79,9 @@ class UartTransportBackend:
             brake_pct=int(cmd.brake_pct),
         )
 
+    def take_steering(self):
+        return self._client.take_steering()
+
     def take_traction(self):
         return self._client.take_traction()
 

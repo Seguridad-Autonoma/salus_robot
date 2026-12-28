@@ -615,7 +615,8 @@ class ControllerServerNode(Node):
                     or now_ns - msg.safe_source_ns > 250_000_000
                     or not math.isfinite(msg.twist.linear.x)
                     or not math.isfinite(msg.twist.angular.z)
-                    or cmd.speed_mps <= 0 or not 0 <= now - previous_stamp <= self._auto_timeout_s):
+                    or cmd.speed_mps <= 0
+                    or not 0 <= now - previous_stamp <= self._auto_timeout_s):
                 return
             # Consume the sample even if feedback is still missing. A second
             # delivery of this same sample can never become a new command.
@@ -1146,6 +1147,10 @@ class ControllerServerNode(Node):
         reader = getattr(self._client, "sensor_history", None)
         health = reader() if reader else {"fresh": False, "active": None}
         payload["sensor_health"] = health
+        take_steering = getattr(self._client, "take_steering", None)
+        steering = take_steering() if take_steering else []
+        if steering:
+            payload["steering_samples"] = steering
         take = getattr(self._client, "take_traction", None)
         rows = take() if take else []
         if rows:

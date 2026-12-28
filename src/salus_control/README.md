@@ -290,9 +290,13 @@ aislados y la simulación siguen desactivados por defecto.
 
 El controlador consulta una vez la revisión por UART al arrancar, con la
 operación de lectura 11 y el presupuesto de transmisión existente. Solo
-`a84e7e5b` habilita esta trayectoria. La consulta interna no concede permisos
+las revisiones `a84e7e5b` y `b4b86cb3` habilitan esta trayectoria.
+La consulta interna no concede permisos
 OTA ni de dirección. Sin confirmación, ante una revisión distinta o al detectar
-un cambio de arranque de la placa se usa la parada de emergencia. Verificar
+un cambio de arranque de la placa se usa la parada de emergencia.
+Un nuevo identificador válido de arranque en 0xF3, 0xF4 o 0xF5 invalida
+los permisos y la respuesta pendiente. 0xF4 y 0xF5 no acreditan la vigencia
+de 0xF3 ni autorizan el freno por sí solas. Verificar
 `path_brake_available` en el estado automático además de los parámetros.
 Antes de patrullar se requiere verificar el comportamiento físico con
 tracción aislada, incluida pérdida de UART y retorno de RC.
@@ -328,3 +332,33 @@ El controlador rechaza muestras sin marca, anteriores o simultáneas a la
 recepción del freno, futuras, repetidas tras rechazo por telemetría o de
 más de 250 ms. El formato nuevo exige recompilar productores y consumidores
 juntos. La colisión prevista conserva el enclavamiento de emergencia.
+
+## Diagnóstico opcional del AS5600 en la ESP32 clásica
+
+El receptor reconoce 0xF5 v1 según `ESP32_SALUS/ESP32_UART_PROTOCOL.md`.
+Funciona con firmware anterior. La Jetson no solicita datos ni abre otro
+puerto. El diagnóstico no actualiza la telemetría de control ni la frescura
+de la rueda. Un CRC incorrecto suma un error de recepción. Las versiones
+desconocidas con el mismo tamaño se ignoran.
+
+`/controller/telemetry` incluye `steering_samples` solo si hay observaciones
+nuevas, hasta cuatro por publicación. La cola conserva como máximo 16 y
+descarta muestras con más de un segundo desde su recepción. El JSON del
+servicio `/controller/sensor_history` incluye `steering` tras recibir datos.
+Contiene `latest`, `rx_fresh` y `overruns` por saturación o vencimiento en
+la cola. Al vencer el segundo, latest pasa a null. El éxito del servicio
+sigue indicando disponibilidad del historial 0xF3.
+
+- Comparar `boot`, `seq` y `tx` para identificar arranque, emisión de
+  diagnóstico y ciclo de control. El receptor no empareja por proximidad.
+- `angle_cdeg` copia el ángulo centrado de ese ciclo o null. No reconstruye
+  el ángulo de otros ciclos. `end_us`, `read_us` y `age_us` son tiempos en la
+  ESP32. La edad se mide al iniciar la codificación y puede ser null.
+  `rx_unix_s` registra la hora del receptor. Son relojes distintos.
+- `attempts` cuenta lecturas y `faults` rechazos de AngleGuard. Los incrementos
+  `new_attempts` y `new_faults` y el número de diagnósticos faltantes `missing`
+  son null en la primera observación, tras cambio de arranque o tras una pausa
+  superior a un segundo. Una emisión pospuesta no crea un salto de secuencia.
+- Una observación recién recibida puede contener una lectura repetida.
+  Revisar `new_attempts` y `age_us` antes de interpretar un ángulo constante.
+  Las muestras son parciales y no permiten certificar todos los plazos del PID.

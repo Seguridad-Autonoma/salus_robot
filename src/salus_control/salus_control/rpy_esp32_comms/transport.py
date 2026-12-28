@@ -12,7 +12,8 @@ import serial
 from .controller import CommandState, DEFAULT_MAX_SPEED_MPS, DEFAULT_MAX_REVERSE_MPS
 from .protocol import EspFrameParser, decode_transport_frame, encode_pi_frame
 from .sensor_history import History, decode_health
-from .protocol import HEALTH_HEADER, TRACE_HEADER
+from .protocol import HEALTH_HEADER, STEERING_HEADER, TRACE_HEADER
+from .steering_trace import SteeringHistory, decode_steering
 from .traction_trace import TraceHistory, decode_trace
 from .telemetry import BatteryTelemetry, Telemetry
 from ..steering_observer import CONFIGURE, STATUS, STOP, decode_state
@@ -68,7 +69,9 @@ class CommsClient:
         self._state_lock = threading.Lock()
         self._producer_at = None
         self._history = History()
+        self._diagnostic_boot = None
         self._trace = TraceHistory()
+        self._steering_trace = SteeringHistory()
         self._history_lock = threading.Lock()
 
         self._latest_telemetry: Optional[Telemetry] = None
@@ -118,6 +121,7 @@ class CommsClient:
         with self._history_lock:
             self._history.received = None
             self._trace = TraceHistory()
+            self._steering_trace = SteeringHistory()
 
         ser = serial.Serial(
             port=self.port,
@@ -203,11 +207,17 @@ class CommsClient:
         with self._history_lock:
             return self._history.pending.popleft() if self._history.pending else None
 
+    def take_steering(self):
+        with self._history_lock:
+            return self._steering_trace.take(time.monotonic())
+
     def sensor_history(self, detail=False):
         with self._history_lock:
             result = self._history.snapshot(time.monotonic(), detail)
             if detail:
                 result['traction'] = self._trace.snapshot(time.monotonic())
+                if self._steering_trace.latest is not None:
+                    result['steering'] = self._steering_trace.snapshot(time.monotonic())
             return result
 
     def take_traction(self):
@@ -448,7 +458,7 @@ class CommsClient:
                     and (tx.ticket, tx.operation) == (ticket, operation)):
                 if operation == 11 and self.probe_path_brake:
                     # A managed OTA allowlist can include an incompatible rollback.
-                    self.path_brake_compatible = payload == b"a84e7e5b"
+                    self.path_brake_compatible = payload in (b"a84e7e5b", b"b4b86cb3")
                     if tx.brake_probe:
                         self._steering_transaction = None
                         return
@@ -482,6 +492,29 @@ class CommsClient:
             wait_s = max(0.0, next_tick - time.monotonic())
             self._stop_event.wait(wait_s)
 
+    def _observe_boot(self, boot):
+        # Only RX calls this method. A valid F4/F5 may arrive before F3.
+        with self._history_lock:
+            previous = self._diagnostic_boot
+            if previous is None:
+                previous = self._history.boot
+            self._diagnostic_boot = boot
+            rebooted = previous is not None and previous != boot
+            if rebooted:
+                self._history.received = None
+                self._trace = TraceHistory()
+                self._steering_trace = SteeringHistory()
+        if rebooted:
+            with self._steering_lock:
+                self._ota_verified_until = 0.0
+                self.path_brake_compatible = False
+                self._steering_compatible = False
+                self._observer_token = None
+                tx = self._steering_transaction
+                if tx is not None:
+                    tx.result = None
+                    tx.failure = "ESP32 restarted"
+
     def _rx_loop(self) -> None:
         maintenance = self.steering_maintenance_enabled or self.probe_path_brake
         parser = EspFrameParser(maintenance=maintenance)
@@ -511,16 +544,21 @@ class CommsClient:
                 self._stats.rx_crc_errors = parser.crc_error_frames
 
             for frame in frames:
-                if frame[0] == TRACE_HEADER:
+                if frame[0] in (TRACE_HEADER, STEERING_HEADER):
+                    steering = frame[0] == STEERING_HEADER
+                    decode = decode_steering if steering else decode_trace
                     try:
-                        row = decode_trace(frame, time.time())
+                        row = decode(frame, time.time())
                     except ValueError:
                         parser.crc_error_frames += 1
                         with self._stats_lock:
                             self._stats.rx_crc_errors = parser.crc_error_frames
                         continue
-                    with self._history_lock:
-                        self._trace.receive(row, time.monotonic())
+                    if row is not None:
+                        self._observe_boot(row["boot"])
+                        with self._history_lock:
+                            history = self._steering_trace if steering else self._trace
+                            history.receive(row, time.monotonic())
                     continue
                 if frame[0] == HEALTH_HEADER:
                     try:
@@ -528,20 +566,9 @@ class CommsClient:
                     except ValueError:
                         parser.crc_error_frames += 1
                         continue
+                    self._observe_boot(packet[0])
                     with self._history_lock:
-                        rebooted = (self._history.boot is not None
-                                    and self._history.boot != packet[0])
                         self._history.receive(packet, time.monotonic(), time.time())
-                    if rebooted:
-                        with self._steering_lock:
-                            self._ota_verified_until = 0.0
-                            self.path_brake_compatible = False
-                            self._steering_compatible = False
-                            self._observer_token = None
-                            tx = self._steering_transaction
-                            if tx is not None:
-                                tx.result = None
-                                tx.failure = "ESP32 restarted"
                     continue
                 if maintenance and frame[0] == RESPONSE_HEADER:
                     self._read_steering_response(frame)

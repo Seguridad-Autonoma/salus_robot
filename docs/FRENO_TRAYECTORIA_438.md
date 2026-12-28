@@ -69,13 +69,25 @@ No usar el modo experimental con el firmware anterior.
 El perfil inicial se ensayó con activación explícita. En la revisión
 posterior del 28/12 el arranque estándar solicita el freno por defecto con
 horizonte real y retención por colisión. `SALUS_EXPERIMENTAL_PATH_BRAKE=false`
-lo desactiva. El controlador exige confirmación por UART de `a84e7e5b`.
+lo desactiva. El controlador exige confirmación por UART de `a84e7e5b` o
+`b4b86cb3`. Esta última desciende de la primera y añade el diagnóstico
+del AS5600. Se compararon los objetos Xtensa de tracción, RC, PID de
+velocidad, bloqueo, puente H y Hall sin símbolos de depuración. Coincidieron
+los seis. En cada revisión se ensayaron 11.520 secuencias en PC, incluidas
+pérdidas de UART y retorno de RC. La imagen intermedia `650a2b57` que
+revirtió en el arranque queda fuera de las revisiones aceptadas.
+
+El receptor cancela el permiso y cualquier respuesta en curso al observar
+otro arranque en una trama válida de salud, tracción o dirección. La prueba
+estática no habilita el uso del freno experimental en el vehículo. Mantener
+la opción desactivada en campo hasta la verificación con tracción aislada.
 Comprobar `path_brake_available` en el estado automático. Si se conserva un
 lanzador externo que fuerza el valor por SHA de ROS, actualizarlo en
 mantenimiento para delegar en el perfil estándar o reenviar el valor correcto.
 La lista OTA de revisiones autorizadas no sustituye la comprobación UART.
 Verificar el mismo valor en los dos nodos. La interfaz CmdVelFinal
-incorpora una constante y requiere regenerar interfaces y consumidores.
+incorpora la fuente del freno y dos marcas de tiempo. Regenerar interfaces
+y consumidores juntos, incluido el observador de patrulla.
 
 En PC se compiló hasta salus_bringup y se probaron el lanzador con un
 sustituto del servicio, los parámetros de ambos nodos, control y navegación.

@@ -1,4 +1,5 @@
 """Inert UART adapter tests. Never open the physical port."""
+import json
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -18,6 +19,7 @@ def sample(rx):
 def wheel(monkeypatch):
     client = Mock()
     client.take_traction.return_value = []
+    client.take_steering.return_value = []
     client.sensor_history.return_value = {"fresh": False, "active": None}
     client.next_sensor_event.return_value = None
     client.get_command_state.return_value = {'speed_mps': -1.0}
@@ -51,6 +53,7 @@ def test_fast_path_does_not_run_general_telemetry_or_command(wheel):
     node._telemetry_pub.publish.assert_not_called()
     client.get_stats.assert_not_called()
     client.sensor_history.assert_not_called()
+    client.take_steering.assert_not_called()
     client.next_sensor_event.assert_not_called()
     client.apply_command.assert_not_called()
     msg = node._wheel_pub.publish.call_args.args[0]
@@ -59,6 +62,8 @@ def test_fast_path_does_not_run_general_telemetry_or_command(wheel):
     assert msg.speed_mps_measured == 1.25 and msg.steer_deg_measured == -3.0
     node._telemetry_tick()
     client.sensor_history.assert_called_once_with()
+    client.take_steering.assert_called_once_with()
+    assert 'steering_samples' not in json.loads(node._telemetry_pub.publish.call_args.args[0].data)
     client.next_sensor_event.assert_called_once_with()
     node._drive_telemetry_pub.publish.assert_called_once()
     node._telemetry_pub.publish.assert_called_once()
@@ -129,3 +134,17 @@ def test_gazebo_samples_new_odometry_once_using_sim_clock(monkeypatch):
     finally:
         node.destroy_node()
         rclpy.shutdown()
+
+
+def test_steering_observations_only_in_general_telemetry(wheel):
+    node, client = wheel
+    rows = [{'seq': 1, 'age_us': 5500, 'angle_cdeg': None}]
+    client.take_steering.side_effect = [rows, []]
+    node._telemetry_tick()
+    payload = json.loads(node._telemetry_pub.publish.call_args.args[0].data)
+    assert payload['steering_samples'] == rows
+    assert payload['telemetry'] is None
+    node._telemetry_tick()
+    assert 'steering_samples' not in json.loads(node._telemetry_pub.publish.call_args.args[0].data)
+    node._wheel_pub.publish.assert_not_called()
+    client.apply_command.assert_not_called()
