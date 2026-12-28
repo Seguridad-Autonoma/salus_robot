@@ -42,7 +42,7 @@ from salus_interfaces.srv import (
 from salus_navigation.planner_failure import PlannerFailureEvidence
 
 
-class MotionExecutor(MultiThreadedExecutor):
+class SourceTimeMixin:
     """Humble normally discards the DDS publication timestamp before dispatch."""
 
     def _take_subscription(self, sub):
@@ -52,7 +52,18 @@ class MotionExecutor(MultiThreadedExecutor):
             sample = sub.handle.take_message(sub.msg_type, sub.raw)
         if sample is not None:
             message, info = sample
-            return message, info.get("source_timestamp", 0)
+            source_ns = info.get("source_timestamp", 0)
+            if sub.msg_type is Odometry:
+                return message, source_ns, time.time_ns()
+            return message, source_ns
+
+
+class MotionExecutor(SourceTimeMixin, MultiThreadedExecutor):
+    pass
+
+
+class OdometryExecutor(SourceTimeMixin, SingleThreadedExecutor):
+    pass
 
 
 def clamp_brake_pct(value: int) -> int:
@@ -305,6 +316,8 @@ class NavCommandServer(Node):
         self._odom_lock = threading.Lock()
         self._restart_odometry = None
         self._odom_received_ns = None
+        self._odom_source_ns = self._odom_entry_ns = 0
+        self._odom_waiting = self._odom_followup = None
         self._odom_receiver = None
         self._odom_executor = None
         self._odom_worker = None
@@ -479,11 +492,18 @@ class NavCommandServer(Node):
                 start_parameter_services=False, enable_rosout=False)
             owner = self._odom_receiver
         self._odometry_group = MutuallyExclusiveCallbackGroup()
-        owner.create_subscription(
-            Odometry, topic, self._on_restart_odometry,
+        def receive(sample):
+            if isinstance(sample, tuple):
+                self._on_restart_odometry(*sample)
+            else:
+                self._on_restart_odometry(sample)
+
+        sub = owner.create_subscription(
+            Odometry, topic, receive,
             QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE),
             callback_group=self._odometry_group,
         )
+        sub.include_source_time = self._real_rolling
 
     def _start_motion_timer(self):
         self.create_timer(.02, self._watch_motion, callback_group=MutuallyExclusiveCallbackGroup(),
@@ -601,7 +621,10 @@ class NavCommandServer(Node):
                 f"{fault}", throttle_duration_sec=0.5)
 
     def _motion_odom_fault(self):
-        odom = self._latest_odometry()
+        with self._odom_lock:
+            odom = self._restart_odometry
+            if self._real_rolling:
+                source, entry, received = self._odom_source_ns, self._odom_entry_ns, self._odom_received_ns
         if odom is None:
             return "missing"
         if not math.isfinite(odom.twist.twist.linear.x):
@@ -610,7 +633,19 @@ class NavCommandServer(Node):
         age = now - self._stamp_ns(odom.header.stamp)
         if 0 <= age <= 250_000_000:
             return None
-        return f"ros_ns={now} age_ns={age}"
+        fault = f"ros_ns={now} age_ns={age}"
+        if self._real_rolling and age > 250_000_000:
+            fault += (f" stamp_ns={now-age} dds_ns={source} entry_ns={entry}"
+                      f" callback_ns={received}")
+            with self._odom_lock:
+                if self._odom_waiting is None and self._odom_followup is None:
+                    if self._restart_odometry is odom:
+                        self._odom_waiting = now
+                    else:
+                        # The reader advanced between snapshot and decision.
+                        self._odom_followup = (now, self._restart_odometry, self._odom_source_ns,
+                                               self._odom_entry_ns, self._odom_received_ns)
+        return fault
 
     def _watch_motion(self):
         """Stop on loss of odometry even if safe Twist callbacks also cease."""
@@ -786,7 +821,7 @@ class NavCommandServer(Node):
     def start_odometry_receiver(self):
         if self._odom_receiver is None or self._odom_worker is not None:
             return
-        executor = SingleThreadedExecutor(context=self.context)
+        executor = OdometryExecutor(context=self.context)
         executor.add_node(self._odom_receiver)
         self._odom_executor = executor
 
@@ -807,12 +842,16 @@ class NavCommandServer(Node):
             self._odom_receiver.destroy_node()
         return super().destroy_node()
 
-    def _on_restart_odometry(self, message):
+    def _on_restart_odometry(self, message, source_ns=0, entry_ns=0):
         # Only swap the reference. No logging, services or arbitration under this lock.
         received_ns = self.get_clock().now().nanoseconds
         with self._odom_lock:
             self._restart_odometry = message
             self._odom_received_ns = received_ns
+            self._odom_source_ns, self._odom_entry_ns = source_ns, entry_ns
+            if getattr(self, "_odom_waiting", None) is not None:
+                self._odom_followup = (self._odom_waiting, message, source_ns, entry_ns, received_ns)
+                self._odom_waiting = None
 
     def _latest_odometry(self):
         with self._odom_lock:
@@ -1590,7 +1629,19 @@ class NavCommandServer(Node):
             response.robot_lon = 0.0 if fix is None else fix.longitude
         return response
 
+    def _report_odom_followup(self):
+        # Use the existing telemetry timer. Never log from the DDS reader.
+        with self._odom_lock:
+            sample, self._odom_followup = self._odom_followup, None
+        if sample is not None:
+            decision, odom, source, entry, received = sample
+            self.get_logger().info(
+                f"ROLLING_ODOM_NEXT decision_ns={decision} stamp_ns={self._stamp_ns(odom.header.stamp)} "
+                f"dds_ns={source} entry_ns={entry} callback_ns={received}")
+
     def _publish_telemetry(self) -> None:
+        if getattr(self, "_real_rolling", False):
+            self._report_odom_followup()
         with self._lock:
             now_s, manual, fix = self._now_s(), self._arbiter.manual_command, self._last_fix
             message = NavTelemetry()

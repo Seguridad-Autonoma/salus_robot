@@ -4,6 +4,7 @@ from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from rcl_interfaces.msg import SetParametersResult
 from rclpy.qos import QoSProfile, ReliabilityPolicy
+from rclpy.serialization import deserialize_message
 
 from salus_interfaces.msg import CmdVelFinal
 from salus_navigation_dispatch import MotionDispatch
@@ -44,6 +45,12 @@ class NativeInputs:
         )
 
     def _subscribe_odometry(self):
+        if self._real_rolling:
+            def receive(data, source_ns, entry_ns):
+                self._on_restart_odometry(deserialize_message(data, Odometry), source_ns, entry_ns)
+
+            self.dispatch.odom.odometry(self.resolve_topic_name("/odometry/local"), receive)
+            return
         self.dispatch.subscribe(
             self.dispatch.odom, Odometry, self.resolve_topic_name("/odometry/local"),
             self._on_restart_odometry, QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)

@@ -5,6 +5,7 @@
 #include <vector>
 
 #include <geometry_msgs/msg/twist.hpp>
+#include <nav_msgs/msg/odometry.hpp>
 #include <pybind11/pybind11.h>
 #include <rclcpp/rclcpp.hpp>
 
@@ -66,6 +67,23 @@ class Dispatcher {
         }));
   }
 
+  void odometry(const std::string & topic, py::function callback) {
+    const auto index = callbacks_.size();
+    callbacks_.push_back(std::move(callback));
+    subscriptions_.push_back(node_.create_subscription<nav_msgs::msg::Odometry>(
+        topic, rclcpp::QoS(1), [this, index](const rclcpp::SerializedMessage & msg,
+                                             const rclcpp::MessageInfo & info) {
+          // Entry after DDS take, before acquiring the GIL or decoding in Python.
+          const auto entry = std::chrono::system_clock::now().time_since_epoch();
+          const auto & data = msg.get_rcl_serialized_message();
+          py::gil_scoped_acquire guard;
+          callbacks_.at(index)(py::bytes(
+              reinterpret_cast<const char *>(data.buffer), data.buffer_length),
+              info.get_rmw_message_info().source_timestamp,
+              std::chrono::duration_cast<std::chrono::nanoseconds>(entry).count());
+        }));
+  }
+
   void watchdog(py::function callback) {
     if (timer_) throw std::logic_error("watchdog already installed");
     tick_ = std::move(callback);
@@ -102,6 +120,7 @@ PYBIND11_MODULE(_salus_nav_dispatch, module) {
       .def(py::init<std::shared_ptr<Runtime>, const std::string &>())
       .def("listen", &Dispatcher::listen)
       .def("safe_velocity", &Dispatcher::safe_velocity)
+      .def("odometry", &Dispatcher::odometry)
       .def("watchdog", &Dispatcher::watchdog)
       .def("next", &Dispatcher::next);
 }
