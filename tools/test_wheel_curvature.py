@@ -62,6 +62,18 @@ class CurvatureTest(unittest.TestCase):
         wheel[3, 40] = 0
         self.assertEqual(paths(wheel, cmd, fix, .8).shape, (5, 0))
 
+    def test_paths_reject_brake_between_wheel_samples(self):
+        wheel, cmd, _ = circle()
+        t = np.arange(.5, 5, .5)
+        fix = np.array([t, t, 0*t, np.ones_like(t)])
+        self.assertEqual(paths(wheel, cmd, fix, .8).shape, (5, 1))
+        # The two closest commands to the wheel stamps still indicate AUTO.
+        brake = cmd[:, 20].copy()
+        brake[0] += .025
+        brake[4] = 100
+        cmd = np.insert(cmd, 21, brake, axis=1)
+        self.assertEqual(paths(wheel, cmd, fix, .8).shape, (5, 0))
+
     def test_gps_speed_uses_turn_direction_and_arm(self):
         wheel, cmd, imu = circle()
         t = np.arange(.1, 6, .5)

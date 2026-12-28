@@ -173,3 +173,28 @@ bajo carga. Conservar sincronizados Hall, sensor, IMU, GPS y freno. Si la
 mejora persiste en una sesión independiente sin perder precisión en rectas,
 inversiones o un sentido, evaluar un único factor en la entrada de odometría
 del perfil real, reversible a 1. Dejar intacto el valor del sensor.
+
+## Cierre del estudio de escala · 28 de diciembre de 2026
+
+**Decisión de medición.** Conservar la conversión actual. En la
+[patrulla de contraste](https://github.com/Seguridad-Autonoma/salus_robot/issues/459#issuecomment-8138703588)
+el factor de giro congelado redujo el desacuerdo RMS frente a RAW a 20 Hz
+de 0,0503 a 0,0133 rad/s en 13 ventanas de curva. Solo cuatro fueron
+estables y del mismo lado. Al combinar las escalas previas de avance y giro
+mejoraron 26 de 33 bloques de posición de antena, pero solo cuatro de las
+ocho curvas. Cambiar 100 ms la asociación temporal también puede invertir
+la conclusión sobre el rumbo. La [comparación de IMU](https://github.com/Seguridad-Autonoma/salus_robot/issues/465#issuecomment-8138693512)
+muestra por qué el giro directo tampoco basta para calibrar la dirección.
+
+El comparador de trayectorias ahora examina todas las órdenes registradas
+entre el primer y el último fix del bloque, incluidos sus extremos. Descarta
+un freno, una interrupción del avance solicitado o una salida de automático
+aunque ocurra entre dos muestras de rueda. La regresión inyecta un freno
+a mitad del intervalo de 50 ms. En los 113 bloques históricos aceptados
+no apareció ese caso. Las cinco sesiones reproducen los resultados previos.
+La comprobación depende de que la orden conste en el registro.
+
+El estudio de escala no acredita la latencia desde la adquisición del AS5600
+hasta la recepción en la Jetson. El [seguimiento de dirección](https://github.com/Seguridad-Autonoma/salus_robot/issues/420)
+conserva la auditoría de tiempos, calibración y margen por sentido. Antes
+de aplicar cualquier factor se mantienen las comprobaciones físicas previas.

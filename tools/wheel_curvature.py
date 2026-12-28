@@ -131,6 +131,9 @@ def paths(wheel, cmd, fix, gain, arm=.66+.20j, shift=0.):
     u, x, y, good = fix
     u = u + shift
     ok = automatic(wheel, cmd)
+    # A stop between wheel samples can escape nearest-command matching.
+    z_cmd, requested, _, source, brake = cmd
+    interrupted = z_cmd[(source != 1) | (requested <= .1) | (brake != 0)]
     rate = yaw_rate(a, v)
     rows = []
     start = 0
@@ -140,6 +143,8 @@ def paths(wheel, cmd, fix, gain, arm=.66+.20j, shift=0.):
         sl = slice(i, i+9)
         z = u[sl]
         if not (np.all(good[sl] == 1) and np.all((np.diff(z) >= .3) & (np.diff(z) <= .7))):
+            continue
+        if interrupted.searchsorted(z[0]) < interrupted.searchsorted(z[-1], side='right'):
             continue
         lo, hi = np.searchsorted(t, z[[0, -1]])
         if lo == 0 or hi == len(t):
