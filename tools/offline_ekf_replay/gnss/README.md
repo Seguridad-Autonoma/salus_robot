@@ -11,9 +11,21 @@ Archivos parciales de parámetros para comparar en PC. Excluidos de la instalaci
 
 Las matrices siguen el orden de robot_localization. Las componentes restantes de proceso conservan los [valores de Humble 3.5.4](https://github.com/cra-ros-pkg/robot_localization/blob/3.5.4/src/filter_base.cpp#L110-L125). Revisar esos valores antes de reutilizarlas con otra versión. Conservar los archivos y resultados de cada comparación separados del perfil operativo.
 
-## #463 · Inicialización completa con GNSS y navsat_transform
+## #463 · Selección para validar en sombra
 
-**Candidato para validación en sombra.** En el EKF global probé subir únicamente el ruido de proceso de X e Y de 0,05 a 1,5 m²/s. En la matriz de 15 × 15 son los índices planos 0 y 16. El ruido del rumbo sigue en 0,06 rad²/s. El resto del perfil, incluida la incertidumbre inicial, queda igual. Se conserva la configuración operativa mientras se verifica la incertidumbre de posición.
+El 27/12/2026 se eligió [la combinada de 0,50](balanced.yaml) para la próxima comprobación con el guard corregido en `a0a8b48`. El perfil operativo sigue intacto. La [comparación de las 13 salidas autorizadas](https://github.com/Seguridad-Autonoma/salus_robot/issues/463#issuecomment-8137022996) incluye el criterio de exclusión, las protecciones y los límites del banco.
+
+| Perfil en PC | Mediana del pico de rumbo | Peor pico | Mayor σ X p95 por registro |
+|---|---:|---:|---:|
+| Actual | 5,54° | 13,64° | 0,19 m |
+| Combinada con Q de X e Y de 0,40 | 0,96° | 2,81° | 0,45 m |
+| Combinada con Q de X e Y de 0,50 | 0,52° | 2,41° | 0,50 m |
+
+En cuatro repeticiones de un arranque en movimiento, la variante de 0,50 reunió las tres confirmaciones en unos 8,7 s frente a 22,2 s con 0,40. En otras capturas la referencia autorizó antes. Las variantes dieron resultados similares frente a los incrementos de giro del LiDAR. Aún falta medir el error de posición con una referencia independiente y revisar las pérdidas transitorias de autorización antes de plantear un cambio operativo.
+
+## Ensayo inicial con GNSS y navsat_transform
+
+**Primera propuesta, previa a la corrección del guard.** En el EKF global probé subir únicamente el ruido de proceso de X e Y de 0,05 a 1,5 m²/s. En la matriz de 15 × 15 son los índices planos 0 y 16. El ruido del rumbo sigue en 0,06 rad²/s. El resto del perfil, incluida la incertidumbre inicial, queda igual. Se conserva la configuración operativa mientras se verifica la incertidumbre de posición.
 
 ### Qué cambia con respecto al ensayo anterior
 
@@ -55,8 +67,8 @@ Segundos de avance hasta la primera autorización de ruta. Cinco segundos inicia
 - Las cuatro retiraron autorización durante la reversa, la pérdida de RTK fijo y el corte corto de GPS. Se recuperaron con datos válidos. Con una misión activa simulada y pérdida prolongada llegaron a FAULT por límite de navegación sin referencia y mantuvieron la pausa al recuperar RTK.
 - Un dato lateral equivocado de 1,25 m fue rechazado. Uno de 0,40 m pasó el guard en los cuatro ensayos. Con solo X/Y el error lateral máximo fue 39,4 cm y el de rumbo 2,90°, frente a 43,8 cm y 8,59° con el perfil actual. La protección no elimina todos los errores de posición.
 
-### Decisión pendiente
+### Conclusión del ensayo inicial
 
-Solo X/Y es la opción más sencilla que superó las comparaciones. El aumento es de 30 veces y todavía carece de calibración física. El percentil 95 de la desviación estándar que el filtro declara en X pasó de 0,15–0,19 m a 0,81–0,87 m en los dos registros principales. Esta cifra mide incertidumbre declarada, no distancia real al camino. La variante combinada quedó en 0,46–0,50 m con saltos similares. En seis curvas breves del 26 el RMS del incremento de rumbo frente a LiDAR fue 1,35° actual, 0,56° solo X/Y y 0,59° combinado. El LiDAR puede compartir odometría en la corrección temporal.
+Solo X/Y fue la opción más sencilla que superó las comparaciones iniciales. El aumento es de 30 veces y todavía carece de calibración física. El percentil 95 de la desviación estándar que el filtro declara en X pasó de 0,15–0,19 m a 0,81–0,87 m en los dos registros principales. Esta cifra mide incertidumbre declarada, no distancia real al camino. La variante combinada quedó en 0,46–0,50 m con saltos similares. En seis curvas breves del 26 el RMS del incremento de rumbo frente a LiDAR fue 1,35° actual, 0,56° solo X/Y y 0,59° combinado. El LiDAR puede compartir odometría en la corrección temporal.
 
 Validar en sombra con otra patrulla, referencia independiente de posición, giros y cortes GNSS. Comparar variación de posición, incertidumbre declarada, rechazos, TF y mando. Mantener #464 para verificar la compensación y #465 para el sesgo de la Pixhawk. Ninguna de estas pruebas demuestra una reducción del desvío físico o de las oscilaciones del volante. No se modificó la Jetson, el firmware ni el perfil activo.
