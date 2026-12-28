@@ -1,5 +1,6 @@
 """Opt-in receive path. All decisions and final publications stay in NavCommandServer."""
 
+from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from rcl_interfaces.msg import SetParametersResult
 from rclpy.qos import QoSProfile, ReliabilityPolicy
@@ -25,6 +26,15 @@ class NativeInputs:
         except BaseException:
             self.dispatch.close()
             raise
+
+    def _subscribe_safe_velocity(self, topic):
+        def receive(x, y, z, ax, ay, az, source_ns):
+            msg = Twist()
+            msg.linear.x, msg.linear.y, msg.linear.z = x, y, z
+            msg.angular.x, msg.angular.y, msg.angular.z = ax, ay, az
+            self._on_safe(msg, source_ns)
+
+        self.dispatch.inputs.safe_velocity(self.resolve_topic_name(topic), receive)
 
     def _motion_input(self, msg_type, topic, callback, qos):
         if isinstance(qos, int):

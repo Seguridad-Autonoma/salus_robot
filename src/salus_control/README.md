@@ -310,3 +310,14 @@ vencimiento del mando durante la retención escala a emergencia. El sello
 de recepción de telemetría no es un acuse numerado de la trama UART.
 El límite de odometría de 250 ms y la parada remota siguen vigentes.
 Ver la [evaluación local](../../docs/FRENO_TRAYECTORIA_438.md).
+
+La [revisión del rearme](../../docs/decisions/0020-path-brake-release.md)
+exige en ambos receptores del perfil real una publicación DDS de
+`/cmd_vel_safe` posterior al permiso efectivo. El instante de recepción
+del callback no acredita que la orden sea nueva. Una salida automática
+que puede reanudar el freno de trayectoria transmite en `CmdVelFinal`
+la referencia del último freno y el instante de publicación de la muestra.
+El controlador rechaza muestras sin marca, anteriores o simultáneas a la
+recepción del freno, futuras, repetidas tras rechazo por telemetría o de
+más de 250 ms. El formato nuevo exige recompilar productores y consumidores
+juntos. La colisión prevista conserva el enclavamiento de emergencia.

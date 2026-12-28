@@ -78,3 +78,19 @@ Los callbacks Python e híbridos mantuvieron ROLLING_ODOM_STOP con 251 ms.
 En la placa queda por verificar la secuencia de telemetría y freno aplicado
 con tracción aislada, especialmente ante pérdidas y reinicios. Si falla
 alguna transición, mantener la inmovilización y volver al perfil anterior.
+
+## Revisión del 28/12 · Orden en cola al autorizar
+
+En la base c9910a2f se [reprodujo una liberación indebida](https://github.com/Seguridad-Autonoma/salus_robot/issues/438#issuecomment-8138736792)
+al procesar después del permiso un Twist previamente publicado. La
+[decisión de compatibilidad](decisions/0020-path-brake-release.md)
+documenta la nueva evidencia requerida por el controlador.
+
+Las regresiones de `test_rolling_protection.py` preservan la marca de DDS
+con Python y C++ y cubren la frontera temporal de KEEP_PATH.
+`test_path_brake.py` verifica el rechazo de la orden de otra retención
+y del duplicado que llegó antes de la confirmación. En el banco local,
+las 36 fases rechazaron la orden atrasada y admitieron una nueva tras
+la autorización de trayectoria. La lógica de placa fue un modelo C++
+con telemetría sintética. Esta evidencia no valida el vehículo ni
+explica el origen de la odometría atrasada del 26/12.

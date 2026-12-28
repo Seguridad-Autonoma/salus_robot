@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include <geometry_msgs/msg/twist.hpp>
 #include <pybind11/pybind11.h>
 #include <rclcpp/rclcpp.hpp>
 
@@ -49,6 +50,22 @@ class Dispatcher {
         }));
   }
 
+  // Humble generic subscriptions discard MessageInfo. Only safe velocity
+  // needs the DDS publication time, so keep the other inputs serialized.
+  void safe_velocity(const std::string & topic, py::function callback) {
+    using Twist = geometry_msgs::msg::Twist;
+    const auto index = callbacks_.size();
+    callbacks_.push_back(std::move(callback));
+    subscriptions_.push_back(node_.create_subscription<Twist>(
+        topic, rclcpp::QoS(10), [this, index](Twist::ConstSharedPtr msg,
+                                              const rclcpp::MessageInfo & info) {
+          py::gil_scoped_acquire guard;
+          callbacks_.at(index)(msg->linear.x, msg->linear.y, msg->linear.z,
+                               msg->angular.x, msg->angular.y, msg->angular.z,
+                               info.get_rmw_message_info().source_timestamp);
+        }));
+  }
+
   void watchdog(py::function callback) {
     if (timer_) throw std::logic_error("watchdog already installed");
     tick_ = std::move(callback);
@@ -74,7 +91,7 @@ class Dispatcher {
   std::vector<py::function> callbacks_;
   py::function tick_;
   rclcpp::Node node_;
-  std::vector<rclcpp::GenericSubscription::SharedPtr> subscriptions_;
+  std::vector<rclcpp::SubscriptionBase::SharedPtr> subscriptions_;
   rclcpp::TimerBase::SharedPtr timer_;
   rclcpp::executors::SingleThreadedExecutor executor_;
 };
@@ -84,6 +101,7 @@ PYBIND11_MODULE(_salus_nav_dispatch, module) {
   py::class_<Dispatcher>(module, "Dispatcher")
       .def(py::init<std::shared_ptr<Runtime>, const std::string &>())
       .def("listen", &Dispatcher::listen)
+      .def("safe_velocity", &Dispatcher::safe_velocity)
       .def("watchdog", &Dispatcher::watchdog)
       .def("next", &Dispatcher::next);
 }

@@ -363,6 +363,7 @@ class ControllerServerNode(Node):
             sim_max_joint_odom_steer_delta_deg=self._sim_max_joint_odom_steer_delta_deg,
         )
         self._path_brake_sent_at = None
+        self._path_brake_ns = 0
         self._path_brake_enabled = (
             self._transport_backend == "uart"
             and self._command_input_mode == "legacy_cmd_vel"
@@ -595,17 +596,28 @@ class ControllerServerNode(Node):
             if (getattr(self, "_path_brake_enabled", False)
                     and msg.brake_pct == 100 and msg.twist == Twist()
                     and not self._remote_link_motion_hold):
+                self._path_brake_ns = msg.path_brake_ns
+                self._resume_after_ns = time.time_ns()
                 cmd = DesiredCommand(brake_pct=100, command_source=command_source)
             else:
                 cmd = ControllerServerNode._remote_stop_command()
         elif previous.command_source == CmdVelFinal.SOURCE_PATH_BRAKE and not cmd.estop:
             # Never insert a neutral or cache a move for later replay. Only
             # a new automatic command after feedback can end this hold.
+            now_ns = time.time_ns()
             if (command_source != CmdVelFinal.SOURCE_AUTO or not cmd.drive_enabled
+                    or msg.path_brake_ns != self._path_brake_ns
+                    or not 0 < msg.path_brake_ns <= self._resume_after_ns
+                    or not self._resume_after_ns < msg.safe_source_ns <= now_ns
+                    or now_ns - msg.safe_source_ns > 250_000_000
                     or not math.isfinite(msg.twist.linear.x)
                     or not math.isfinite(msg.twist.angular.z)
-                    or cmd.speed_mps <= 0 or not 0 <= now - previous_stamp <= self._auto_timeout_s
-                    or not self._path_brake_confirmed(now)):
+                    or cmd.speed_mps <= 0 or not 0 <= now - previous_stamp <= self._auto_timeout_s):
+                return
+            # Consume the sample even if feedback is still missing. A second
+            # delivery of this same sample can never become a new command.
+            self._resume_after_ns = msg.safe_source_ns
+            if not self._path_brake_confirmed(now):
                 return
         if cmd.command_source != CmdVelFinal.SOURCE_PATH_BRAKE:
             self._path_brake_sent_at = None

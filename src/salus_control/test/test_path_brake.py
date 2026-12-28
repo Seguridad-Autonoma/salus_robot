@@ -1,4 +1,5 @@
 """Offline UART command tests. No serial port or ROS graph."""
+import time
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -62,11 +63,23 @@ def rig(monkeypatch):
     b = Bench()
     b.now = 100.
     monkeypatch.setattr('time.monotonic', lambda: b.now)
+    monkeypatch.setattr('time.time_ns', lambda: int(b.now * 1e9))
     return b
 
 
+def hold(rig):
+    rig._on_cmd_vel_final(Cmd(source=Cmd.SOURCE_PATH_BRAKE, brake_pct=100,
+                              path_brake_ns=time.time_ns() - 1))
+
+
+def advance(rig, origin=Cmd.SOURCE_AUTO, velocity=1.6):
+    msg = Cmd(source=origin, path_brake_ns=rig._path_brake_ns, safe_source_ns=time.time_ns())
+    msg.twist.linear.x = velocity
+    return msg
+
+
 def test_no_neutral_or_queued_restart(rig):
-    rig.receive()
+    hold(rig)
     rig.auto()
     assert rig.tick()[1:6] == bytes([32, 0, 0, 0, 100])
     rig.now += .04
@@ -77,6 +90,8 @@ def test_no_neutral_or_queued_restart(rig):
     rig.receive(Cmd.SOURCE_SAFETY, 0)
     assert rig.tick()[5] == 100
     rig.auto()
+    assert rig.tick()[5] == 100  # untagged even after valid feedback
+    rig._on_cmd_vel_final(advance(rig))
     assert rig.tick()[1:6] == bytes([34, 0, 160, 0, 0])
 
 
@@ -87,12 +102,12 @@ def test_no_neutral_or_queued_restart(rig):
     (9, 0, 0, 1.), (9, 0, 100, None), (9, 0, 100, float('nan')),
 ])
 def test_invalid_feedback_cannot_start(rig, flags, age, brake, speed):
-    rig.receive()
+    hold(rig)
     rig.tick()
     rig.now += .25
     rig._client.get_latest_telemetry.return_value = Telemetry(
         flags, speed, 0., brake, 0, 0, rig.now-age)
-    rig.auto()
+    rig._on_cmd_vel_final(advance(rig))
     assert rig.tick()[1:6] == bytes([32, 0, 0, 0, 100])
 
 
@@ -126,10 +141,59 @@ def test_hard_stop_wins(rig, case):
     (Cmd.SOURCE_AUTO, 0.), (Cmd.SOURCE_AUTO, -1.), (Cmd.SOURCE_AUTO, float('inf')),
 ])
 def test_only_fresh_forward_auto_can_recover(rig, origin, velocity):
-    rig.receive()
+    hold(rig)
     rig.tick()
     rig.now += .03
     rig._client.get_latest_telemetry.return_value = Telemetry(
         9, 1.4, 0., 100, 140, 0, rig.now)
-    rig.receive(origin, 0, velocity)
+    rig._on_cmd_vel_final(advance(rig, origin, velocity))
     assert rig.tick()[1:6] == bytes([32, 0, 0, 0, 100])
+
+
+@pytest.mark.parametrize('case', ['other_hold', 'old', 'missing', 'future', 'expired', 'replay'])
+def test_delayed_motion_cannot_end_a_new_hold(rig, case):
+    hold(rig)
+    rig.tick()
+    rig.now += .01
+    delayed = advance(rig)
+    rig.now += .01
+    hold(rig)
+    rig.tick()
+    rig.now += .30
+    rig._client.get_latest_telemetry.return_value = Telemetry(
+        9, 0., 0., 100, 0, 0, rig.now)
+    msg = advance(rig)
+    if case == 'other_hold':
+        msg.path_brake_ns = delayed.path_brake_ns
+    elif case == 'old':
+        msg.safe_source_ns = rig._resume_after_ns
+    elif case == 'missing':
+        msg.safe_source_ns = 0
+    elif case == 'future':
+        msg.safe_source_ns += 1
+    elif case == 'expired':
+        msg.safe_source_ns -= 250_000_001
+    else:
+        msg = delayed
+    stamp = rig._auto_stamp_s
+    rig._on_cmd_vel_final(msg)
+    assert rig._auto_stamp_s == stamp
+    assert rig.tick()[1:6] == bytes([32, 0, 0, 0, 100])
+    rig._on_cmd_vel_final(advance(rig))
+    assert rig.tick()[1:6] == bytes([34, 0, 160, 0, 0])
+
+
+def test_rejected_before_feedback_cannot_be_replayed(rig):
+    hold(rig)
+    rig.tick()
+    rig.now += .03
+    delayed = advance(rig)
+    rig._on_cmd_vel_final(delayed)
+    assert rig.tick()[5] == 100
+    rig.now += .02
+    rig._client.get_latest_telemetry.return_value = Telemetry(
+        9, 0., 0., 100, 0, 0, rig.now)
+    rig._on_cmd_vel_final(delayed)
+    assert rig.tick()[5] == 100
+    rig._on_cmd_vel_final(advance(rig))
+    assert rig.tick()[1:6] == bytes([34, 0, 160, 0, 0])

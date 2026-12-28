@@ -42,6 +42,19 @@ from salus_interfaces.srv import (
 from salus_navigation.planner_failure import PlannerFailureEvidence
 
 
+class MotionExecutor(MultiThreadedExecutor):
+    """Humble normally discards the DDS publication timestamp before dispatch."""
+
+    def _take_subscription(self, sub):
+        if not getattr(sub, "include_source_time", False):
+            return super()._take_subscription(sub)
+        with sub.handle:
+            sample = sub.handle.take_message(sub.msg_type, sub.raw)
+        if sample is not None:
+            message, info = sample
+            return message, info.get("source_timestamp", 0)
+
+
 def clamp_brake_pct(value: int) -> int:
     return max(0, min(100, int(value)))
 
@@ -268,6 +281,10 @@ class NavCommandServer(Node):
         self._motion_guard = bool(real_rolling or (simulated and (
             p("sim_motion_guard") or p("sim_rolling_bt"))))
         self._path_brake_enabled = bool(real_rolling and p("experimental_path_brake"))
+        self._real_rolling = real_rolling
+        self._safe_after_ns = 0
+        self._safe_source_ns = 0
+        self._path_brake_ns = 0
         self._motion_armed = False
         self._near_obstacle = False
         self._polo_motion = bool(self._experimental_collision_hold and (
@@ -325,7 +342,10 @@ class NavCommandServer(Node):
         self._final_pub = self.create_publisher(CmdVelFinal, str(p("cmd_vel_final_topic")), 10)
         self._telemetry_pub = self.create_publisher(NavTelemetry, str(p("telemetry_topic")), 10)
         self._event_pub = self.create_publisher(NavEvent, str(p("event_topic")), 10)
-        self._motion_input(Twist, str(p("cmd_vel_safe_topic")), self._on_safe, 10)
+        if real_rolling:
+            self._subscribe_safe_velocity(str(p("cmd_vel_safe_topic")))
+        else:
+            self._motion_input(Twist, str(p("cmd_vel_safe_topic")), self._on_safe, 10)
         self.create_subscription(CmdVelFinal, str(p("teleop_cmd_topic")), self._on_teleop, 10)
         self.create_subscription(CollisionMonitorState, str(p("collision_monitor_state_topic")), self._on_monitor_state, 10)
         self._motion_input(LaserScan, str(p("safety_scan_topic")), self._on_scan, qos_profile_sensor_data)
@@ -432,6 +452,17 @@ class NavCommandServer(Node):
         self.create_timer(1.0 / max(1.0, float(p("nav_telemetry_hz"))), self._publish_telemetry)
         self._brake_hold_hz = max(1.0, float(p("brake_hold_publish_hz")))
         self.get_logger().info("nav command server ready: safe/manual commands and LL route chunks")
+
+    def _subscribe_safe_velocity(self, topic):
+        def receive(sample):
+            # A stock Humble executor cannot supply evidence for a restart.
+            if isinstance(sample, tuple):
+                self._on_safe(*sample)
+            else:
+                self._on_safe(sample)
+
+        sub = self.create_subscription(Twist, topic, receive, 10)
+        sub.include_source_time = True
 
     def _motion_input(self, msg_type, topic, callback, qos):
         self.create_subscription(msg_type, topic, callback, qos)
@@ -557,6 +588,9 @@ class NavCommandServer(Node):
                     command = CommandArbiter.stop(CmdVelFinal.SOURCE_SAFETY, 100)
                 else:
                     self._motion_armed = moving
+        if command.source == CmdVelFinal.SOURCE_PATH_BRAKE:
+            # A subsequent brake invalidates even a delayed, previously valid restart.
+            self._path_brake_ns = command.path_brake_ns = time.time_ns()
         self._final_pub.publish(command)
 
         if fault is not None:
@@ -627,6 +661,8 @@ class NavCommandServer(Node):
             self._arbiter.set_path_health(message)
             if getattr(self, "_motion_guard", False):
                 if message.state == PathHealth.KEEP_PATH:
+                    if self._near_obstacle and self._real_rolling:
+                        self._safe_after_ns = time.time_ns()
                     self._near_obstacle = False
                 elif (message.state == PathHealth.REPLAN
                       and message.reason in ("clearance_degraded", "path_collision")):
@@ -850,6 +886,8 @@ class NavCommandServer(Node):
                 or self._arbiter.manual_enabled or self._goal_cancel_requested
                 or not self._goal_active_locked() or not future.result().clear):
             return
+        if getattr(self, "_real_rolling", False):
+            self._safe_after_ns = time.time_ns()
         self._restart_permission = (
             preview.curvature, started, goal_epoch, self._stamp_ns(future.result().valid_until),
         )
@@ -866,6 +904,9 @@ class NavCommandServer(Node):
         odom = self._latest_odometry()
         if permission is None:
             return self._restart_wait("awaiting_arc_validation")
+        if (getattr(self, "_real_rolling", False)
+                and not self._fresh_after_release(self._safe_source_ns)):
+            return self._restart_wait("awaiting_new_command")
         if (odom is None or self._collision_event is None
                 or self._restart_scan_stamp_ns <= self._stamp_ns(self._collision_event.stamp)
                 or not self._arbiter.predicted_collision_latched
@@ -906,13 +947,22 @@ class NavCommandServer(Node):
             keepouts = self._projected_keepouts
         return projected_keepouts_contain(keepouts, x_m, y_m)
 
-    def _on_safe(self, message: Twist) -> None:
+    def _fresh_after_release(self, source_ns):
+        now_ns = time.time_ns()
+        return (0 < self._safe_after_ns < source_ns <= now_ns
+                and now_ns - source_ns <= 250_000_000)
+
+    def _on_safe(self, message: Twist, source_ns: int = 0) -> None:
         with self._lock:
             now_s = self._now_s()
             # A Twist carries no goal identity. Never cache or replay samples
             # received during cancellation, including the gap after its result.
             if self._auto_blocked_locked(now_s):
                 return
+            if (getattr(self, "_safe_after_ns", 0) and message.linear.x
+                    and not self._near_obstacle and not self._fresh_after_release(source_ns)):
+                return
+            self._safe_source_ns = source_ns
             self._last_safe, self._last_safe_stamp_s = message, now_s
             polo = getattr(self, "_polo_motion", False)
             pending = polo and self._arbiter.path_health_reason in OBSTACLE_REPLAN_REASONS
@@ -961,6 +1011,13 @@ class NavCommandServer(Node):
                         f"held_ns={held_ns}")
             self._failure_code, self._failure_component = (("SAFETY_SCAN_STALE", "perception") if reason == "scan_stale" else ("COLLISION_STOP", "collision_monitor") if reason == "collision_stop" else ("", ""))
             if command is not None:
+                if (getattr(self, "_path_brake_ns", 0) and command.source == CmdVelFinal.SOURCE_AUTO
+                        and command.twist.linear.x > 0. and not self._near_obstacle
+                        and self._arbiter.path_health_state == PathHealth.KEEP_PATH
+                        and self._goal_active_locked() and not self._goal_cancel_requested
+                        and self._fresh_after_release(source_ns)):
+                    command.path_brake_ns = self._path_brake_ns
+                    command.safe_source_ns = source_ns
                 self._publish(command)
         if reason == "scan_stale":
             self._event(DiagnosticStatus.ERROR, "SAFETY_SCAN_STALE", "automatic command stopped because /scan_clean is stale")
@@ -1572,7 +1629,7 @@ def spin_supervised(server_type, args=None):
     except BaseException:
         rclpy.try_shutdown()
         raise
-    executor = MultiThreadedExecutor(num_threads=3)
+    executor = MotionExecutor(num_threads=3)
     executor.add_node(node)
     try:
         node.start_odometry_receiver()
@@ -1590,7 +1647,7 @@ def spin_supervised(server_type, args=None):
 def main(args=None) -> None:
     rclpy.init(args=args)
     node = NavCommandServer()
-    executor = MultiThreadedExecutor(num_threads=3)
+    executor = MotionExecutor(num_threads=3)
     executor.add_node(node)
     try:
         node.start_odometry_receiver()
