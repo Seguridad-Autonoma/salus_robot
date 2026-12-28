@@ -26,8 +26,10 @@ con `angular.z = ±linear.x / R`, fuente automática y freno cero.
 | 2,2 m, contraste | 23,14° | 60 % | Recorte a 18° |
 
 La [prueba de integración en PC](../../../src/salus_bringup/test/test_real_stack_integration.py)
-leyó por ROS 4 m en `standard` y 3 m en `r3` y `r3-hybrid` para ambos
-planificadores. En las tres ejecuciones leyó 1,6 m/s en el controlador.
+leyó por ROS 4 m en `standard` y 3 m en `r3` para ambos planificadores.
+El caso de prueba `r3-hybrid` usa el mismo perfil `r3` con
+`real_hybrid_dispatch:=true`. En las tres ejecuciones se leyeron
+1,6 m/s en el controlador.
 Son lecturas con entradas sintéticas. La versión activa en la Jetson
 se comprueba por separado con el [runbook](../../runbooks/real-mvp.md#radio-y-velocidad-efectivos).
 
@@ -118,7 +120,11 @@ orientación inicial equivocada.
 Aprovechar el próximo registro de patrulla con mando al límite en ambos
 sentidos. Contrastar el error antes, durante y después de cada giro con
 rumbo válido y el mismo plan activo. Distinguir la recuperación del error
-de una sustitución del plan o una parada por obstáculo. Si el seguimiento
-se recupera sin perder la ruta, se puede conservar R3 y cerrar la revisión.
+de una sustitución del plan o una parada por obstáculo. Registrar el
+resultado por sentido de giro y conservar R3 como referencia mientras
+se valida la medición en [#459](https://github.com/Seguridad-Autonoma/salus_robot/issues/459).
+La decisión final sigue los criterios de [#420](https://github.com/Seguridad-Autonoma/salus_robot/issues/420),
+que incluyen la calibración, el margen repetible en ambos sentidos,
+las pruebas con Smac y Nav2 completos y la confirmación en campo.
 La evidencia disponible no justifica elevar el límite a 24° ni modificar
 las ganancias del PI.
