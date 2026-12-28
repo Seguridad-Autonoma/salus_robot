@@ -28,7 +28,7 @@ def stamp(message, t):
 
 
 def feed(node, t, *, x=0, predicted_x=0, measured_heading=None, predicted_yaw=0,
-         rtk_fixed=True, stationary=True, source='NONE'):
+         rtk_fixed=True, stationary=True, source='NONE', position_first=False):
     node.now = lambda: t
     odom = Odometry()
     stamp(odom, t)
@@ -61,14 +61,40 @@ def feed(node, t, *, x=0, predicted_x=0, measured_heading=None, predicted_yaw=0,
         imu.orientation.z = math.sin(measured_heading/2)
         imu.orientation.w = math.cos(measured_heading/2)
         imu.orientation_covariance[8] = .05
-        node.on_heading(imu)
+        if not position_first:
+            node.on_heading(imu)
     gps = Odometry()
     stamp(gps, t)
     gps.header.frame_id = 'map'
     gps.pose.pose.position.x = float(x)
     gps.pose.covariance[0] = gps.pose.covariance[7] = .01
     node.on_position(gps)
+    if position_first and measured_heading is not None:
+        node.on_heading(imu)
     return gps
+
+
+def test_final_heading_completes_alignment_without_another_fix():
+    rclpy.init()
+    node = GnssInitializationGuard()
+    try:
+        node.position_pub, node.heading_pub, node.status_pub, node.pause_pub = (Capture() for _ in range(4))
+        for t in (1., 1.5, 2.):
+            feed(node, t)
+        for t, first in ((2.5, True), (3., False), (3.5, True)):
+            imu = Imu()
+            stamp(imu, t)
+            node.now = lambda: t
+            node.on_imu(imu)
+            feed(node, t, measured_heading=0., position_first=first)
+        status = {v.key: v.value for v in node.status_pub.messages[-1].status[0].values}
+        assert status['state'] == 'TRACKING'
+        assert status['route_ready'] == 'True'
+        assert len(node.heading_pub.messages) == 3
+        assert len(node.position_pub.messages) == 4
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
 
 
 def test_adapter_quality_alignment_and_no_input_mutation():

@@ -55,14 +55,12 @@ class GnssInitializationPolicy:
         self.position_established = False
         self.heading_established = False
         self.good_positions = 0
-        self.alignment_count = 0
+        self._reset_alignment()
         self.last_position_stamp = None
         self.last_heading_stamp = None
         self.last_reverse_stamp = None
         self.last_accepted_heading = None
         self.route_heading_count = 0
-        self.last_heading = None
-        self.last_alignment_heading_stamp = None
         self.last_fix = None
         self.coherent_count = 0
         self.heading_rejections = 0
@@ -78,19 +76,61 @@ class GnssInitializationPolicy:
         self.accepted_positions = self.rejected_positions = 0
         self.accepted_headings = self.rejected_headings = 0
 
+    def _reset_alignment(self):
+        self.alignment_count = 0
+        self._pending_position = None
+        self._pending_heading = None
+        self._last_pair_stamp = 0.0
+
+    def _discard_unpaired_position(self, stamp):
+        # A complete 1 Hz pair can be older than the 0.6 s matching window.
+        # Break the streak only when a position actually missed its course.
+        if (self._pending_position is not None and self.last_accepted_heading is not None
+                and stamp - self.last_accepted_heading > 0.6):
+            self.alignment_count = 0
+        self._pending_position = None
+
+    def _try_alignment(self):
+        """Consume each eligible position and course once, whichever arrived last."""
+        position, heading = self._pending_position, self._pending_heading
+        if position is None or heading is None:
+            return
+        if position - heading > 0.6:
+            self.alignment_count = 0
+            self._pending_heading = None
+            return
+        if heading - position > 0.15:
+            self._discard_unpaired_position(heading)
+            return
+        self.state = State.ALIGNING
+        if self.last_position_error > 0.5 or self.last_heading_error > math.radians(5):
+            # A newer observation can still receive its own counterpart.
+            if position <= heading:
+                self._pending_position = None
+            if heading <= position:
+                self._pending_heading = None
+            return
+        self._pending_position = self._pending_heading = None
+        # Do not reuse either GNSS epoch through the timestamp tolerance.
+        self._last_pair_stamp = max(position, heading)
+        self.alignment_count += 1
+        if self.alignment_count >= 3:
+            self.heading_established = True
+            self.state = State.TRACKING
+            self.relocalizing = False
+            self.acquisition_finished = self._last_pair_stamp
+
     def lose_heading_confirmation(self):
         """Require new course evidence for admission after sensor interruption."""
         self.route_heading_count = 0
-        self.alignment_count = 0
-        self.last_heading = None
+        self._reset_alignment()
 
     def observe_reverse(self, stamp):
         """Discard pending course samples but retain a confirmed chassis heading."""
         if not math.isfinite(stamp) or stamp <= 0:
             return
         self.last_reverse_stamp = max(stamp, self.last_reverse_stamp or 0.)
-        self.last_heading = None
-        self.alignment_count = 0
+        self._reset_alignment()
 
     def route_ready(self, now):
         """Admission only. A bend or stop must not cancel an ongoing route."""
@@ -141,14 +181,13 @@ class GnssInitializationPolicy:
         if self.relocalizing and not self.position_established:
             self.fault('relocalization_quality_lost')
         self.good_positions = 0
-        self.alignment_count = 0
+        self._reset_alignment()
         self.route_heading_count = 0
         self.coherent_count = 0
         self.heading_rejections = 0
         self.discrepancy_count = 0
         self.stationary_count = 0
         self.last_fix = None
-        self.last_heading = None
         if self.state in (State.TRACKING, State.RECOVERING, State.DEGRADED):
             self.state = State.DEGRADED
         self.last_reason = self.fault_reason or reason
@@ -183,12 +222,13 @@ class GnssInitializationPolicy:
         self.check_standstill(stationary)
         self._record_fix(stamp, x, y)
         if self.coherent_count == 1:
-            self.good_positions = self.alignment_count = 0
+            self.good_positions = 0
+            self._reset_alignment()
             if self.relocalizing and not self.position_established:
                 self.fault('relocalization_discontinuity')
         self.stationary_count = min(self.coherent_count, self.stationary_count + 1) if stationary else 0
         if predicted is None or len(predicted) != 2 or not all(map(math.isfinite, predicted)):
-            self.alignment_count = 0
+            self._reset_alignment()
             if self.state in (State.TRACKING, State.RECOVERING):
                 self.state = State.DEGRADED
             return self._result('positions', None, 'estimate_unavailable')
@@ -226,23 +266,10 @@ class GnssInitializationPolicy:
             self.position_established = True
         if self.position_established and self.state == State.WAIT_POSITION:
             self.state = State.WAIT_HEADING
-        if self.last_heading is not None:
-            heading_stamp, measured, heading_predicted = self.last_heading
-            if stamp - heading_stamp > 0.6:
-                self.alignment_count = 0
-            if (self.position_established and -0.15 <= stamp-heading_stamp <= 0.6
-                    and heading_stamp != self.last_alignment_heading_stamp):
-                self.state = State.ALIGNING
-                self.last_alignment_heading_stamp = heading_stamp
-                if error <= 0.5 and abs(angle_delta(measured, heading_predicted)) <= math.radians(5):
-                    self.alignment_count += 1
-                    if self.alignment_count >= 3:
-                        self.heading_established = True
-                        self.state = State.TRACKING
-                        self.relocalizing = False
-                        self.acquisition_finished = stamp
-                else:
-                    self.alignment_count = 0
+        if self.position_established and stamp > self._last_pair_stamp:
+            self._discard_unpaired_position(stamp)
+            self._pending_position = stamp
+            self._try_alignment()
         return self._result('positions', (x, y), 'accepted_acquisition')
 
     def heading(self, stamp, measured, predicted, *, quality=True):
@@ -255,17 +282,16 @@ class GnssInitializationPolicy:
         if self.last_heading_stamp is not None and stamp <= self.last_heading_stamp:
             return self._result('headings', None, 'non_monotonic_timestamp')
         if self.last_heading_stamp is not None and stamp - self.last_heading_stamp > 1.0:
-            self.heading_rejections = self.alignment_count = 0
+            self.heading_rejections = 0
+            self.alignment_count = 0
         self.last_heading_stamp = stamp
         if not quality or not math.isfinite(measured):
             self.heading_rejections = 0
-            self.last_heading = None
-            self.alignment_count = 0
+            self._reset_alignment()
             return self._result('headings', None, 'invalid_quality')
         if predicted is None or not math.isfinite(predicted):
             self.heading_rejections = 0
-            self.last_heading = None
-            self.alignment_count = 0
+            self._reset_alignment()
             return self._result('headings', None, 'estimate_unavailable')
         self.last_heading_error = abs(angle_delta(measured, predicted))
         if self.state == State.FAULT and not self.relocalizing:
@@ -282,7 +308,9 @@ class GnssInitializationPolicy:
         else:
             if self.last_heading_error > math.radians(5):
                 self.alignment_count = 0
-            self.last_heading = (stamp, measured, predicted)
+            if stamp > self._last_pair_stamp:
+                self._pending_heading = stamp
+                self._try_alignment()
         self.last_accepted_heading = stamp
         if self.last_heading_error <= math.radians(5):
             self.route_heading_count = min(3, self.route_heading_count + 1)
@@ -299,9 +327,7 @@ class GnssInitializationPolicy:
         self.position_established = False
         self.heading_established = False
         self.route_heading_count = 0
-        self.alignment_count = 0
-        self.last_alignment_heading_stamp = None
-        self.last_heading = None
+        self._reset_alignment()
         self.good_positions = 0
         self.state = State.WAIT_POSITION
         self.fault_reason = None

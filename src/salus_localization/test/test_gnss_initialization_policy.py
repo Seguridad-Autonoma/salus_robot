@@ -1,4 +1,5 @@
 import math
+from itertools import product
 
 import pytest
 
@@ -44,6 +45,100 @@ def test_position_9300m_remains_accepted_until_ekf_confirms():
     assert p.state == State.WAIT_POSITION
     position(p, 1.4, 9300, (9300, 0))
     assert p.state == State.WAIT_HEADING
+
+
+@pytest.mark.parametrize('period', [.5, 1.])
+@pytest.mark.parametrize('order', product(('HP', 'PH'), repeat=4))
+def test_acquisition_counts_three_pairs_in_either_callback_order(order, period):
+    p = GnssInitializationPolicy()
+    for t in (7.18, 7.68, 8.18, 8.68):
+        position(p, t)
+    # Short straight drive from #463. No further course once stopped.
+    for i, (callbacks, degrees) in enumerate(zip(order, (5.92, 3.80, 2.41, 1.58))):
+        t = 9.18 + period * i
+        for callback in callbacks:
+            if callback == 'H':
+                assert p.heading(t, 0, math.radians(degrees)).accepted
+            else:
+                assert position(p, t, predicted=(.06, 0)).accepted
+        assert p.alignment_count == i
+        assert p.route_ready(t) == (i == 3)
+    assert p.acquisition_finished == t
+    assert p.accepted_headings == 4
+
+
+@pytest.mark.parametrize('offset, valid', [(-.16, False), (-.1, True), (.59, True), (.61, False)])
+@pytest.mark.parametrize('order', ['HP', 'PH'])
+def test_alignment_uses_the_same_timestamp_window_in_both_orders(order, offset, valid):
+    p = GnssInitializationPolicy()
+    for t in (1, 1.5, 2):
+        position(p, t)
+    for callback in order:
+        if callback == 'H':
+            p.heading(2.35, 0, 0)
+        else:
+            position(p, 2.35 + offset)
+    assert p.alignment_count == int(valid)
+
+
+@pytest.mark.parametrize('order', ['HP', 'PH'])
+def test_missing_course_breaks_streak_in_both_orders(order):
+    p = GnssInitializationPolicy()
+    for t in (1., 1.5, 2.):
+        position(p, t)
+    p.heading(2., 0, 0)
+    assert p.alignment_count == 1
+    position(p, 2.5)
+    for callback in order:
+        if callback == 'H':
+            p.heading(3., 0, 0)
+        else:
+            position(p, 3.)
+    assert p.alignment_count == 1
+
+
+@pytest.mark.parametrize('order', ['HP', 'PH'])
+def test_skew_cannot_count_the_same_epoch_twice_after_a_missing_position(order):
+    p = GnssInitializationPolicy()
+    for t in (1., 1.5, 2.):
+        position(p, t)
+    for callback in order:
+        if callback == 'H':
+            p.heading(2.1, 0, 0)
+        else:
+            position(p, 2.1)
+    p.heading(2.2, 0, 0)
+    assert p.alignment_count == 1
+
+
+def test_one_position_cannot_confirm_several_headings():
+    p = GnssInitializationPolicy()
+    for t in (1, 1.5, 2):
+        position(p, t)
+    for t in (2, 2.02, 2.04):
+        p.heading(t, 0, 0)
+    assert p.alignment_count == 1
+    assert not p.route_ready(2.04)
+
+
+@pytest.mark.parametrize('interrupt', ['reverse', 'imu', 'quality', 'prediction', 'outlier'])
+def test_interruption_discards_unpaired_position(interrupt):
+    p = GnssInitializationPolicy()
+    for t in (1, 1.5, 2):
+        position(p, t)
+    if interrupt == 'reverse':
+        p.observe_reverse(2.01)
+    elif interrupt == 'imu':
+        p.lose_heading_confirmation()
+    elif interrupt == 'quality':
+        position(p, 2.01, quality=False)
+    elif interrupt == 'prediction':
+        position(p, 2.01, predicted=None)
+    else:
+        position(p, 2.01, predicted=(.51, 0))
+    p.heading(2.02, 0, 0)
+    assert p.alignment_count == 0
+    assert not p.route_ready(2.02)
 
 
 def test_unique_fresh_heading_needed_for_each_confirmation():
