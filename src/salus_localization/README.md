@@ -370,6 +370,9 @@ La recuperación no envía comandos ni reanuda patrullas.
 
 ### Confirmación de rumbo para una ruta real
 
+Ver [decisiones sobre arranque, antena y giro](../../docs/migration-evidence/intent/gnss-restart-evidence.md)
+y los límites de las pruebas de campo.
+
 En el perfil real experimental, el diagnóstico de GNSS añade
 `heading_age_s` (edad del último rumbo aceptado, o `None`) y `route_ready`.
 El error angular se conserva entre mediciones, por lo que se debe consultar

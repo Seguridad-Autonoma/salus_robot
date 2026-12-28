@@ -1,5 +1,7 @@
 # Variantes de prueba del EKF global
 
+[Decisiones y límites tras la prueba en sombra](../../../docs/migration-evidence/intent/gnss-restart-evidence.md).
+
 Archivos parciales de parámetros para comparar en PC. Excluidos de la instalación por el COLCON_IGNORE del banco. Aplicar una sola variante al final de los parámetros del EKF global en un contexto aislado. Eliminarla para volver a la referencia. Se conserva el modo activo del guard y la configuración de todos los demás nodos.
 
 | Variante | Q de X e Y en m²/s | Q de rumbo en rad²/s | Varianza inicial de rumbo en rad² |
