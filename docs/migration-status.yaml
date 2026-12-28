@@ -644,6 +644,7 @@ components:
       - docs/migration-evidence/intent/heading-innovation-investigation-2026-10-14.md
       - docs/migration-evidence/intent/gnss-recapture-initialization.md
       - docs/migration-evidence/intent/gnss-field-heading-readiness.md
+      - docs/migration-evidence/intent/gnss-restart-evidence.md
       - docs/migration-evidence/intent/gnss-auto-release.md
       - docs/migration-evidence/intent/manual-gnss-alignment.md
       - docs/migration-evidence/intent/rtk-course-recovery.md

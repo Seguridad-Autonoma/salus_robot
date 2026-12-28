@@ -303,6 +303,20 @@ un EKF protegido.
 
 La política espera tres posiciones válidas, la confirmación de posición a
 0,5 m y tres pares de posición y rumbo distintos y recientes a 0,5 m y 5°.
+
+Durante la adquisición, tanto la posición como el rumbo pueden completar el
+par. Se compara el sello de medición, no la hora de llegada a ROS. El rumbo
+puede ser hasta 0,60 s anterior o 0,15 s posterior a la posición. Cada señal
+conserva a lo sumo una muestra pendiente. Una confirmación consume las dos
+y exige sellos posteriores para el siguiente par. Así, el último rumbo de
+un avance corto puede completar la alineación aunque llegue después de su
+posición. Cada tópico sigue exigiendo sellos crecientes.
+
+La reversa y la pérdida de calidad, de predicción o de confirmación de la IMU
+descartan la evidencia pendiente. El cambio no espera mensajes en una cola
+ni retrasa la publicación al EKF. La autorización de ruta mantiene además
+las comprobaciones de frescura, calidad y pausa.
+
 Antes de esa confirmación no aplica los rechazos de 1 m y 15°. Para el guard,
 RTK FIXED y fix deben ser recientes; cada covarianza horizontal debe estar en
 (0, 0,25] m². Tras seguimiento, una posición a 1 m o más de la predicción se rechaza; diez
@@ -355,6 +369,9 @@ hay que detenerse y salir del modo manual para pedir una ruta en Cockpit.
 La recuperación no envía comandos ni reanuda patrullas.
 
 ### Confirmación de rumbo para una ruta real
+
+Ver [decisiones sobre arranque, antena y giro](../../docs/migration-evidence/intent/gnss-restart-evidence.md)
+y los límites de las pruebas de campo.
 
 En el perfil real experimental, el diagnóstico de GNSS añade
 `heading_age_s` (edad del último rumbo aceptado, o `None`) y `route_ready`.
