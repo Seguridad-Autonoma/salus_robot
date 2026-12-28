@@ -80,15 +80,86 @@ debe comprobarse en el canal consumido tras arranque y reconexión antes de
 considerar RAW. Una pausa de misión y la admisión de una ruta son mecanismos
 distintos. Conservar los límites de navegación sin posición verificada.
 
+## Salida en curva con Nav2 · 28/12/2026
+
+El [guard integrado](https://github.com/Seguridad-Autonoma/salus_robot/pull/467)
+se usó en los dos perfiles. El perfil instalado sigue igual. En el banco de PC
+se aplicó al segundo EKF únicamente el archivo de ensayo
+[balanced.yaml](../../../tools/offline_ekf_replay/gnss/balanced.yaml).
+El efecto observado corresponde al conjunto de tres cambios de la tabla de
+localización. No se aisló el aporte de cada uno en este ensayo.
+
+### Seguimiento en simulación
+
+Se ejecutaron el guard activo, selector, navsat_transform y EKF global de
+4f50d0e, con robot_localization 3.5.4 y el controlador de Nav2 de Humble.
+FollowPath usó ObservedRpp, WaypointGoalChecker, 20 Hz, anticipación de
+2,2 s y consigna de 1,6 m/s. Cada filtro produjo su propia transformación
+map → odom. El plan fijo en map incluyó un arco de 70° y salida recta.
+Cada par compartió la geometría, la semilla y el ruido RTK fijo de 1,3 cm
+por eje a 2 Hz con 20 ms de edad. La odometría local sintética tuvo un
+exceso de velocidad del 2 % y giro cinemático conocido.
+
+El modelo Ackermann usó 0,94 m entre ejes, conversión de mando del producto,
+tope de 18°, PI 8,4/8,4 cada 30 ms, 180 ms de demora del motor, ganancia
+de giro 0,864 y 94 % de la velocidad objetivo en régimen. Son hipótesis de
+simulación. Se excluyeron Gazebo, obstáculos, Smac, replans y hardware.
+
+[Resultados de los 16 pares y dos controles](gnss-nav2-pairs.csv).
+Cada caso c indica semilla, reposo en segundos, radio en metros y sentido
+(+1 izquierda, −1 derecha). Se cruzaron dos semillas, dos reposos (9,3 y
+31,2 s), dos radios (3 y 4,5 m) y ambos sentidos. Se compararon base y
+balanced dentro de cada caso. Las 32 acciones finalizaron con estado 4.
+En la salida se mantuvo la autorización, sin pausas. Se admitió la misma
+cantidad de posiciones dentro de cada par y ningún rumbo por desplazamiento.
+
+| Mediana entre casos | Base | Combinado | Pares con reducción |
+|---|---:|---:|---:|
+| Pico de corrección de rumbo | 10,31° | 0,76° | 16/16 |
+| Mayor salto angular de map → odom | 10,28° | 1,13° | 16/16 |
+| Mayor cambio entre órdenes angulares | 0,120 rad/s | 0,018 rad/s | 14/16 |
+| Suma de cambios absolutos de mando angular | 0,703 rad/s | 0,193 rad/s | 15/16 |
+| RMS lateral en 8 m | 21,08 cm | 18,97 cm | 13/16 |
+| Pico lateral en 8 m | 33,49 cm | 31,76 cm | 14/16 |
+
+Los picos y cambios de mando cubren los primeros 2,92 s. Para rumbo se
+descuenta la integral trapezoidal del giro entre publicaciones. Para
+mando se comparan órdenes sucesivas con avance superior a 0,05 m/s.
+El error lateral se obtiene de la posición verdadera simulada respecto
+al plan cada 5 cm. El porcentaje al límite mide la fracción de esos
+puntos con mando absoluto de al menos 59,5 %. En tres pares el RMS lateral
+aumentó entre 0,46 y 0,78 cm.
+
+El calentamiento corrió a 3× hasta un segundo antes del plan y el
+seguimiento a 1×. Los controles verifyA (izquierda, 4,5 m, 31,2 s,
+semilla 1) y verifyB (derecha, 3 m, 9,3 s, semilla 2) se repitieron
+enteros a 1×. En cada par se descartó el intento inicial por timeout de
+lifecycle antes de enviar el plan y se repitieron ambas ramas tras dar
+0,5 s más al descubrimiento. El pico de rumbo volvió a bajar. En A el
+RMS lateral pasó de 15,49 a 16,81 cm. En B el mayor cambio de mando pasó
+de 0,023 a 0,033 rad/s. Se mantienen fuera de las medianas.
+
+### Datos reales reservados y próxima prueba
+
+En la [salida reservada del 28 a la 01:24:59 ART](https://github.com/Seguridad-Autonoma/salus_robot/issues/463#issuecomment-8139510412)
+el pico de rumbo bajó de 2,09° a 1,08°. El RMS lateral de predicción del
+desplazamiento de la antena aumentó de 3,00 a 7,73 cm al apartar los dos
+últimos puntos RTK. También aumentó al reservar los puntos tercero y cuarto.
+Esta medida permite contrastar el estimador. El vehículo siguió las órdenes
+del sistema activo durante toda la captura. Las otras dos izquierdas del
+27 mejoraron, con sensibilidad de una a 50 ms de desfase. La derecha
+exploratoria tuvo un intervalo de 202 ms y se excluyó del grupo principal.
+
 ## Verificación pendiente
 
-1. Para [#463](https://github.com/Seguridad-Autonoma/salus_robot/issues/463#issuecomment-8137295476),
-   reservar una salida de reposo ajena al ajuste. Comparar perfiles con el
-   mismo guard y giro. Registrar ambos TF, NavSatFix con covarianzas, RTK,
-   odometrías, mando final y posición independiente. Medir el pico corregido
-   durante los primeros 2,92 s, el error lateral, los recortes y la autorización.
-   La sombra observa el mando del sistema activo. Solo el ciclo cerrado permite
-   atribuir un cambio de mando al candidato.
+1. En #463 mantener el perfil operativo. Registrar en automático salidas en
+   ambos sentidos con reposo superior a 4 s, giro local de al menos 10°
+   en 2,92 s y sin intervalos de odometría superiores a 150 ms. Registrar
+   rueda, IMU, RTK, fix con covarianza, ambas odometrías, TF, guard y mando
+   final. Separar manual, frenado y recuperación. Reproducir en PC con el
+   mismo guard y comparar admisión y posición independiente además del
+   rumbo. Registrar también fallos y exclusiones. No activar el candidato
+   sin resolver el desacuerdo lateral y acordar una prueba supervisada.
 2. En #465, contrastar la curva con LiDAR simultáneo, identificar el primario
    efectivo si hay registros y comprobar degradación en misión y reconexión
    en PC. Mantener separados el estudio de la IMU y la conversión de rueda.
