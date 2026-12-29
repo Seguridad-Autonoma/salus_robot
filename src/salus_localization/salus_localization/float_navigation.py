@@ -25,6 +25,7 @@ class FloatNavigation:
 
     def reject_fix(self, reason):
         self.last_fix = None
+        self.paired_stamp = None
         self.samples = 0
         self.reason = reason
 
@@ -42,18 +43,24 @@ class FloatNavigation:
             return self.reset('correction_delivery')
         if stamp(msg) <= 0 or not -.05 <= now-stamp(msg) <= 1.5:
             return self.reset('status_age')
-        if not msg.corrections_fresh or not 0 <= msg.correction_age_s <= 2.5:
+        age = msg.correction_age_s + max(0., now-stamp(msg))
+        if not msg.corrections_fresh or not 0 <= msg.correction_age_s <= age <= 2.5:
             return self.reset('correction_age')
         prev = self.previous
         if prev:
-            if not self.fresh(now):
-                self.reset('status_gap' if now-stamp(prev) > 1.5 else 'correction_gap')
+            # At 1 Hz the previous report may expire in transit. Compare
+            # inferred RTCM reception times, never extend validity at use.
+            interval = (stamp(msg)-stamp(prev)) + (prev.correction_age_s-msg.correction_age_s)
+            if not -.05 <= now-stamp(prev) <= 1.5:
+                self.reset('status_gap')
             elif stamp(msg) <= stamp(prev) or msg.source_id != prev.source_id:
                 self.reset('status_discontinuity')
             elif msg.crc_error_count != prev.crc_error_count:
                 self.reset('crc_changed')
             elif msg.received_count <= prev.received_count:
                 self.reset('counter_stalled')
+            elif not 0 < interval <= 2.5:
+                self.reset('correction_gap')
         else:
             self.reason = 'collecting_status'
         self.previous = msg
@@ -67,7 +74,7 @@ class FloatNavigation:
                 and msg.correction_age_s + max(0., now-stamp(msg)) <= 2.5)
 
     def fix(self, msg, now, speed):
-        if self.count < 3:
+        if not self.count:
             return
         if not self.fresh(now):
             return self.reject_fix('expired_status_or_correction')
@@ -99,13 +106,29 @@ class FloatNavigation:
         self.last_fix = (msg.latitude, msg.longitude, t, speed)
         self.samples = min(3, self.samples + 1)
 
+    def pair_position(self, position_stamp, now):
+        """Consume at most one projection of the latest validated fix."""
+        if not self.last_fix or not self.fresh(now):
+            return False
+        t = self.last_fix[2]
+        if self.paired_stamp == t or not (0 <= now-t <= .5 and abs(position_stamp-t) <= .05):
+            return False
+        self.paired_stamp = t
+        return True
+
+    def awaiting_renewal(self, now):
+        """Only correction age expired. There is no output authority."""
+        return (self.count >= 3 and self.samples >= 3
+                and 0 <= now-self.last_fix[2] <= 1.
+                and 0 <= now-stamp(self.previous) <= 1.5 and not self.fresh(now))
+
     def ready(self, now):
-        return (self.samples >= 3 and self.fresh(now)
+        return (self.count >= 3 and self.samples >= 3 and self.fresh(now)
                 and 0 <= now-self.last_fix[2] <= 1.)
 
     def diagnostic(self, now):
         if self.previous and not self.fresh(now):
             return 'expired_status_or_correction'
-        if self.samples >= 3:
+        if self.count >= 3 and self.samples >= 3:
             return 'eligible' if self.ready(now) else 'fix_age'
         return self.reason

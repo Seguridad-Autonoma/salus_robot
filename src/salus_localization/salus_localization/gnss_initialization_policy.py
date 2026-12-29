@@ -168,13 +168,20 @@ class GnssInitializationPolicy:
             raise ValueError('unknown measurement kind')
         return self._result(kind, None, reason)
 
-    def observe_health(self, now, *, stationary, quality, estimate_fresh):
+    def observe_health(self, now, *, stationary, quality, estimate_fresh, awaiting_renewal=False):
         """Apply watchdogs even when no new sensor message arrives."""
         self.check_standstill(stationary)
         if self.heading_established and not estimate_fresh:
             self.fault('estimate_timeout')
         if self.state in (State.TRACKING, State.RECOVERING) or self.relocalizing:
-            if not quality or self.last_position_stamp is None or now - self.last_position_stamp > 1.0:
+            position_current = self.last_position_stamp is not None and now-self.last_position_stamp <= 1.
+            if not quality and awaiting_renewal and position_current and not self.relocalizing:
+                # Withdraw trust immediately. Retain only historical consistency
+                # until the next report proves continuity or resets the series.
+                self.state = State.DEGRADED
+                self.lose_heading_confirmation()
+                self.last_reason = 'awaiting_float_renewal'
+            elif not quality or not position_current:
                 self.invalidate('gnss_or_rtk_timeout')
 
     def invalidate(self, reason='invalid_quality'):
@@ -206,7 +213,7 @@ class GnssInitializationPolicy:
         self.last_fix = (stamp, x, y)
 
     def position(self, stamp, x, y, predicted, variance_x, variance_y, *, quality=True,
-                 stationary=False):
+                 stationary=False, provisional=False):
         if not math.isfinite(stamp) or stamp <= 0:
             return self._result('positions', None, 'invalid_timestamp')
         if self.last_position_stamp is not None and stamp <= self.last_position_stamp:
@@ -219,6 +226,10 @@ class GnssInitializationPolicy:
         if not quality or not good_fix(variance_x, variance_y) or not all(map(math.isfinite, (x, y))):
             self.invalidate()
             return self._result('positions', None, 'invalid_quality')
+        if provisional and (self.state != State.DEGRADED or not self.heading_established
+                            or self.relocalizing):
+            self.invalidate()
+            return self._result('positions', None, 'invalid_quality')
         self.check_standstill(stationary)
         self._record_fix(stamp, x, y)
         if self.coherent_count == 1:
@@ -228,6 +239,8 @@ class GnssInitializationPolicy:
                 self.fault('relocalization_discontinuity')
         self.stationary_count = min(self.coherent_count, self.stationary_count + 1) if stationary else 0
         if predicted is None or len(predicted) != 2 or not all(map(math.isfinite, predicted)):
+            if provisional:
+                self.invalidate('estimate_unavailable')
             self._reset_alignment()
             if self.state in (State.TRACKING, State.RECOVERING):
                 self.state = State.DEGRADED
@@ -251,6 +264,8 @@ class GnssInitializationPolicy:
                     self.state = State.RECOVERING
                 return self._result('positions', None, 'persistent_discrepancy' if self.state == State.FAULT else 'position_discrepancy')
             self.discrepancy_count = 0
+            if provisional:
+                return self._result('positions', None, 'collecting_float_evidence')
             if self.good_positions < 3:
                 return self._result('positions', None, 'waiting_for_valid_positions')
             self.state = State.RECOVERING if self.state != State.TRACKING or error > 0.5 else State.TRACKING

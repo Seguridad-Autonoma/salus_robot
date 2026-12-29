@@ -32,7 +32,7 @@ def acquire(enabled=True):
     for t in range(1, 6):
         gate.observe(status(t), t)
         gate.fix(fix(t, t), t, 1.)
-        assert gate.ready(t) == (enabled and t == 5)
+        assert gate.ready(t) == (enabled and t >= 3)
     return gate
 
 
@@ -66,7 +66,12 @@ def test_disabled_stale_or_jump():
 
 
 def test_transport_age_and_nonfinite_input():
-    gate = acquire()
+    gate = FloatNavigation(True)
+    for t in range(1, 6):
+        msg = status(t)
+        msg.correction_age_s = 2.25
+        gate.observe(msg, t)
+        gate.fix(fix(t, t), t, 1.)
     msg = status(6)
     msg.correction_age_s = 2.25
     gate.observe(msg, 6)
@@ -84,7 +89,7 @@ def test_slow_drift_at_rest_cannot_reanchor_on_short_outage():
             msg.corrections_fresh = False
         gate.observe(msg, t)
         gate.fix(fix(t, t*.045), t, 0.)
-        assert gate.ready(t) == (5 <= t <= 7)
+        assert gate.ready(t) == (3 <= t <= 5)
     for t in range(16, 19):
         gate.observe(status(t), t)
         gate.fix(fix(t, t-15), t, 1.)
@@ -141,3 +146,41 @@ def test_real_launch_only_enables_both_consumers_with_active_guard(mode, request
     assert params['gps_course_heading']['allow_float_navigation'] is expected
     if mode != 'off':
         assert params['gnss_initialization_guard']['allow_float_navigation'] is expected
+
+
+def test_renewed_report_does_not_extend_previous_validity():
+    gate = FloatNavigation(True)
+    for t in range(1, 5):
+        msg = status(t)
+        msg.correction_age_s = 1.6
+        gate.observe(msg, t)
+        gate.fix(fix(t, t), t, 1.)
+        assert gate.ready(t) == (t >= 3)
+        assert not gate.ready(t+.95)
+        assert gate.awaiting_renewal(t+.95) == (t >= 3)
+        assert not gate.awaiting_renewal(t+1.51)
+    delayed = status(5)
+    delayed.correction_age_s = 2.4
+    gate.observe(delayed, 5.2)
+    assert not gate.count and not gate.samples
+
+
+def test_counter_alone_cannot_renew_same_correction():
+    gate = acquire()
+    repeated = status(6)
+    repeated.correction_age_s = 1.
+    gate.observe(repeated, 6.)
+    assert gate.count == 1 and not gate.samples
+    assert gate.reason == 'correction_gap'
+
+
+def test_projection_must_be_unique_matched_and_current():
+    gate = acquire()
+    assert not gate.pair_position(4.9, 5.)
+    assert gate.pair_position(5., 5.)
+    assert not gate.pair_position(5.01, 5.02)
+    gate.observe(status(6), 6.)
+    gate.fix(fix(6, 6), 6., 1.)
+    assert not gate.pair_position(6., 6.51)
+    gate.reset('gap')
+    assert not gate.pair_position(6., 6.)

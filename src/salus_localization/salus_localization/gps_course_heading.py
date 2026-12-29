@@ -285,8 +285,13 @@ class GpsCourseHeading(Node):
         now = self.now()
         was_valid = self._rtk_gate(now)[0]
         self.float_nav.observe(msg, now)
-        if (not was_valid or msg.fix_quality != self.rtk_fix_quality
-                or (msg.fix_quality != GnssRtkStatus.RTK_FIXED and not self.float_nav.ready(now))):
+        # Only a verified FLOAT renewal can bridge expiry between fixes.
+        # Never flush an old pending heading through a renewed gate.
+        if not was_valid:
+            self._pending_output = self._pending_output_stamp_s = None
+        continuous = (was_valid if msg.fix_quality == GnssRtkStatus.RTK_FIXED
+                      else self.float_nav.ready(now))
+        if not continuous or msg.fix_quality != self.rtk_fix_quality:
             self._discard_course()
             self.fixed_since = stamp
         self.rtk_stamp = stamp
@@ -394,7 +399,11 @@ class GpsCourseHeading(Node):
 
     def _flush_pending_output(self) -> None:
         if not self._rtk_gate(self.now())[0]:
-            self._discard_course()
+            if self.rtk_fix_quality == GnssRtkStatus.RTK_FLOAT and self.float_nav.enabled:
+                # The next status or fix rechecks continuity before any use.
+                self._pending_output = self._pending_output_stamp_s = None
+            else:
+                self._discard_course()
             return
         if self.estimator.turn.state == 'STRONG_TURN' or self.estimator.turn.reason == 'motion_invalid_or_stale' or self.estimator.turn.last_stamp is None or not 0 <= self.now()-self.estimator.turn.last_stamp <= self.estimator.turn.config.max_motion_age_s:
             self._pending_output = None

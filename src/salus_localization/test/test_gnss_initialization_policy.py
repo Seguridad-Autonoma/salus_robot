@@ -376,3 +376,20 @@ def test_isolated_two_metre_spike_recovers_without_moving_prediction():
         result = position(p, t)
     assert result.value == (0., 0.)
     assert p.route_ready(3.51)
+
+
+def test_provisional_pairs_never_authorize_output_or_initial_acquisition():
+    policy = GnssInitializationPolicy()
+    for t in range(1, 5):
+        result = policy.position(t, 0., 0., (0., 0.), .01, .01, provisional=True)
+        assert not result.accepted and not policy.position_established
+    policy.state = State.DEGRADED
+    policy.position_established = policy.heading_established = True
+    for t in range(5, 9):
+        result = policy.position(t, 0., 0., (0., 0.), .01, .01, provisional=True)
+        assert not result.accepted and not policy.route_ready(t)
+        assert policy.state == State.DEGRADED
+    assert policy.good_positions == 3
+    assert not policy.position(9, 0., 0., None, .01, .01, provisional=True).accepted
+    assert not policy.good_positions
+    assert not policy.position(10, 0., 0., (0., 0.), .01, .01).accepted

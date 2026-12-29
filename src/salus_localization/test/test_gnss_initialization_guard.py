@@ -519,8 +519,10 @@ def test_stopped_float_preserves_only_continuous_heading(change, enabled):
         rclpy.shutdown()
 
 
-@pytest.mark.parametrize('speed,old_corrections', [(1., False), (1.5, False), (1.5, True)])
-def test_moving_float_audit_records_publication_or_protective_pause(speed, old_corrections):
+@pytest.mark.parametrize('duration,age,projection_first', [
+    (45, 1.6, False), (87, 1.6, True), (33, 1.6, True), (6, .1, False), (6, 2.6, True),
+])
+def test_moving_float_audit_records_publication_or_protective_pause(duration, age, projection_first):
     from rclpy.parameter import Parameter
     from salus_interfaces.msg import NavTelemetry
     rclpy.init()
@@ -533,7 +535,8 @@ def test_moving_float_audit_records_publication_or_protective_pause(speed, old_c
         assert node.policy.state == State.TRACKING
         node.position_pub.messages.clear()
         node.continuity.last = 5.9
-        for i in range(60):
+        speed = 1.6
+        for i in range(duration*10):
             t = 6.+i/10
             node.now = lambda: t
             x = i/10 * speed
@@ -557,15 +560,39 @@ def test_moving_float_audit_records_publication_or_protective_pause(speed, old_c
                 rtk.source_id = 'private'
                 rtk.received_count = 10+i
                 rtk.corrections_fresh = True
-                rtk.correction_age_s = 1.6 if old_corrections else .1
+                rtk.correction_age_s = 1.35 if age == 1.6 and i % 20 else age
                 node.on_rtk(rtk)
             if not i % 5:
                 fix = NavSatFix(longitude=x/111320)
                 stamp(fix, t)
                 fix.position_covariance[0] = fix.position_covariance[4] = .01
-                node.on_fix(fix)
-                node.on_position(odom)
+                if projection_first:
+                    node.on_position(odom)
+                    # Two absent fixes at the end of the longest outage.
+                    if duration != 87 or i not in (855, 860):
+                        node.on_fix(fix)
+                else:
+                    node.on_fix(fix)
+                    node.on_position(odom)
+                if i < 20:
+                    assert not node.position_pub.messages
+                    assert node.policy.state == State.DEGRADED
+                if i == 20 and age < 2.5:
+                    assert node.policy.state == State.TRACKING
+                    assert len(node.position_pub.messages) == 1
+                    assert node.position_pub.messages[0].header.stamp == odom.header.stamp
             node.tick()
+            if i == 29 and age == 1.6:
+                node.now = lambda: 8.95
+                node.tick()
+                assert not node.quality(8.95, 8.95)
+                assert node.policy.state == State.DEGRADED
+                assert not node.policy.route_ready(8.95)
+                assert node.continuity.distance > 0.
+                assert len(node.position_pub.messages) == 2
+            if i == 30 and age == 1.6:
+                assert node.policy.state == State.TRACKING
+                assert len(node.position_pub.messages) == 3
         rtk = GnssRtkStatus(fix_quality=GnssRtkStatus.RTK_FIXED)
         stamp(rtk, t)
         node.on_rtk(rtk)
@@ -574,16 +601,16 @@ def test_moving_float_audit_records_publication_or_protective_pause(speed, old_c
         assert 'private' not in str(events)
         assert events['START']['goal_active'] == 'True'
         assert events['END']['rtk_quality'] == '5'
-        if old_corrections:
-            assert 'correction_gap' in {r['float_reason'] for r in reports}
-        else:
-            assert events['ELIGIBLE']['float_positions'] == '0'
-        if speed == 1.5:
+        if age > 2.5:
+            assert 'correction_age' in {r['float_reason'] for r in reports}
             assert events['PAUSE']['reason'] == 'dead_reckoning_limit'
             assert events['END']['ever_paused'] == 'True'
             assert not node.position_pub.messages
         else:
             assert 'PAUSE' not in events
+            assert node.continuity.distance < 6.
+            assert float(events['END']['peak_unverified_m']) < 6.
+            assert int(events['END']['goal_positions']) > duration
             assert events['POSITION']['float_positions'] == '1'
             assert node.position_pub.messages[0].pose.covariance[0] == pytest.approx(.1225)
             assert int(events['END']['float_positions']) == len(node.position_pub.messages)

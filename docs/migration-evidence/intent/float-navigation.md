@@ -4,7 +4,7 @@ El 26/12/2026 el robot con f9c43f6 permaneció en WAIT_POSITION al recibir
 FLOAT después del reinicio. El alcance amplía #417. Se conserva el perfil
 estricto y la autorización por el guard activo.
 
-El perfil experimental admite arranque sin FIXED. Requiere tres estados
+El perfil con FLOAT verificado admite arranque sin FIXED. Requiere tres estados
 FLOAT tipados consecutivos con contador creciente, fuente estable,
 recepción y entrega Pixhawk activas, sin incremento de errores CRC.
 La edad máxima del estado es 1,5 s y la de las correcciones 2,5 s con
@@ -47,7 +47,7 @@ estados FLOAT consecutivos a 1 Hz. En las tres ventanas el guard alcanzó
 El receptor volvió a FIXED en las tres. Las correcciones figuraban frescas y
 sin incremento de CRC. Esto no identifica la causa de perder FIXED.
 
-Reproducción parcial de las entradas de 2b5ebd2 por tiempo de registro
+Reproducción parcial de la variante anterior 2b5ebd2 por tiempo de registro
 con estados tipados, fixes y velocidad medida. El filtro de entrada quedó
 listo 2,71 s y 36,05 s después del fallo en las dos primeras ventanas.
 En la tercera nunca quedó listo. Se interrumpió la serie al envejecer
@@ -122,6 +122,89 @@ En Humble con red deshabilitada, ejecutar `python3 tools/check_course_recovery.p
 sin opciones, con `--float` y con `--transition`. El último ensayo incluye
 objetivo activo sintético y movimiento recto a 0,92 m/s. Verifica FIXED,
 10 s en FLOAT con publicaciones, retorno a FIXED y readmisión sin pausa.
-Las pruebas del adaptador cubren la pausa a 1,5 m/s incluso con correcciones
-frescas y la recuperación breve en reposo. No hay despliegue ni evidencia
-de precisión física del perfil nuevo. Sigue pendiente #436.
+Las pruebas de `test_gnss_initialization_guard.py` reproducen también las tres
+duraciones a 1,6 m/s con entradas sintéticas, ambos órdenes de recepción,
+dos fixes ausentes en el episodio largo y una pausa de control por correcciones
+vencidas. El código de simulación de uso habitual conserva su perfil estricto.
+
+### Corrección del 29/12 y reproducción completa del 28/12
+
+En 3b8cbce los controles se encadenaban. Con los estados a 1 Hz y los fixes
+a 2 Hz podían consumir los 6 m antes de admitir la primera posición. El guard
+ahora reúne en paralelo los estados, los fixes contrastados con la velocidad
+y las proyecciones en map. Cada fix admite una única proyección a ±50 ms.
+Puede esperar una proyección adelantada. Solo se aprovecha la evidencia
+espacial provisional en DEGRADED con rumbo establecido, fuera de
+relocalización. No se publican las posiciones anteriores. Se mantienen las
+tres confirmaciones por serie, el rechazo a partir de 1 m, la limitación a
+20 cm en recuperación, la pausa a 6 m u 8 s y los controles de rumbo.
+
+Para enlazar dos estados se estima el instante de recepción de la corrección
+a partir del sello menos la edad comunicada. Debe avanzar como máximo 2,5 s,
+con la misma fuente, contador creciente y CRC estable. El adaptador Pixhawk
+suma a la edad recibida el tiempo desde que recibió el estado de la fuente.
+La latencia entre procesos introduce incertidumbre en esa estimación.
+
+El guard retira la confianza al vencer la corrección. Si el estado y la última
+muestra siguen vigentes, conserva la coherencia espacial hasta comprobar la
+renovación. Un corte, una muestra inválida o una discontinuidad invalidan la
+serie. Se vuelve a verificar la edad al usar cada muestra. Ningún dato
+provisional reinicia la distancia. Se desechan los rumbos pendientes al
+vencer la autorización. En la auditoría puede aparecer REVOKED antes de una
+renovación sin que se haya interrumpido la misión.
+
+El ensayo local usó las entradas grabadas, la velocidad y el giro de
+`/odometry/local_global`, el estimador de curso y el EKF de 15 estados de
+robot_localization con el ruido del perfil de serie. Se inicializó el filtro
+con la estimación anterior a FLOAT y se realimentaron las salidas protegidas.
+Se supuso un objetivo activo todo el tiempo. Se probaron diez fases del
+temporizador de 5 Hz por episodio, separadas 20 ms. La versión 3b8cbce pidió
+pausa en 30/30 ensayos. La nueva mantuvo el objetivo sin pedir pausa y
+recuperó TRACKING en FIXED en 30/30.
+
+| Inicio ART | FLOAT | Primera XY | XY admitidas | Máximo sin verificar | Regreso a TRACKING tras FIXED |
+|---|---:|---:|---:|---:|---:|
+| 21:50:22 | 45,001 s | 2,396 s | 74 | 3,81 m | 1,39 s |
+| 23:50:13 | 87,009 s | 2,081 s | 167 | 3,18 m | 1,09 s |
+| 23:59:11 | 32,977 s | 2,073 s | 59 | 3,43 m | 1,10 s |
+
+En el tercer episodio se sostuvo la posición sin publicar un rumbo FLOAT
+nuevo. Continuar una ruta ya iniciada y autorizar un arranque son decisiones
+distintas. En 24 controles adversos iniciales se rechazó FLOAT y se pidió
+pausa. Se probaron contador detenido, CRC creciente, corrección vencida,
+DGPS, falta de entrega, varianza excesiva, falta de velocidad y salto de 5 m.
+
+Hay dos límites importantes para interpretar la reproducción.
+
+- Las grabaciones incluyen detenciones y conducción manual. Si se mantiene
+  fija la secuencia del EKF histórico calculada sin el parche y se fuerza
+  el objetivo activo, el segundo episodio agota la distancia hacia los
+  80–81 s. El residuo supera 2 m al final. Ese control comprueba el rechazo
+  de posiciones discrepantes. La realimentación del ensayo anterior cambia
+  las predicciones. Se conservan las proyecciones de antena registradas.
+- La simulación de movimiento continuo usa otra trayectoria. No permite
+  deducir el error absoluto de la patrulla. Faltan una referencia externa y
+  validación supervisada en campo. Mantener #436 abierto.
+
+### Objetivo activo en Nav2 durante todo FLOAT
+
+Se adaptó localmente `tools/check_gnss_route.py` en un contenedor sin red.
+FollowPath y el EKF global recibieron una trayectoria cinemática de curva y
+recta, odometría con sesgo de giro de 0,001 rad/s en FLOAT y posiciones con
+perturbación lateral sinusoidal de 1,5 cm. Se usó el estimador de curso
+durante FLOAT. El ensayo conservó tiempos relativos de los mensajes,
+edades de corrección, incrementos del contador, varianzas, orden de llegada
+y ausencias de fixes. El paso de simulación fue de 50 ms. La vuelta a FIXED
+se publicó en el siguiente ciclo sintético de 2 Hz. Las trazas de campo
+permanecen fuera del repositorio.
+
+| FLOAT simulado | Velocidad mínima en FLOAT | Primera XY | Posiciones con objetivo | Rumbos | Máximo sin verificar | Resultado |
+|---|---:|---:|---:|---:|---:|---|
+| 45,5 s | 1,6 m/s | 2,40 s | 68 | 52 | 3,85 m | Meta sin pausa |
+| 87,5 s | 1,6 m/s | 2,10 s | 167 | 146 | 3,53 m | Meta sin pausa |
+| 33,0 s | 1,6 m/s | 2,10 s | 59 | 53 | 3,53 m | Meta sin pausa |
+
+Las tres rutas terminaron en FIXED con TRACKING. Hubo intervalos breves
+sin admisión de nuevas rutas. Una posición publicada durante el objetivo
+es evidencia de actividad del filtro. Para comprobar continuidad en campo
+hay que contrastar las pausas, el movimiento medido y el resultado de Nav2.

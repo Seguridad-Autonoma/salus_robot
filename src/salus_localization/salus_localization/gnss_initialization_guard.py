@@ -39,6 +39,7 @@ class GnssInitializationGuard(Node):
         if enabled and (self.mode != 'active' or self.rtk_wire != 'gnss_rtk_status'):
             raise ValueError('FLOAT requires the active typed guard')
         self.float_nav = FloatNavigation(enabled)
+        self.pending_float_position = None
         self.audit = FloatAudit()
         self.policy = GnssInitializationPolicy()
         self.continuity = Continuity()
@@ -87,6 +88,7 @@ class GnssInitializationGuard(Node):
             established = self.policy.position_established and self.policy.heading_established
             self.visual.clear()
             self.float_nav = FloatNavigation(self.float_nav.enabled)
+            self.pending_float_position = None
             self.audit = FloatAudit()
             self.policy.reset()
             self.continuity = Continuity()
@@ -138,10 +140,15 @@ class GnssInitializationGuard(Node):
             d = self.drive
             valid = (d and d.fresh and d.speed_valid and self.fresh(
                 d.stamp.sec+d.stamp.nanosec/1e9, now, .5))
-            was_ready = self.float_nav.ready(now)
+            had_samples = bool(self.float_nav.samples)
             self.float_nav.fix(msg, now, d.speed_mps_measured if valid else math.nan)
-            if was_ready and not self.float_nav.ready(now):
+            if had_samples and self.float_nav.samples <= 1:
                 self.policy.invalidate('float_fix_inconsistent')
+            pending = self.pending_float_position
+            if pending and stamp_s(msg) >= stamp_s(pending) - .05:
+                self.pending_float_position = None
+                if abs(stamp_s(msg)-stamp_s(pending)) <= .05:
+                    self.on_position(pending)
         if msg.status.status < NavSatStatus.STATUS_FIX or not self.visual_allowed(now):
             self.visual.clear()
             return
@@ -204,6 +211,11 @@ class GnssInitializationGuard(Node):
         self.rtk_received_at = self.now()
         if self.rtk_wire == 'gnss_rtk_status':
             self.float_nav.observe(msg, self.rtk_received_at)
+            if self.float_nav.count <= 1:
+                self.pending_float_position = None
+                if (self.float_nav.enabled and prior and prior.fix_quality == GnssRtkStatus.RTK_FLOAT
+                        and msg.fix_quality == GnssRtkStatus.RTK_FLOAT):
+                    self.policy.invalidate('float_status_discontinuity')
         self.check_visual(self.rtk_received_at)
         if self.rtk_wire == 'gnss_rtk_status' and (
                 (msg.fix_quality != GnssRtkStatus.RTK_FIXED and not self.float_nav.ready(self.rtk_received_at))
@@ -402,12 +414,31 @@ class GnssInitializationGuard(Node):
         pose = self.prediction(stamp, now)
         predicted = None if pose is None else (pose.position.x, pose.position.y)
         p, c = message.pose.pose.position, message.pose.covariance
+        provisional = False
+        if self.float_nav.enabled and self.rtk and self.rtk.fix_quality == GnssRtkStatus.RTK_FLOAT:
+            # DDS can deliver the projection first. Keep only one pending
+            # measurement, never pair a new projection with the previous fix.
+            if not self.fix or stamp > stamp_s(self.fix) + .05:
+                self.pending_float_position = message
+                return
+            if not self.float_nav.pair_position(stamp, now):
+                self.policy.invalidate('unpaired_float_position')
+                self.publish_state(now)
+                return
+            provisional = not self.float_nav.ready(now)
         quality = message.header.frame_id == 'map' and self.quality(stamp, now)
+        # A validated pair can contribute to spatial consistency only.
+        # It cannot authorize output, alignment or a continuity reset.
+        evidence = provisional and message.header.frame_id == 'map'
         if self.auto_alignment:
             self.check_auto_position(now, p.x, p.y, predicted, quality and good_fix(c[0], c[7]))
         result = self.policy.position(stamp, p.x, p.y, predicted, c[0], c[7],
-                                      quality=quality, stationary=self.stationary(now))
+                                      quality=quality or evidence, stationary=self.stationary(now),
+                                      provisional=provisional)
         self.check_stop(now)
+        if provisional:
+            self.publish_state(now)
+            return
         if self.continuity.anchor is not None:
             _, x, y, _ = self.continuity.anchor
             if quality and (not good_fix(c[0], c[7]) or not math.hypot(p.x-x, p.y-y) <= .15):
@@ -489,7 +520,8 @@ class GnssInitializationGuard(Node):
                           and self.fresh(self.last_estimate_stamp, now, 1.0))
         self.policy.observe_health(now, stationary=self.stationary(now),
                                    quality=self.quality(now, now, watchdog=not self.policy.relocalizing),
-                                   estimate_fresh=estimate_fresh)
+                                   estimate_fresh=estimate_fresh,
+                                   awaiting_renewal=self.float_nav.awaiting_renewal(now))
         self.check_stop(now)
         d = self.drive
         speed = None
