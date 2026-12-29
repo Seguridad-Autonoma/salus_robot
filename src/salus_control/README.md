@@ -239,6 +239,36 @@ con frescura propia de 3 s, última muestra, descartes de la cola local y hasta
 El [procedimiento de medición](../../docs/runbooks/traction-capture.md)
 describe los campos, las limitaciones y la comparación con GNSS.
 
+### Dirección · Compatibilidad de diagnóstico PWM
+
+La telemetría ordinaria y la adquisición pasiva del AS5600 (0xF5) siguen
+su propio contrato. Para la captura detallada por el servicio de mantenimiento
+del controlador, antes de salir y fuera de otro ensayo, ejecutar
+`ros2 run salus_control steering_maintenance comprobar-pwm`. Consulta la
+revisión, el estado, el perfil guardado y el activo, la disponibilidad del
+búfer y el estado del observador. Sale con error si la extensión no se confirma
+o si hay una sesión en curso. Esta comprobación no dispara la captura.
+La validación del reloj y las parejas de muestras DT se hace durante la descarga.
+
+Si la revisión no coincide con `steering_firmware_revision`, la respuesta
+v1 a la operación 11 debe identificar la imagen con ocho dígitos hexadecimales
+en minúscula distintos del identificador nulo. El cliente consulta el perfil
+guardado con la operación 5 y la carga NV. Una respuesta con resultado cero
+y marca N acredita la extensión de diagnóstico del 18/12. Una respuesta que
+simplemente devuelve el perfil activo no sirve. Se mantienen versión, CRC,
+ticket y plazo. Ante reinicio detectado, otro firmware o transacción fallida
+se debe verificar otra vez. No se persiste ni se sustituye el SHA de control.
+
+El permiso adicional cubre únicamente el registro en RAM (1, 2, 3, 4) y las
+lecturas de perfil y estado (5, 10, 13) con los formatos conocidos. Armar y
+liberar cambian la memoria de captura. Preservar el registro anterior y
+trabajar con un solo operador. `tools/capture_steering_pwm.py` fija la revisión
+de la primera consulta para toda la serie y permite exigir otra con
+`--revision`. Las operaciones de ajuste, persistencia y compensación siguen
+requiriendo la revisión exacta. OTA y freno conservan sus verificaciones
+independientes. Una versión futura que cambie el contrato debe cambiar el
+identificador del protocolo o de la extensión antes de reutilizar las operaciones.
+
 ### ESP32 #39 · Compatibilidad del mantenimiento OTA por UART
 
 El controlador sigue siendo el único dueño del puerto. Con el servicio

@@ -113,6 +113,18 @@ El readiness requiere `navigation_startup` en
 tópico todavía no exista al iniciar el post-start. No usa sleeps fijos ni
 considera la mera creación del contenedor como disponibilidad.
 
+Si se va a medir la dirección, completar el control posterior a la actualización
+con el equipo inmovilizado, parada remota activa y sin otra sesión de mantenimiento.
+
+```bash
+docker exec salus-robot-real-runtime bash -ec 'source /ros2_ws/install/setup.bash; ros2 run salus_control steering_maintenance comprobar-pwm'
+```
+
+Exigir `pwm_diagnostics` igual a `ready` para dar por disponible la captura.
+Verificar por separado la revisión autorizada antes de cualquier cambio de
+control. La prueba es explícita y [solo comprueba el diagnóstico](../../src/salus_control/README.md#dirección--compatibilidad-de-diagnóstico-pwm).
+Un fallo de esta prueba no dispara reinicios ni decide si se permite el movimiento.
+
 ## Parada y rollback
 
 ```bash
