@@ -249,10 +249,18 @@ def _sample_grid_to_grid(scene: SnapshotScene, source_grid: Grid, target_grid: G
     return _nearest_sample(source, map_x, map_y, border)
 
 
+# RGB anchors: free asphalt, inflation, inscribed and lethal obstacles.
+# A separate slate for unknown cells keeps them distinct from free space.
+_COST_COLORS = np.array([[22, 33, 45], [36, 62, 82], [62, 106, 135],
+                         [131, 169, 187], [255, 212, 139], [255, 244, 216]])
+_PALETTE = np.stack([np.interp(np.arange(256), [0, 1, 32, 80, 99, 100], col)
+                     for col in _COST_COLORS.T[::-1]], axis=1).astype(np.uint8)
+_PALETTE[255] = (86, 68, 72)
+
+
 def _occupancy_to_color(occupancy: np.ndarray) -> np.ndarray:
-    gray = np.clip(255.0 - np.clip(occupancy, 0.0, 100.0) * 2.3, 0.0, 255.0).astype(np.uint8)
-    gray[~(occupancy >= 0.0)] = 120
-    return np.stack([gray, gray, gray], axis=-1)
+    indices = np.clip(occupancy, -1, 100).astype(np.uint8)
+    return cv2.applyColorMap(indices, _PALETTE.reshape(256, 1, 3))
 
 
 def _overlay_keepout(canvas: np.ndarray, occupancy: np.ndarray) -> bool:
@@ -404,10 +412,10 @@ def _global_inset(canvas: np.ndarray, scene: SnapshotScene) -> bool:
         px = _world_to_px(scene.robot_global, (grid.origin[0], grid.origin[0] + grid.width * grid.resolution,
                                      grid.origin[1], grid.origin[1] + grid.height * grid.resolution), inset_size)
         if px is not None:
-            cv2.circle(image, px, 4, (255, 0, 0), -1, cv2.LINE_AA)
+            cv2.circle(image, px, 4, (255, 225, 104), -1, cv2.LINE_AA)
     x0, y0 = scene.size_px - inset_size - 10, 10
     canvas[y0:y0 + inset_size, x0:x0 + inset_size] = image
-    cv2.rectangle(canvas, (x0, y0), (x0 + inset_size, y0 + inset_size), (180, 180, 180), 1, cv2.LINE_AA)
+    cv2.rectangle(canvas, (x0, y0), (x0 + inset_size, y0 + inset_size), (167, 147, 125), 1, cv2.LINE_AA)
     return True
 
 

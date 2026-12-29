@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify the public navigation snapshot service against the composed sim."""
 
+import json
 import math
 import os
 import sys
@@ -12,7 +13,7 @@ from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import qos_profile_sensor_data
-from salus_interfaces.srv import GetNavSnapshot
+from salus_interfaces.srv import GetNavScene, GetNavSnapshot
 from sensor_msgs.msg import LaserScan
 
 from smoke_runtime import AsyncServicePoller, SmokeRuntime, subscribe_navigation_startup
@@ -175,6 +176,16 @@ def main() -> int:
             raise RuntimeError("snapshot omitted global costmap inset")
         if not response.layers.scan:
             raise RuntimeError("snapshot omitted explicit /scan_clean fixture")
+        live = node.create_client(GetNavScene, "/nav_snapshot_server/get_nav_scene")
+        if not live.wait_for_service(timeout_sec=5):
+            raise RuntimeError("missing Nav Live service")
+        future = live.call_async(GetNavScene.Request())
+        rclpy.spin_until_future_complete(node, future, timeout_sec=5)
+        if not future.done() or not future.result().ok:
+            raise RuntimeError("Nav Live service failed")
+        scene = json.loads(future.result().scene_json)
+        if not scene["local"]["png"] or not scene["local"]["pose"] or not scene["routes"]:
+            raise RuntimeError("incomplete Nav Live scene")
         png_path = (
             Path(os.environ.get("SMOKE_ARTIFACT_DIR", "."))
             / "navigation_snapshot.png"

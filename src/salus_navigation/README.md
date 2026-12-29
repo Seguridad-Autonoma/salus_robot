@@ -693,3 +693,7 @@ odometría y `salus_dispatch_inputs` para velocidad segura, scan y GPS. El
 temporizador de `salus_dispatch_watch` es monótono. Una avería del despachador
 enclava el freno y se propaga al ejecutor. El retorno a Python requiere un nuevo
 arranque explícito. Ver [operación y límites](../../docs/runbooks/real-mvp.md#despacho-híbrido-de-navegación).
+
+## Nav Live
+
+El visor de solo lectura puede solicitar [capas independientes](../../docs/decisions/0021-nav-live.md) al mismo servidor. Su indisponibilidad no bloquea la navegación.
