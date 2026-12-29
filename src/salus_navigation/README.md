@@ -307,7 +307,7 @@ autoridad de velocidad.
 - En simulación, `max_distance_m` (`float`, default de política 12,0 m,
   finito y mayor que `near_horizon_m`) se fija a 18,0 m. El costmap global
   marca `/scan_clean` hasta 19,0 m (el scan llega a 20,0 m). Esto da margen
-  para iniciar un rodeo antes de agotar el radio de giro de 4,0 m. El costmap
+  para iniciar un rodeo con el radio estándar de 4,0 m. El costmap
   local, el stop cercano y la configuración real mantienen sus rangos.
 - La política de ocupación progresiva del path activo usa `near_horizon_m`
   (`float`, default 5,35 m, rango abierto `0 < valor < 12`): una marca en ese
@@ -434,20 +434,29 @@ no lanza controller/UART/simulador. El artefacto conserva el payload de ruta que
 salus_web entrega a Cockpit. La ejecución física y la distancia de frenado no
 están validadas.
 
-### Perfil experimental de patrulla R3
+### Radio de giro y velocidad de patrulla
 
 ```bash
 ros2 launch salus_bringup sim_operational.launch.py patrol_turn_profile:=r3 rviz:=true
 ```
 
-El selector `patrol_turn_profile` está disponible en los launches de
-simulación y en el bringup real. `standard` conserva el archivo Nav2 seleccionado. `r3` carga
-`GridBased.minimum_turning_radius=3.0` en Smac al configurar el planificador,
-con la velocidad, el límite de dirección y las protecciones de maniobras de
-la configuración seleccionada. Se puede verificar el valor efectivo con
-`ros2 param get /planner_server GridBased.minimum_turning_radius` después de
-activar Nav2. El perfil real se habilita explícitamente y requiere validación
-en el vehículo.
+El [bringup real](../salus_bringup/launch/real_mvp.launch.py) selecciona
+`r3` por defecto mediante `SALUS_PATROL_TURN_PROFILE`. La simulación general
+arranca con `standard`. El argumento `patrol_turn_profile` elige entre ambos.
+
+| Perfil | Radio mínimo de Smac | Dirección ideal para ese radio | Margen hasta 18° |
+| --- | ---: | ---: | ---: |
+| `standard` con los YAML del repositorio | 4 m | 13,22° | 4,78° |
+| `r3` | 3 m | 17,40° | 0,60° |
+
+El radio se aplica a `GridBased` y a `DirectCandidate` cuando está habilitado.
+La cuenta usa 0,94 m entre ejes. El seguimiento puede pedir más dirección
+para corregir la trayectoria. El límite automático sigue en ±18° y el manual
+en ±30°. Ambos perfiles conservan 1,6 m/s como velocidad deseada de Nav2.
+El umbral de 4 m de regulación de velocidad por curvatura se mantiene en R3.
+
+Ver [lectura de parámetros efectivos](../../docs/runbooks/real-mvp.md#radio-y-velocidad-efectivos)
+y [mediciones, límites y fallos del perfil](../../docs/migration-evidence/intent/turn-profile-420.md).
 
 Con `r3`, el ejecutor simulado evalúa el primer tramo del bucle de patrulla si su
 primer waypoint tiene rumbo automático y está a más de 2,5 m y hasta 8 m.
