@@ -185,11 +185,14 @@ def test_nearest_sample_matches_opencv_reference_without_full_float_source() -> 
     assert sampled.dtype == np.float32
 
 
-def test_occupancy_grays_preserve_unknown_and_clamped_costs() -> None:
+def test_cost_palette_distinguishes_unknown_free_inflated_and_lethal() -> None:
     costs = np.array([[-1, 0, 50, 100, 127]], dtype=np.float32)
     result = _occupancy_to_color(costs)
     assert result.flags.c_contiguous and result.dtype == np.uint8
-    np.testing.assert_array_equal(result[0], [[v] * 3 for v in (120, 255, 140, 25, 25)])
+    assert len(set(map(tuple, result[0]))) == 4
+    assert tuple(result[0, 1]) == (45, 33, 22)
+    assert tuple(result[0, 3]) == tuple(result[0, 4]) == (216, 244, 255)
+    assert result[0, 1].mean() < result[0, 2].mean() < result[0, 3].mean()
 
 
 def test_vector_overlay_preserves_partial_coverage_and_far_edges(monkeypatch) -> None:

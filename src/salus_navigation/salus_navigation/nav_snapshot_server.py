@@ -23,7 +23,9 @@ from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
 from salus_interfaces.msg import NavSnapshotLayers, NavTelemetry, ProjectedKeepoutState
-from salus_interfaces.srv import GetNavSnapshot
+from salus_interfaces.srv import GetNavScene, GetNavSnapshot
+from salus_navigation.live_scene import encode_scene
+from nav2_msgs.msg import CollisionMonitorState
 from salus_navigation.snapshot_renderer import (
     Grid,
     KeepoutPolygon,
@@ -231,6 +233,11 @@ class NavSnapshotServer(Node):
         subscribe(
             LaserScan, self._parameter["scan_topic"],
             lambda msg: self._cache_message("scan", msg), qos_profile_sensor_data)
+        for key, topic in (("slow", "/slow_zone_raw"), ("critical", "/critical_slow_zone_raw")):
+            subscribe(PolygonStamped, topic,
+                      lambda msg, key=key: self._cache_message(key, msg), 1)
+        subscribe(CollisionMonitorState, "/collision_monitor_state",
+                  lambda msg: self._cache_message("monitor", msg), 1)
         subscribe(Path, self._parameter["plan_topic"], self._cache_plan, 10)
         subscribe(
             NavTelemetry,
@@ -260,6 +267,11 @@ class NavSnapshotServer(Node):
             GetNavSnapshot,
             self._parameter["get_snapshot_service"],
             self._on_snapshot,
+            callback_group=self._service_callbacks,
+        )
+
+        self.create_service(
+            GetNavScene, "/nav_snapshot_server/get_nav_scene", self._on_scene,
             callback_group=self._service_callbacks,
         )
 
@@ -393,7 +405,7 @@ class NavSnapshotServer(Node):
             points.append((float(distance * math.cos(angle)), float(distance * math.sin(angle))))
         source = message.header.frame_id or str(self._parameter["base_frame"])
         transform = self._transform(target, source, message.header.stamp)
-        return Polyline(source, tuple(points), (0, 80, 255), 1, False, transform) if points and transform else None
+        return Polyline(source, tuple(points), (99, 117, 255), 1, False, transform) if points and transform else None
 
     def _path(
         self,
@@ -470,6 +482,8 @@ class NavSnapshotServer(Node):
     def _failure(self, response: GetNavSnapshot.Response, error: str, frame_id: str = "") -> GetNavSnapshot.Response:
         response.ok = False
         response.error = error
+        if isinstance(response, GetNavScene.Response):
+            return response
         response.mime = ""
         response.width = response.height = 0
         response.frame_id = frame_id
@@ -478,7 +492,41 @@ class NavSnapshotServer(Node):
         response.image_png = []
         return response
 
-    def _on_snapshot(self, _request: GetNavSnapshot.Request, response: GetNavSnapshot.Response) -> GetNavSnapshot.Response:
+    def _on_scene(self, request: GetNavScene.Request, response: GetNavScene.Response) -> GetNavScene.Response:
+        return self._on_snapshot(request, response)
+
+    def _live_metadata(self, cache, selected):
+        now = self.get_clock().now().nanoseconds
+        ages = {}
+        for key in ("local", "global", "scan", "plan", "footprint", "stop_zone",
+                    "slow", "critical", "collision", "monitor", "nav_telemetry"):
+            entry = selected.cached if key == "plan" and selected else cache.get(key)
+            if entry is None:
+                continue
+            stamp = self._message_stamp(entry.message)
+            ns = stamp.sec * 10**9 + stamp.nanosec
+            if key in ("nav_telemetry", "monitor"):
+                ages[key] = round(1000 * (time.monotonic() - entry.freshness_received_monotonic))
+            elif 0 < ns <= now:
+                ages[key] = (now - ns) // 10**6
+        diagnostic = {}
+        for key in ("nav_telemetry", "monitor"):
+            entry = cache.get(key)
+            if not entry or not self._stamp_age_ok(entry, False, use_last_received=True):
+                continue
+            msg = entry.message
+            if key == "nav_telemetry":
+                diagnostic.update(mode="manual" if msg.manual_enabled else
+                                  (msg.active_action if msg.goal_active else "idle"),
+                                  stop=msg.collision_stop_active, failure=msg.failure_code,
+                                  command=round(msg.cmd_vel_linear_x, 2) if msg.cmd_vel_available
+                                  and math.isfinite(msg.cmd_vel_linear_x) else None)
+            else:
+                diagnostic.update(monitor=int(msg.action_type), zone=msg.polygon_name)
+        return dict(ages=ages, diagnostic=diagnostic, stamp_ms=now // 10**6,
+                    retained=bool(selected and selected.retained))
+
+    def _on_snapshot(self, _request, response):
         started = time.monotonic()
         cache, plan_retention = self._copy_cache()
         local_cached = cache.get("local")
@@ -523,7 +571,7 @@ class NavSnapshotServer(Node):
         global_plan = self._path(
             plan_cached.message,
             global_grid.frame_id,
-            (96, 255, 96),
+            (171, 238, 68),
             use_latest_transform=plan_uses_latest_transform,
         ) if plan_cached and global_grid else None
         global_mission = self._path(
@@ -535,6 +583,14 @@ class NavSnapshotServer(Node):
             use_latest_transform=True, thickness=3,
         ) if chunk_cached and global_grid else None
         robot_global_transform = self._transform(global_grid.frame_id, base, local_cached.message.header.stamp) if global_grid else None
+        polygons = self._collision(collision_cached.message, local.frame_id) if collision_cached else ()
+        if isinstance(response, GetNavScene.Response):
+            for key in ("slow", "critical"):
+                zone = dynamic(key)
+                if zone:
+                    line = self._polyline(zone.message, (0, 165, 255), local.frame_id)
+                    if line:
+                        polygons += (line,)
         scene = SnapshotScene(
             local_costmap=local,
             center_xy=(robot.x, robot.y),
@@ -544,9 +600,9 @@ class NavSnapshotServer(Node):
             vector_keepouts=keepouts,
             global_vector_keepouts=global_keepouts,
             global_costmap=global_grid,
-            footprint=self._polyline(footprint_cached.message, (0, 255, 0), local.frame_id) if footprint_cached else None,
-            stop_zone=self._polyline(stop_cached.message, (0, 0, 255), local.frame_id) if stop_cached else None,
-            collision_polygons=self._collision(collision_cached.message, local.frame_id) if collision_cached else (),
+            footprint=self._polyline(footprint_cached.message, (255, 240, 203), local.frame_id) if footprint_cached else None,
+            stop_zone=self._polyline(stop_cached.message, (80, 143, 255), local.frame_id) if stop_cached else None,
+            collision_polygons=polygons,
             scan=self._scan(scan_cached.message, local.frame_id) if scan_cached else None,
             mission_path=self._path(
                 mission_cached.message, local.frame_id, (255, 180, 0),
@@ -555,7 +611,7 @@ class NavSnapshotServer(Node):
             plan=self._path(
                 plan_cached.message,
                 local.frame_id,
-                (64, 255, 64),
+                (171, 238, 68),
                 use_latest_transform=plan_uses_latest_transform,
             ) if plan_cached else None,
             active_chunk_path=self._path(
@@ -568,6 +624,12 @@ class NavSnapshotServer(Node):
             robot_global=(robot_global_transform.x, robot_global_transform.y) if robot_global_transform else None,
         )
         try:
+            if isinstance(response, GetNavScene.Response):
+                response.scene_json = encode_scene(
+                    scene, robot, robot_global_transform, revision=_request.route_revision,
+                    **self._live_metadata(cache, plan_selection))
+                response.ok = True
+                return response
             rendered = render(
                 scene,
                 png_compression=self._parameter["snapshot_png_compression"],

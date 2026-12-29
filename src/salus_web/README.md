@@ -175,3 +175,5 @@ No depende de abrir una sesión de control ni modifica la misión.
 En el diagnóstico de rumbo, `gnss_guard.visual_propagated` distingue el
 curso manual prolongado con IMU y odometría tras 0,6 s sin renovar el curso
 FLOAT. Es falso sin referencia visual. No modifica `route_ready`.
+
+Nav Live admite get_nav_snapshot con format=layers-v1. Ver [contrato y vigencia](../../docs/decisions/0021-nav-live.md).

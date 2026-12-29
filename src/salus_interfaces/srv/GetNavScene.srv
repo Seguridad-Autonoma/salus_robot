@@ -1,0 +1,7 @@
+# Last complete route received by this viewer. Empty requests a key frame.
+string route_revision
+---
+bool ok
+string error
+# Versioned diagnostic layers. See docs/decisions/0021-nav-live.md.
+string scene_json

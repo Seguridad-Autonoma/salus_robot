@@ -54,6 +54,7 @@ from salus_interfaces.srv import (
     CancelNavGoal,
     CancelPatrolMission,
     CancelRouteMission,
+    GetNavScene,
     GetNavSnapshot,
     GetNavState,
     GetPatrolMissionState,
@@ -570,6 +571,9 @@ class CockpitRosGateway(Node):
             "load_zones_file": self.create_client(
                 Trigger, "/zones_manager/reload_from_disk"
             ),
+            "get_nav_scene": self.create_client(
+                GetNavScene, "/nav_snapshot_server/get_nav_scene"
+            ),
             "get_nav_snapshot": self.create_client(
                 GetNavSnapshot, "/nav_snapshot_server/get_nav_snapshot"
             ),
@@ -633,6 +637,12 @@ class CockpitRosGateway(Node):
                         values.append(_message_dict(result) if result is not None else None)
                 except Exception:
                     values.append(None)
+            # Reuse existing recording polls. Q never starts a mission poll.
+            route = values[0]
+            self._live_route = (time.monotonic(), {
+                key: route[key] for key in ("current_target_index", "expanded_waypoint_count",
+                                            "blocked_reason_code") if key in route
+            }) if route and route.get("active") and route.get("ok") else None
             self._recordings.observe(mission_signal(values))
             self._recording_futures = None
         pairs = [("get_route_state", GetRouteMissionState.Request()),
@@ -1048,6 +1058,20 @@ class CockpitRosGateway(Node):
         )
 
     async def _snapshot(self, request: OperatorRequest) -> dict[str, Any]:
+        if request.fields.get("format") == "layers-v1":
+            revision = request.fields.get("route_revision")
+            req = GetNavScene.Request()
+            req.route_revision = revision if isinstance(revision, str) and len(revision) == 24 else ""
+            result = await self._call("get_nav_scene", req)
+            reply = {"op": "nav_snapshot", "ok": result.ok, "error": result.error or None,
+                     "client_req_id": request.request_id}
+            if result.ok:
+                scene = json.loads(result.scene_json)
+                route = getattr(self, "_live_route", None)
+                if route and time.monotonic() - route[0] < 2:
+                    scene["route"] = route[1]
+                reply["scene"] = scene
+            return reply
         response = await self._call("get_nav_snapshot", GetNavSnapshot.Request())
         if not response.ok:
             return {
@@ -1162,7 +1186,7 @@ class CockpitRosGateway(Node):
                 if operation in {
                     "set_zones_geojson",
                     "load_zones_file",
-                    "get_nav_snapshot",
+                    "get_nav_snapshot", "get_nav_scene",
                     "set_navigation_profile",
                 }
                 else self._service_timeout_s

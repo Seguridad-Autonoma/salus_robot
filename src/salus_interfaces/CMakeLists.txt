@@ -48,6 +48,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/ValidateCollisionRestart.srv"
   "srv/GetNavState.srv"
   "srv/GetNavSnapshot.srv"
+  "srv/GetNavScene.srv"
   "srv/SetManualMode.srv"
   "srv/SetNavGoalLL.srv"
   "srv/SetNavigationProfile.srv"

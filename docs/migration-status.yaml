@@ -809,6 +809,8 @@ components:
       - docs/migration-evidence/intent/restart-paused-missions.md
       - docs/decisions/0003-latched-battery-return-home.md
       - src/salus_navigation/salus_navigation/nav_snapshot_server.py
+      - docs/migration-evidence/intent/nav-live-q.md
+      - src/salus_navigation/salus_navigation/live_scene.py
       - tools/smoke_navigation_snapshot.sh
       - src/salus_navigation/launch/route_executor_real.launch.py
       - src/salus_navigation/launch/patrol_mission_real.launch.py
