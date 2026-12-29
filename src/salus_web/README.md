@@ -123,7 +123,7 @@ requiere el monitor, el servidor Nav2 y los ejecutores de ruta y patrulla.
 ### Diagnóstico de localización de solo lectura
 
 El puente escucha /localization/gnss_guard/status (DiagnosticArray, reliable,
-profundidad 1). En state y nav_telemetry, gnss_guard contiene state,
+profundidad 10). En state y nav_telemetry, gnss_guard contiene state,
 route_ready, pause_latched y reverse_pending cuando el guard está activo
 y el informe tiene como máximo 0,5 s de antigüedad. Sin informe aplicable
 el campo se omite o se envía null. El temporizador de telemetría borra el
@@ -135,6 +135,11 @@ El campo gnss_guard también incluye heading_confirmed, rtk_float y
 visual_course_deg (grados ENU o null). El último solo orienta el marcador en
 manual con FLOAT. La pose conserva el yaw del EKF, que requiere confirmación
 para mostrarse como fiable. Ningún campo visual concede autorización.
+
+Con historial habilitado, los eventos `GNSS_FLOAT_*` de diagnósticos vigentes
+del guard activo quedan asociados a la patrulla en curso. El puente registra
+también cambios que no alteran la proyección visual. [Guía de auditoría](../../docs/migration-evidence/intent/float-navigation.md).
+En FLOAT, `heading_confirmed` exige además admisión de FLOAT y `route_ready`.
 
 ## Medición local de telemetría y LiDAR
 

@@ -1,5 +1,6 @@
 """ROS adapter for the GNSS acquisition policy, opt-in only."""
 from copy import deepcopy
+import json
 import math
 
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
@@ -17,13 +18,15 @@ from .gnss_recapture_guard import stamp_s, yaw
 from .gnss_recapture_policy import good_fix
 from .reverse_heading import ReverseHeading
 from .gnss_continuity import Continuity
+from .float_audit import FloatAudit
+from .float_navigation import FloatNavigation
 from .visual_course import VisualCourse
 from .manual_alignment import StoppedFixes, straight_manual
 
 
 class GnssInitializationGuard(Node):
-    def __init__(self):
-        super().__init__('gnss_initialization_guard')
+    def __init__(self, *, parameter_overrides=None):
+        super().__init__('gnss_initialization_guard', parameter_overrides=parameter_overrides)
         self.declare_parameter('mode', 'shadow')
         self.declare_parameter('rtk_status_wire_type', 'gnss_rtk_status')
         self.mode = str(self.get_parameter('mode').value)
@@ -32,6 +35,11 @@ class GnssInitializationGuard(Node):
             raise ValueError('guard mode must be shadow or active')
         if self.rtk_wire not in ('gnss_rtk_status', 'legacy_string'):
             raise ValueError('invalid RTK status wire type')
+        enabled = self.declare_parameter('allow_float_navigation', False).value
+        if enabled and (self.mode != 'active' or self.rtk_wire != 'gnss_rtk_status'):
+            raise ValueError('FLOAT requires the active typed guard')
+        self.float_nav = FloatNavigation(enabled)
+        self.audit = FloatAudit()
         self.policy = GnssInitializationPolicy()
         self.continuity = Continuity()
         self.visual = VisualCourse()
@@ -78,6 +86,8 @@ class GnssInitializationGuard(Node):
         if self.last_clock is not None and now < self.last_clock - 0.05:
             established = self.policy.position_established and self.policy.heading_established
             self.visual.clear()
+            self.float_nav = FloatNavigation(self.float_nav.enabled)
+            self.audit = FloatAudit()
             self.policy.reset()
             self.continuity = Continuity()
             self.stopped_fixes.samples.clear()
@@ -124,6 +134,14 @@ class GnssInitializationGuard(Node):
     def on_fix(self, msg):
         self.fix = msg
         now = self.now()
+        if self.float_nav.enabled:
+            d = self.drive
+            valid = (d and d.fresh and d.speed_valid and self.fresh(
+                d.stamp.sec+d.stamp.nanosec/1e9, now, .5))
+            was_ready = self.float_nav.ready(now)
+            self.float_nav.fix(msg, now, d.speed_mps_measured if valid else math.nan)
+            if was_ready and not self.float_nav.ready(now):
+                self.policy.invalidate('float_fix_inconsistent')
         if msg.status.status < NavSatStatus.STATUS_FIX or not self.visual_allowed(now):
             self.visual.clear()
             return
@@ -184,9 +202,11 @@ class GnssInitializationGuard(Node):
         prior = self.rtk
         self.rtk = msg
         self.rtk_received_at = self.now()
+        if self.rtk_wire == 'gnss_rtk_status':
+            self.float_nav.observe(msg, self.rtk_received_at)
         self.check_visual(self.rtk_received_at)
         if self.rtk_wire == 'gnss_rtk_status' and (
-                msg.fix_quality != GnssRtkStatus.RTK_FIXED
+                (msg.fix_quality != GnssRtkStatus.RTK_FIXED and not self.float_nav.ready(self.rtk_received_at))
                 or not self.fresh(stamp_s(msg), self.rtk_received_at, 2.5)):
             now = self.rtk_received_at
             pose = self.prediction(now, now)
@@ -202,10 +222,23 @@ class GnssInitializationGuard(Node):
             else:
                 self.policy.lose_heading_confirmation()
 
+        # Capture an existing stationary heading before invalidating the pair.
+        if self.float_nav.enabled and prior and prior.fix_quality != msg.fix_quality:
+            self.policy.invalidate('quality_transition')
+        if (self.mode == 'active' and self.rtk_wire == 'gnss_rtk_status'
+                and (msg.fix_quality == GnssRtkStatus.RTK_FLOAT
+                     or (prior and prior.fix_quality == GnssRtkStatus.RTK_FLOAT))):
+            self.publish_state(self.rtk_received_at)
+
     def on_nav(self, msg):
         self.nav_at = self.now()
         self.nav = msg
         self.check_visual(self.nav_at)
+
+    def goal_active(self, now):
+        if self.nav is not None and self.fresh(self.nav_at, now, .5):
+            return self.nav.goal_active
+        return None
 
     def idle_navigation(self, now):
         return (self.nav is not None and not self.nav.goal_active
@@ -308,7 +341,7 @@ class GnssInitializationGuard(Node):
                     and self.fresh(stamp_s(fix), now, fix_limit)
                     and -0.05 <= stamp-stamp_s(fix) <= fix_limit
                     and rtk_stamp is not None and self.fresh(rtk_stamp, now, 2.5)
-                    and rtk_fixed
+                    and (rtk_fixed or self.float_nav.ready(now))
                     and fix.status.status >= NavSatStatus.STATUS_FIX
                     and math.isfinite(fix.latitude) and math.isfinite(fix.longitude)
                     and -90 <= fix.latitude <= 90 and -180 <= fix.longitude <= 180
@@ -379,14 +412,25 @@ class GnssInitializationGuard(Node):
             _, x, y, _ = self.continuity.anchor
             if quality and (not good_fix(c[0], c[7]) or not math.hypot(p.x-x, p.y-y) <= .15):
                 self.continuity.anchor = None
-            elif result.accepted and self.policy.state == State.TRACKING:
+            elif (result.accepted and self.policy.state == State.TRACKING
+                  and self.rtk.fix_quality == GnssRtkStatus.RTK_FIXED):
                 self.policy.route_heading_count = 3
                 self.continuity.anchor = None
         self.try_auto_alignment(now, stamp, p, quality and predicted is not None)
         if result.accepted:
             out = deepcopy(message)
             out.pose.pose.position.x, out.pose.pose.position.y = result.value
+            floating = self.float_nav.ready(now)
+            if floating:
+                for index in (0, 7):
+                    out.pose.covariance[index] = max(.1225, out.pose.covariance[index])
             self.position_pub.publish(out)
+            if floating:
+                self.audit.position(self.policy.last_position_error, self.goal_active(now))
+            elif (self.audit.start is not None and self.audit.ended is not None
+                  and self.audit.return_error is None and self.rtk.fix_quality == GnssRtkStatus.RTK_FIXED
+                  and stamp >= self.audit.ended):
+                self.audit.return_error = round(self.policy.last_position_error, 3)
             self.last_correction = now
         self.publish_state(now)
 
@@ -422,6 +466,8 @@ class GnssInitializationGuard(Node):
             out.orientation.x = out.orientation.y = 0.0
             out.orientation.z, out.orientation.w = math.sin(result.value/2), math.cos(result.value/2)
             self.heading_pub.publish(out)
+            if self.float_nav.ready(now):
+                self.audit.headings += 1
             self.last_correction = now
         self.publish_state(now)
 
@@ -499,6 +545,9 @@ class GnssInitializationGuard(Node):
             self.pause_pub.publish(Bool(data=self.pause_latched))
         self.check_visual(now)
         values = {
+            'float_enabled': self.float_nav.enabled,
+            'float_reason': self.float_nav.diagnostic(now),
+            'float_navigation': self.float_nav.ready(now),
             'visual_course_deg': self.visual.degrees,
             'visual_propagated': self.visual.anchor is not None and now-self.visual.anchor > .6,
             'heading_confirmed': (p.route_ready(now) and self.quality(now, now)
@@ -534,6 +583,27 @@ class GnssInitializationGuard(Node):
             'discrepant_positions': p.discrepancy_count,
             'transitions': self.transitions, 'recoveries': self.recoveries, 'pause_latched': self.pause_latched,
         }
+        if self.mode == 'active' and self.rtk_wire == 'gnss_rtk_status' and self.rtk:
+            age = now-stamp_s(self.rtk)
+            current = -.05 <= age <= 2.5
+            event = self.audit.update(
+                now, values,
+                floating=current and self.rtk.fix_quality == GnssRtkStatus.RTK_FLOAT,
+                fixed=current and self.rtk.fix_quality == GnssRtkStatus.RTK_FIXED)
+            if event:
+                event.update({
+                    'goal_active': self.goal_active(now),
+                    'rtk_current': current, 'status_count': self.float_nav.count,
+                    'fix_count': self.float_nav.samples,
+                    'correction_age_s': round(self.rtk.correction_age_s + max(0., age), 3)
+                    if math.isfinite(self.rtk.correction_age_s) else None,
+                })
+                values.update(event)
+                self.get_logger().info('GNSS_FLOAT ' + json.dumps({
+                    **event, **{k: values[k] for k in (
+                        'state', 'reason', 'rtk_quality', 'route_ready', 'pause_latched',
+                        'float_enabled', 'float_navigation', 'float_reason')},
+                }, separators=(',', ':')))
         level = DiagnosticStatus.ERROR if p.state == State.FAULT else (DiagnosticStatus.WARN if p.state in (State.DEGRADED, State.RECOVERING) else DiagnosticStatus.OK)
         status = DiagnosticStatus(level=level, name='salus/gnss_guard', message=p.last_reason,
                                   hardware_id='gnss_guard', values=[KeyValue(key=k, value=str(v)) for k, v in values.items()])

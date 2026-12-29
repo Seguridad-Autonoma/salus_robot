@@ -482,11 +482,13 @@ def test_float_course_is_visual_only_and_expires_before_next_fixed():
 
 
 @pytest.mark.parametrize('change', ['none', 'motion', 'turn', 'jump', 'stale', 'timeout', 'reverse'])
-def test_stopped_float_preserves_only_continuous_heading(change):
+@pytest.mark.parametrize('enabled', [False, True])
+def test_stopped_float_preserves_only_continuous_heading(change, enabled):
     rclpy.init()
     node = GnssInitializationGuard()
     try:
         node.mode = 'active'
+        node.float_nav.enabled = enabled
         node.status_pub = Capture()
         for i in range(80):
             t = 1+i/10
@@ -512,6 +514,79 @@ def test_stopped_float_preserves_only_continuous_heading(change):
                 assert fields['route_ready'] == 'False'
         assert (fields['route_ready'] == 'True') == (change == 'none')
         assert not node.pause_latched
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+@pytest.mark.parametrize('speed,old_corrections', [(1., False), (1.5, False), (1.5, True)])
+def test_moving_float_audit_records_publication_or_protective_pause(speed, old_corrections):
+    from rclpy.parameter import Parameter
+    from salus_interfaces.msg import NavTelemetry
+    rclpy.init()
+    node = GnssInitializationGuard(parameter_overrides=[
+        Parameter('mode', value='active'), Parameter('allow_float_navigation', value=True)])
+    try:
+        node.position_pub, node.heading_pub, node.status_pub, node.pause_pub = (Capture() for _ in range(4))
+        for i in range(10):
+            feed(node, 1.+i*.5, measured_heading=0.)
+        assert node.policy.state == State.TRACKING
+        node.position_pub.messages.clear()
+        node.continuity.last = 5.9
+        for i in range(60):
+            t = 6.+i/10
+            node.now = lambda: t
+            x = i/10 * speed
+            node.on_nav(NavTelemetry(goal_active=True))
+            odom = Odometry()
+            stamp(odom, t)
+            odom.header.frame_id = 'map'
+            odom.pose.pose.position.x = x
+            odom.pose.covariance[0] = odom.pose.covariance[7] = .01
+            node.on_estimate(odom)
+            drive = DriveTelemetry(fresh=True, speed_valid=True, speed_mps_measured=speed)
+            drive.stamp = odom.header.stamp
+            node.on_drive(drive)
+            if not i % 10:
+                rtk = GnssRtkStatus()
+                stamp(rtk, t)
+                rtk.fix_quality = rtk.RTK_FLOAT
+                rtk.acquisition_state = rtk.ACQUISITION_RECEIVING
+                rtk.delivery_backend = rtk.BACKEND_PIXHAWK_MAVROS
+                rtk.delivery_state = rtk.DELIVERY_DELIVERING
+                rtk.source_id = 'private'
+                rtk.received_count = 10+i
+                rtk.corrections_fresh = True
+                rtk.correction_age_s = 1.6 if old_corrections else .1
+                node.on_rtk(rtk)
+            if not i % 5:
+                fix = NavSatFix(longitude=x/111320)
+                stamp(fix, t)
+                fix.position_covariance[0] = fix.position_covariance[4] = .01
+                node.on_fix(fix)
+                node.on_position(odom)
+            node.tick()
+        rtk = GnssRtkStatus(fix_quality=GnssRtkStatus.RTK_FIXED)
+        stamp(rtk, t)
+        node.on_rtk(rtk)
+        reports = [{v.key: v.value for v in m.status[0].values} for m in node.status_pub.messages]
+        events = {r['float_event']: r for r in reports if 'float_event' in r}
+        assert 'private' not in str(events)
+        assert events['START']['goal_active'] == 'True'
+        assert events['END']['rtk_quality'] == '5'
+        if old_corrections:
+            assert 'correction_gap' in {r['float_reason'] for r in reports}
+        else:
+            assert events['ELIGIBLE']['float_positions'] == '0'
+        if speed == 1.5:
+            assert events['PAUSE']['reason'] == 'dead_reckoning_limit'
+            assert events['END']['ever_paused'] == 'True'
+            assert not node.position_pub.messages
+        else:
+            assert 'PAUSE' not in events
+            assert events['POSITION']['float_positions'] == '1'
+            assert node.position_pub.messages[0].pose.covariance[0] == pytest.approx(.1225)
+            assert int(events['END']['float_positions']) == len(node.position_pub.messages)
     finally:
         node.destroy_node()
         rclpy.shutdown()

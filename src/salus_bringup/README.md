@@ -3,6 +3,13 @@
 Propietario de las composiciones completas y perfiles operativos. No contiene
 algoritmos, drivers ni contratos.
 
+## Navegación en FLOAT con el guard activo
+
+En `real_mvp.launch.py`, `allow_float_navigation:=auto` habilita la validación
+de FLOAT si `gnss_guard_mode:=active`. `false` conserva la exigencia de FIXED
+y `true` requiere el guard activo. Se conserva el valor general `off` del
+guard. Ver [condiciones y auditoría](../../docs/migration-evidence/intent/float-navigation.md).
+
 ## Observación RTK/GNSS en coexistencia
 
 `rtk_gnss_observation.launch.py` observa el estado RTK/GNSS del stack legado y

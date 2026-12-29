@@ -30,6 +30,10 @@ def _build_nodes(context):
     guard_mode = LaunchConfiguration("gnss_guard_mode").perform(context)
     if guard_mode not in ("off", "shadow", "active"):
         raise ValueError("gnss_guard_mode must be off, shadow or active")
+    requested = LaunchConfiguration("allow_float_navigation").perform(context)
+    allow_float = guard_mode == "active" if requested == "auto" else requested == "true"
+    if allow_float and guard_mode != "active":
+        raise ValueError("FLOAT navigation requires gnss_guard_mode=active")
     ekf_overrides = {"use_sim_time": False}
     if guard_mode == "active":
         ekf_overrides.update({"odom1": "/localization/gnss_guarded",
@@ -66,6 +70,7 @@ def _build_nodes(context):
                     "output_topic": "/gps/course_heading",
                     "base_frame": "base_footprint",
                     "require_rtk": True,
+                    "allow_float_navigation": allow_float,
                     "rtk_status_max_age_s": 2.5,
                     "min_distance_m": 2.0,
                     "min_speed_mps": 0.8,
@@ -122,7 +127,7 @@ def _build_nodes(context):
     if guard_mode != "off":
         nodes.append(Node(package="salus_localization", executable="gnss_initialization_guard",
                           name="gnss_initialization_guard", output="screen",
-                          parameters=[{"mode": guard_mode}]))
+                          parameters=[{"mode": guard_mode, "allow_float_navigation": allow_float}]))
     return nodes
 
 
@@ -135,6 +140,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("datum_lon", default_value=str(selected_lon)),
             DeclareLaunchArgument("datum_yaw_deg", default_value=str(selected_yaw)),
             DeclareLaunchArgument("gnss_guard_mode", default_value="off"),
+            DeclareLaunchArgument("allow_float_navigation", default_value="auto", choices=["auto", "true", "false"]),
             OpaqueFunction(function=_build_nodes),
         ]
     )

@@ -297,7 +297,9 @@ def gnss_guard_payload(message: DiagnosticArray, now: float) -> dict[str, Any] |
                    or fields.get("waiting_for_reverse_stop") == "True")
         return {
             "heading_confirmed": (fields.get("heading_confirmed") == "True"
-                                  and fields["state"] == "TRACKING" and not floating and not reverse),
+                                  and fields["state"] == "TRACKING" and not reverse
+                                  and (not floating or (fields.get("float_navigation") == "True"
+                                                        and fields["route_ready"] == "True"))),
             "visual_course_deg": (course if floating and not reverse and course is not None
                                   and abs(course) <= 180 else None),
             "visual_propagated": (floating and not reverse and course is not None
@@ -512,7 +514,7 @@ class CockpitRosGateway(Node):
                 qos_profile_sensor_data,
             )
         self.create_subscription(
-            DiagnosticArray, "/localization/gnss_guard/status", self._on_gnss_guard, 1
+            DiagnosticArray, "/localization/gnss_guard/status", self._on_gnss_guard, 10
         )
         # Use steady time: telemetry must continue to flush when Gazebo's
         # `/clock` is paused or temporarily unavailable.
@@ -1234,6 +1236,13 @@ class CockpitRosGateway(Node):
     def _on_gnss_guard(self, message: DiagnosticArray) -> None:
         now = self.get_clock().now().nanoseconds * 1e-9
         projected = gnss_guard_payload(message, now)
+        # Record edges even when Cockpit's displayed fields did not change.
+        if projected is not None and self._history:
+            report = next(r for r in message.status if r.name == "salus/gnss_guard")
+            if any(v.key == "float_event" for v in report.values):
+                stamp = message.header.stamp
+                self._history.observe_float({v.key: v.value for v in report.values},
+                                            stamp.sec * 10**9 + stamp.nanosec)
         with self._lock:
             if projected is not None:
                 self._guard_deadline = time.monotonic() + .5
