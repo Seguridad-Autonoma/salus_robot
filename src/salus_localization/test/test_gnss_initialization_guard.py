@@ -482,11 +482,13 @@ def test_float_course_is_visual_only_and_expires_before_next_fixed():
 
 
 @pytest.mark.parametrize('change', ['none', 'motion', 'turn', 'jump', 'stale', 'timeout', 'reverse'])
-def test_stopped_float_preserves_only_continuous_heading(change):
+@pytest.mark.parametrize('enabled', [False, True])
+def test_stopped_float_preserves_only_continuous_heading(change, enabled):
     rclpy.init()
     node = GnssInitializationGuard()
     try:
         node.mode = 'active'
+        node.float_nav.enabled = enabled
         node.status_pub = Capture()
         for i in range(80):
             t = 1+i/10
@@ -512,6 +514,106 @@ def test_stopped_float_preserves_only_continuous_heading(change):
                 assert fields['route_ready'] == 'False'
         assert (fields['route_ready'] == 'True') == (change == 'none')
         assert not node.pause_latched
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+@pytest.mark.parametrize('duration,age,projection_first', [
+    (45, 1.6, False), (87, 1.6, True), (33, 1.6, True), (6, .1, False), (6, 2.6, True),
+])
+def test_moving_float_audit_records_publication_or_protective_pause(duration, age, projection_first):
+    from rclpy.parameter import Parameter
+    from salus_interfaces.msg import NavTelemetry
+    rclpy.init()
+    node = GnssInitializationGuard(parameter_overrides=[
+        Parameter('mode', value='active'), Parameter('allow_float_navigation', value=True)])
+    try:
+        node.position_pub, node.heading_pub, node.status_pub, node.pause_pub = (Capture() for _ in range(4))
+        for i in range(10):
+            feed(node, 1.+i*.5, measured_heading=0.)
+        assert node.policy.state == State.TRACKING
+        node.position_pub.messages.clear()
+        node.continuity.last = 5.9
+        speed = 1.6
+        for i in range(duration*10):
+            t = 6.+i/10
+            node.now = lambda: t
+            x = i/10 * speed
+            node.on_nav(NavTelemetry(goal_active=True))
+            odom = Odometry()
+            stamp(odom, t)
+            odom.header.frame_id = 'map'
+            odom.pose.pose.position.x = x
+            odom.pose.covariance[0] = odom.pose.covariance[7] = .01
+            node.on_estimate(odom)
+            drive = DriveTelemetry(fresh=True, speed_valid=True, speed_mps_measured=speed)
+            drive.stamp = odom.header.stamp
+            node.on_drive(drive)
+            if not i % 10:
+                rtk = GnssRtkStatus()
+                stamp(rtk, t)
+                rtk.fix_quality = rtk.RTK_FLOAT
+                rtk.acquisition_state = rtk.ACQUISITION_RECEIVING
+                rtk.delivery_backend = rtk.BACKEND_PIXHAWK_MAVROS
+                rtk.delivery_state = rtk.DELIVERY_DELIVERING
+                rtk.source_id = 'private'
+                rtk.received_count = 10+i
+                rtk.corrections_fresh = True
+                rtk.correction_age_s = 1.35 if age == 1.6 and i % 20 else age
+                node.on_rtk(rtk)
+            if not i % 5:
+                fix = NavSatFix(longitude=x/111320)
+                stamp(fix, t)
+                fix.position_covariance[0] = fix.position_covariance[4] = .01
+                if projection_first:
+                    node.on_position(odom)
+                    # Two absent fixes at the end of the longest outage.
+                    if duration != 87 or i not in (855, 860):
+                        node.on_fix(fix)
+                else:
+                    node.on_fix(fix)
+                    node.on_position(odom)
+                if i < 20:
+                    assert not node.position_pub.messages
+                    assert node.policy.state == State.DEGRADED
+                if i == 20 and age < 2.5:
+                    assert node.policy.state == State.TRACKING
+                    assert len(node.position_pub.messages) == 1
+                    assert node.position_pub.messages[0].header.stamp == odom.header.stamp
+            node.tick()
+            if i == 29 and age == 1.6:
+                node.now = lambda: 8.95
+                node.tick()
+                assert not node.quality(8.95, 8.95)
+                assert node.policy.state == State.DEGRADED
+                assert not node.policy.route_ready(8.95)
+                assert node.continuity.distance > 0.
+                assert len(node.position_pub.messages) == 2
+            if i == 30 and age == 1.6:
+                assert node.policy.state == State.TRACKING
+                assert len(node.position_pub.messages) == 3
+        rtk = GnssRtkStatus(fix_quality=GnssRtkStatus.RTK_FIXED)
+        stamp(rtk, t)
+        node.on_rtk(rtk)
+        reports = [{v.key: v.value for v in m.status[0].values} for m in node.status_pub.messages]
+        events = {r['float_event']: r for r in reports if 'float_event' in r}
+        assert 'private' not in str(events)
+        assert events['START']['goal_active'] == 'True'
+        assert events['END']['rtk_quality'] == '5'
+        if age > 2.5:
+            assert 'correction_age' in {r['float_reason'] for r in reports}
+            assert events['PAUSE']['reason'] == 'dead_reckoning_limit'
+            assert events['END']['ever_paused'] == 'True'
+            assert not node.position_pub.messages
+        else:
+            assert 'PAUSE' not in events
+            assert node.continuity.distance < 6.
+            assert float(events['END']['peak_unverified_m']) < 6.
+            assert int(events['END']['goal_positions']) > duration
+            assert events['POSITION']['float_positions'] == '1'
+            assert node.position_pub.messages[0].pose.covariance[0] == pytest.approx(.1225)
+            assert int(events['END']['float_positions']) == len(node.position_pub.messages)
     finally:
         node.destroy_node()
         rclpy.shutdown()

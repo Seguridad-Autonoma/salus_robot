@@ -72,9 +72,10 @@ def prepare_for_heading(node: GpsCourseHeading) -> None:
     node.steer_valid = True
 
 
-def typed_node() -> GpsCourseHeading:
+def typed_node(*, allow_float=False) -> GpsCourseHeading:
     return GpsCourseHeading(parameter_overrides=[
         Parameter("rtk_status_wire_type", value="gnss_rtk_status"),
+        Parameter("allow_float_navigation", value=allow_float),
         Parameter("gps_topic", value="/test/gps_course_heading/fix"),
         Parameter("odom_topic", value="/test/gps_course_heading/odom"),
         Parameter("drive_telemetry_topic", value="/test/gps_course_heading/drive"),
@@ -390,6 +391,35 @@ def test_recovery_requires_new_fixed_baseline(loss):
         receive_fix(node, fix(4, 7.1))
         receive_fix(node, fix(5, 8.2))
         assert len(node.output.messages) == 1
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+def test_float_course_survives_renewal_but_not_a_stalled_counter():
+    rclpy.init()
+    node = typed_node(allow_float=True)
+    try:
+        prepare_for_heading(node)
+        for t in range(1, 9):
+            node.now = lambda: float(t)
+            node._flush_pending_output()
+            msg = typed_status(GnssRtkStatus.RTK_FLOAT)
+            msg.header.stamp.sec = t
+            msg.delivery_backend = msg.BACKEND_PIXHAWK_MAVROS
+            msg.source_id = 'test'
+            msg.correction_age_s = 1.6
+            msg.received_count = min(t, 7)
+            node.on_gnss_rtk_status(msg)
+            node.odom_stamp_s = float(t)
+            f = fix(t, t*node.speed)
+            f.position_covariance[0] = f.position_covariance[4] = .01
+            receive_fix(node, f)
+            if t == 7:
+                assert node.output.messages
+                before = len(node.output.messages)
+        assert not node.estimator.fixes
+        assert len(node.output.messages) == before
     finally:
         node.destroy_node()
         rclpy.shutdown()

@@ -143,9 +143,8 @@ VEHICLE_IO_PROFILE=canonical ./tools/smoke_localization_sim.sh
 `global_localization_real.launch.py` compone exactamente `global_stationary_gates`,
 `gps_course_heading`, `orientation_source_selector`, `navsat_transform_node` y el
 EKF global. Usa el datum seleccionado de `config/datums.yaml`, con el fallback y
-los overrides explícitos compatibles con legacy. El heading sólo acepta un
-`GnssRtkStatus` fresco con `RTK_FIXED` y el selector queda fijado a
-`course_over_ground`.
+los overrides explícitos compatibles con legacy. El selector usa `course_over_ground`. El rumbo exige un
+`GnssRtkStatus` reciente con FIXED o, en el perfil protegido, FLOAT verificado.
 
 El EKF global es la única autoridad de `map -> odom` y publica `/odometry/global`;
 `navsat_transform_node` consume esa odometría y publica `/odometry/gps` y
@@ -318,7 +317,7 @@ ni retrasa la publicación al EKF. La autorización de ruta mantiene además
 las comprobaciones de frescura, calidad y pausa.
 
 Antes de esa confirmación no aplica los rechazos de 1 m y 15°. Para el guard,
-RTK FIXED y fix deben ser recientes; cada covarianza horizontal debe estar en
+el estado RTK admisible y el fix deben ser recientes y cada covarianza horizontal debe estar en
 (0, 0,25] m². Tras seguimiento, una posición a 1 m o más de la predicción se rechaza; diez
 posiciones discrepantes consecutivas y coherentes (intervalo ≤ 1 s, velocidad
 ≤ 5 m/s más 0,3 m de tolerancia) producen `FAULT`. La pérdida de EKF durante
@@ -350,7 +349,7 @@ comparación cuantitativa con una alternativa que modele la incertidumbre.
 
 En modo activo con RTK canónico, tras discrepancia persistente de posición
 o rumbo, el guard espera diez posiciones distintas en tiempo y estables
-(diámetro ≤ 0,20 m, intervalos ≤ 1 s). Requiere RTK FIXED, IMU y EKF
+(diámetro ≤ 0,20 m, intervalos ≤ 1 s). Requiere RTK admisible, IMU y EKF
 vigentes, detención, sin reversa ni objetivo activo. Observa
 `/nav_command_server/telemetry` (salus_interfaces/NavTelemetry, reliable,
 volatile, profundidad 1, recepción de hasta 0,5 s). Si falta telemetría
@@ -440,9 +439,8 @@ datos locales o al cambiar de calidad.
 ### Ensayo de posición FLOAT
 
 [Comparación de confianza gradual](../../docs/migration-evidence/intent/float-position-shadow.md)
-describe el ensayo aislado con dos EKF. Solo el proceso secundario de prueba
-recibe posiciones FLOAT ponderadas. El filtro operativo y los criterios
-de autorización de rutas siguen exigiendo las evidencias originales.
+describe el ensayo aislado con dos EKF. En ese ensayo solo el filtro secundario recibió posiciones FLOAT.
+El perfil activo de #436 se describe a continuación.
 
 ### Observación de continuidad FLOAT
 
@@ -452,3 +450,16 @@ stdout. No se incluye en los launches. No tiene salida al EKF, a TF, a la
 admisión de rutas ni a la pausa de navegación. El [procedimiento de replay
 y sus límites](../../docs/migration-evidence/intent/float-position-shadow.md#observador-pasivo-de-continuidad)
 describe las entradas y la evidencia necesaria para interpretar el registro.
+
+### Navegación experimental con RTK FLOAT · #436
+
+El argumento de launch `allow_float_navigation` es un string sin unidades.
+El valor por defecto `auto` habilita FLOAT verificado solo en el perfil real
+`gnss_guard_mode:=active`. Se puede forzar `false` para exigir FIXED.
+`true` exige guard activo. El guard y el estimador de curso reciben el mismo
+booleano, deshabilitado por defecto en nodos sueltos. La calidad publicada sigue siendo FLOAT. El curso
+visual anterior permanece independiente de la fusión.
+
+El criterio, el ensayo aislado y las limitaciones están en la
+[ficha de navegación FLOAT](../../docs/migration-evidence/intent/float-navigation.md).
+Requiere validación supervisada de posición absoluta y rumbo antes de operar.

@@ -25,6 +25,14 @@ PUBLIC_DETAILS = {"enabled", "phase", "route_status", "loop_index", "exit_index"
                   "brake_pct", "duration_s", "reason_code", "failure_code", "ros_stamp_ns",
                   "stop_signal", "input_index", "next_input_index", "loop_iteration", "route_mission_id",
                   "gps_lat", "gps_lon", "gps_received_at", "gps_age_s", "gps_stamp_ns"}
+FLOAT_EVENTS = {"START", "ELIGIBLE", "POSITION", "REJECT", "REVOKED", "UPDATE",
+                "PAUSE", "END", "TRACKING", "UNRESOLVED"}
+FLOAT_DETAILS = {"outcome", "first_ready_s", "goal_positions", "fixed_residual_m",
+                 "episode_ns", "elapsed_s", "float_enabled", "float_navigation", "float_reason",
+                 "float_positions", "float_headings", "first_position_s", "peak_unverified_m",
+                 "peak_residual_m", "ever_paused", "last_float_reason", "route_ready",
+                 "state", "pause_latched", "rtk_quality", "rtk_current", "goal_active",
+                 "status_count", "fix_count", "correction_age_s"}
 STATE_EVENTS = {"SAFETY_SCAN_STALE", "PATH_STOP_AND_WAIT", "PATH_HEALTH_STOP"}
 ROUTE_BLOCK_REASONS = {"PLANNER_U_TURN", "PLANNER_LOOP", "MANEUVER_GEOMETRY_INVALID",
                        "NO_VALID_PATH", "NAV_ABORTED", "TF_STALE", "COSTMAP_STALE",
@@ -231,11 +239,23 @@ class OperationalHistory:
             self.record("navigation", "NAVIGATION_BLOCK_CLEARED", "stop", 0, {"reason_code": code})
         self._sampled_stop = causes
 
+    def observe_float(self, fields, stamp_ns):
+        event = fields.get("float_event")
+        if event not in FLOAT_EVENTS:
+            return
+        details = {k: fields[k] for k in FLOAT_DETAILS if k in fields}
+        details.update(ros_stamp_ns=stamp_ns, duration_s=fields.get("duration_s"),
+                       reason_code=fields.get("reason"))
+        self.record("gnss_guard", "GNSS_FLOAT_" + event, "navigation",
+                    int(event in {"PAUSE", "REVOKED", "UNRESOLVED"}), details)
+
     def record(self, component, code, category, severity=0, details=None, *, mission_id=None):
         if not self._slots.acquire(blocking=False):
             self._fail()
             return
         public_fields = PUBLIC_DETAILS
+        if component == "gnss_guard" and code.startswith("GNSS_FLOAT_"):
+            public_fields = public_fields | FLOAT_DETAILS
         if component == "route_executor" and code.startswith("ROUTE_BLOCKED_"):
             public_fields = public_fields | {"attempt", "attempts", "max_attempts"}
         if component == "incident_recorder" and code == "NAVIGATION_INCIDENT":

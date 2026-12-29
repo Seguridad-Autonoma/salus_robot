@@ -451,7 +451,14 @@ def test_guard_projection_excludes_stale_shadow_and_incomplete_reports():
     assert gnss_guard_payload(report, 10.1)["visual_course_deg"] == 1.4
     entry.values.append(KeyValue(key="visual_propagated", value="True"))
     assert gnss_guard_payload(report, 10.1)["visual_propagated"]
+    entry.values.extend([KeyValue(key="heading_confirmed", value="True"),
+                         KeyValue(key="state", value="TRACKING"),
+                         KeyValue(key="route_ready", value="True")])
+    assert not gnss_guard_payload(report, 10.1)["heading_confirmed"]
+    entry.values.append(KeyValue(key="float_navigation", value="True"))
+    assert gnss_guard_payload(report, 10.1)["heading_confirmed"]
     entry.values.append(KeyValue(key="reverse_requested", value="True"))
+    assert not gnss_guard_payload(report, 10.1)["heading_confirmed"]
     assert not gnss_guard_payload(report, 10.1)["visual_propagated"]
     assert gnss_guard_payload(report, 10.1)["visual_course_deg"] is None
     assert gnss_guard_payload(report, 10.51) is None
@@ -476,3 +483,30 @@ def test_silent_guard_explicitly_clears_cached_readiness(profile):
     CockpitRosGateway._on_compact_telemetry_timer(gateway)
     CockpitRosGateway._on_compact_telemetry_timer(gateway)
     assert updates == [{"gnss_guard": None}]
+
+
+def test_guard_audit_records_edges_even_with_unchanged_display():
+    from threading import Lock
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
+    from salus_web.ros_gateway import CockpitRosGateway
+
+    gateway = SimpleNamespace(
+        _cache={}, _lock=Lock(), _history=Mock(), _on_cached_telemetry_change=Mock(),
+        get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(nanoseconds=10_000_000_000)))
+    report = DiagnosticArray()
+    report.header.stamp.sec = 10
+    row = DiagnosticStatus(name="salus/gnss_guard")
+    report.status = [row]
+    fields = dict(mode="active", state="DEGRADED", pause_latched="False",
+                  route_ready="False", rtk_quality="4", episode_ns="200")
+    for event in ("START", "REJECT"):
+        fields["float_event"] = event
+        row.values = [KeyValue(key=k, value=v) for k, v in fields.items()]
+        CockpitRosGateway._on_gnss_guard(gateway, report)
+    gateway._on_cached_telemetry_change.assert_called_once()
+    gateway._history.observe_float.assert_called_with(fields, 10_000_000_000)
+    report.header.stamp.sec = 8
+    CockpitRosGateway._on_gnss_guard(gateway, report)
+    assert gateway._history.observe_float.call_count == 2

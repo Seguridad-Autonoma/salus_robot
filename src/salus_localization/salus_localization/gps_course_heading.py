@@ -16,6 +16,7 @@ from rclpy.qos import qos_profile_sensor_data
 from salus_interfaces.msg import DriveTelemetry, GnssRtkStatus
 from sensor_msgs.msg import Imu, NavSatFix
 from std_msgs.msg import String
+from .float_navigation import FloatNavigation
 from .heading_turn_policy import HeadingTurnPolicy, TurnConfig
 
 
@@ -190,6 +191,7 @@ class GpsCourseHeading(Node):
             self.declare_parameter(name, value)
         p = lambda n: self.get_parameter(n).value
         self._rtk_status_wire_type, self._rtk_message_type = _rtk_status_wire_type(self)
+        self.float_nav = FloatNavigation(self.declare_parameter("allow_float_navigation", False).value)
         self.estimator = CourseHeadingEstimator(min_distance_m=float(p("min_distance_m")), min_speed_mps=float(p("min_speed_mps")), max_abs_steer_deg=float(p("max_abs_steer_deg")), max_abs_yaw_rate_rps=float(p("max_abs_yaw_rate_rps")), max_fix_age_s=float(p("max_fix_age_s")), max_sample_dt_s=float(p("max_sample_dt_s")), invalid_hold_s=float(p("invalid_hold_s")), turn_config=TurnConfig(**{name: float(p("turn_min_speed_mps" if name == "min_speed_mps" else name)) for name in TurnConfig().__dict__}))
         self.speed = self.yaw_rate = 0.0
         self.steer: Optional[float] = None
@@ -233,6 +235,9 @@ class GpsCourseHeading(Node):
     def on_fix(self, msg: NavSatFix) -> None:
         stamp_s = msg.header.stamp.sec + msg.header.stamp.nanosec / 1e9
         now_s = self.now()
+        if self.rtk_fix_quality == GnssRtkStatus.RTK_FLOAT:
+            self.float_nav.fix(msg, now_s, self.speed if self.odom_stamp_s is not None
+                               and 0 <= now_s-self.odom_stamp_s <= .5 else math.nan)
         self.estimator.add_fix(msg.latitude, msg.longitude, stamp_s, now_s=now_s)
         self.publish(now_s=now_s, output_stamp=msg.header.stamp)
 
@@ -277,7 +282,16 @@ class GpsCourseHeading(Node):
         if self._rtk_status_wire_type != "gnss_rtk_status":
             return
         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec / 1e9
-        if not self._rtk_gate(self.now())[0] or msg.fix_quality != GnssRtkStatus.RTK_FIXED:
+        now = self.now()
+        was_valid = self._rtk_gate(now)[0]
+        self.float_nav.observe(msg, now)
+        # Only a verified FLOAT renewal can bridge expiry between fixes.
+        # Never flush an old pending heading through a renewed gate.
+        if not was_valid:
+            self._pending_output = self._pending_output_stamp_s = None
+        continuous = (was_valid if msg.fix_quality == GnssRtkStatus.RTK_FIXED
+                      else self.float_nav.ready(now))
+        if not continuous or msg.fix_quality != self.rtk_fix_quality:
             self._discard_course()
             self.fixed_since = stamp
         self.rtk_stamp = stamp
@@ -304,6 +318,8 @@ class GpsCourseHeading(Node):
             max_age_s=float(p("rtk_status_max_age_s")),
         )
         if self._rtk_status_wire_type == "gnss_rtk_status":
+            if self.rtk_fix_quality == GnssRtkStatus.RTK_FLOAT:
+                rtk_valid = self.float_nav.ready(now) and rtk_age_s is not None and rtk_age_s <= 1.5
             rtk_valid = (rtk_valid and self.rtk_stamp is not None and self.rtk_stamp > 0
                          and -.05 <= now-self.rtk_stamp <= float(p("rtk_status_max_age_s")))
         return rtk_valid, rtk_age_s
@@ -383,7 +399,11 @@ class GpsCourseHeading(Node):
 
     def _flush_pending_output(self) -> None:
         if not self._rtk_gate(self.now())[0]:
-            self._discard_course()
+            if self.rtk_fix_quality == GnssRtkStatus.RTK_FLOAT and self.float_nav.enabled:
+                # The next status or fix rechecks continuity before any use.
+                self._pending_output = self._pending_output_stamp_s = None
+            else:
+                self._discard_course()
             return
         if self.estimator.turn.state == 'STRONG_TURN' or self.estimator.turn.reason == 'motion_invalid_or_stale' or self.estimator.turn.last_stamp is None or not 0 <= self.now()-self.estimator.turn.last_stamp <= self.estimator.turn.config.max_motion_age_s:
             self._pending_output = None

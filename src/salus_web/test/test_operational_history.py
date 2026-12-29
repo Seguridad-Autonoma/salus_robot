@@ -270,3 +270,32 @@ def test_route_recovery_records_attempt_and_reason_in_parent_patrol(tmp_path):
         "attempt": "1", "reason_code": "candidate_invalid:clearance_degraded", "route_mission_id": "route",
     }
     assert cleared["details"] == {"attempt": "1", "route_mission_id": "route"}
+
+
+def test_float_events_survive_restart_with_patrol_and_without_private_fields(tmp_path):
+    path = tmp_path / "history.sqlite"
+    history = OperationalHistory(path, "rover", Mock())
+    try:
+        history.nav_event("route_executor", "ROUTE_LOOP_STARTED", 0, {"mission_id": "r"})
+        for index, event in enumerate(("START", "ELIGIBLE", "POSITION", "PAUSE", "END", "TRACKING", "bogus")):
+            history.observe_float({
+                "float_event": event, "episode_ns": "100", "reason": "dead_reckoning_limit",
+                "float_positions": str(index), "gps_lat": "private", "source_id": "private",
+                "route_ready": "False", "pause_latched": "True",
+            }, index + 100)
+    finally:
+        history.close()
+    history = OperationalHistory(path, "rover", Mock())
+    try:
+        patrol, = history.query("history_list", {"view": "patrols"})["items"]
+        rows = history.query("history_patrol", {"patrol_id": patrol["id"]})["items"]
+        events = [r for r in rows if r["component"] == "gnss_guard"]
+        assert [r["code"] for r in events] == [
+            "GNSS_FLOAT_" + e for e in ("START", "ELIGIBLE", "POSITION", "PAUSE", "END", "TRACKING")]
+        assert events[3]["severity"] == 1
+        assert events[3]["details"]["reason_code"] == "dead_reckoning_limit"
+        assert events[3]["details"]["episode_ns"] == "100"
+        assert events[3]["details"]["float_positions"] == "3"
+        assert "private" not in str(events)
+    finally:
+        history.close()

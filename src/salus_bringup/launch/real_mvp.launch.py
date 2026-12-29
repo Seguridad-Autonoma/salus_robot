@@ -58,6 +58,8 @@ def generate_launch_description() -> LaunchDescription:
                               choices=["false", "true"]),
         DeclareLaunchArgument("incident_recording", default_value="false"),
         DeclareLaunchArgument("gnss_guard_mode", default_value="off"),
+        DeclareLaunchArgument(
+            "allow_float_navigation", default_value="auto", choices=["auto", "true", "false"]),
         DeclareLaunchArgument("incident_active_queries", default_value="false"),
         DeclareLaunchArgument("incident_root", default_value="runtime/incidents"),
         DeclareLaunchArgument("incident_context_json", default_value=""),
@@ -222,7 +224,8 @@ def generate_launch_description() -> LaunchDescription:
         _include(
             "salus_localization",
             "global_localization_real.launch.py",
-            {"gnss_guard_mode": LaunchConfiguration("gnss_guard_mode")},
+            {"gnss_guard_mode": LaunchConfiguration("gnss_guard_mode"),
+             "allow_float_navigation": LaunchConfiguration("allow_float_navigation")},
         ),
         _include("salus_perception", "perception_real.launch.py",
                  {"lidar_profile": LaunchConfiguration("lidar_profile")}),
