@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import threading
 import time
@@ -17,7 +18,8 @@ from .steering_trace import SteeringHistory, decode_steering
 from .traction_trace import TraceHistory, decode_trace
 from .telemetry import BatteryTelemetry, Telemetry
 from ..steering_observer import CONFIGURE, STATUS, STOP, decode_state
-from .steering_wire import OTA_OPS, RESPONSE_HEADER, decode_response, encode_request
+from .steering_wire import (OTA_OPS, RESPONSE_HEADER, decode_response, encode_request,
+                            pwm_diagnostic_request)
 
 
 @dataclass(slots=True)
@@ -101,7 +103,15 @@ class CommsClient:
         self._steering_ticket = secrets.randbelow(65535)
         self._steering_transaction: SteeringTransaction | None = None
         self._steering_compatible = False
+        self._diagnostic_revision = None
+        self._pwm_verified = False
         self._observer_version = 0
+        self._observer_token = None
+
+    def _forget_steering(self) -> None:
+        self._steering_compatible = False
+        self._diagnostic_revision = None
+        self._pwm_verified = False
         self._observer_token = None
 
     def _queue_brake_probe(self) -> None:
@@ -143,9 +153,8 @@ class CommsClient:
             self.path_brake_compatible = False
             if self.probe_path_brake:
                 self._queue_brake_probe()
-            self._steering_compatible = False
+            self._forget_steering()
             self._ota_verified_until = 0.0
-            self._observer_token = None
         self._stop_event.clear()
         self._tx_thread = threading.Thread(target=self._tx_loop, name="rpy-uart-tx", daemon=True)
         self._rx_thread = threading.Thread(target=self._rx_loop, name="rpy-uart-rx", daemon=True)
@@ -367,12 +376,14 @@ class CommsClient:
                     failure = "no acknowledgement before timeout"
                 if failure:
                     self._steering_transaction = None
-                    self._steering_compatible = False
+                    self._forget_steering()
                     self._ota_verified_until = 0.0
                     raise ValueError(f"steering UART ticket {ticket}: {failure}")
                 return ticket, None
             if pending is not None and now < pending.deadline:
                 raise ValueError("steering UART transaction already pending")
+            if pending is not None:
+                self._forget_steering()
             if pending is not None or operation == 11:
                 self._ota_verified_until = 0.0
                 self._steering_compatible = False
@@ -382,7 +393,11 @@ class CommsClient:
                         "OTA compatibility requires a recent matching firmware revision"
                     )
             elif operation not in (0, 11) and not self._steering_compatible:
-                raise ValueError("read steering status to verify firmware compatibility first")
+                probe = operation == 5 and payload == b"NV"
+                pwm = self._pwm_verified and pwm_diagnostic_request(operation, payload)
+                if not self._diagnostic_revision or not (probe or pwm):
+                    raise ValueError("steering firmware compatibility required: verify PWM "
+                                     "diagnostics or match the configured revision for control")
             if operation in (11, STATUS) or pending is not None:
                 self._observer_token = None
             if operation in (CONFIGURE, STOP) and self._observer_token is None:
@@ -463,6 +478,9 @@ class CommsClient:
                         self._steering_transaction = None
                         return
                 tx.result = payload
+                if operation == 5 and tx.frame == encode_request(ticket, 5, b"NV"):
+                    # Older firmware may ignore NV and return the active profile.
+                    self._pwm_verified = payload[0] == 0 and payload[7] == ord("N")
                 if operation in (STATUS, CONFIGURE, STOP):
                     self._observer_token = None
                     if operation == CONFIGURE or tx.frame == encode_request(ticket, STATUS, b""):
@@ -473,6 +491,13 @@ class CommsClient:
                         except ValueError:
                             pass
                 if operation == 11:
+                    # download() repeats revision before reading the frozen buffer.
+                    # Only retain a successful probe for the very same boot and SHA.
+                    if payload != self._diagnostic_revision:
+                        self._pwm_verified = False
+                    self._diagnostic_revision = (
+                        payload if re.fullmatch(rb"[0-9a-f]{8}", payload)
+                        and payload != b"00000000" else None)
                     self._steering_compatible = payload == self.steering_firmware_revision
                     # Cover one AP exchange (5 s polling plus UART transactions).
                     # Never use the steering allowlist to authorize radio commands.
@@ -508,8 +533,7 @@ class CommsClient:
             with self._steering_lock:
                 self._ota_verified_until = 0.0
                 self.path_brake_compatible = False
-                self._steering_compatible = False
-                self._observer_token = None
+                self._forget_steering()
                 tx = self._steering_transaction
                 if tx is not None:
                     tx.result = None

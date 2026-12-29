@@ -58,3 +58,13 @@ def absolute_pi(selector: int, kp: int, ki: int, seconds: int = 0) -> bytes:
             or not (1 <= seconds <= 60 if selector == 3 else seconds == 0)):
         raise ValueError("invalid absolute PI, duration or factory profile")
     return struct.pack("<BHHB2s", selector, kp, ki, seconds, b"PA")
+
+
+def pwm_diagnostic_request(operation: int, payload: bytes) -> bool:
+    """Only the v1 RAM recorder and the reads needed to interpret a capture."""
+    if operation == 1:
+        return len(payload) == 1 and payload[0] <= 3
+    if operation == 3:
+        return ((len(payload) == 1 and payload[0] < 128)
+                or (len(payload) == 3 and payload[0] >= 128 and payload[1:] == b'DT'))
+    return operation in (2, 4, 5, 10, 13) and not payload

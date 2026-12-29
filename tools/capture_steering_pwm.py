@@ -68,10 +68,14 @@ def run(client, args):
     from salus_control import steering_maintenance_cli as cli
     from salus_control.steering_observer import state
 
+    expected = args.revision
     for i in range(args.count):
         revision = client.request(11).decode("ascii")
-        if revision != args.revision:
+        if expected is None:
+            expected = revision
+        if revision != expected:
             raise RuntimeError("unexpected ESP32 firmware revision")
+        client.request(5, b"NV")
         sent = time.time()
         position = cli.status(client.request(0))
         received = time.time()
@@ -113,7 +117,7 @@ def main():
     parser.add_argument("action", choices=["bag", "base", "arm", "fetch", "verify"])
     parser.add_argument("directory", type=Path)
     parser.add_argument("--count", type=int, choices=range(1, 7), default=1)
-    parser.add_argument("--revision", default="7f0766ab")
+    parser.add_argument("--revision", help="optionally pin the expected firmware SHA")
     parser.add_argument("--estop-accessible", action="store_true")
     args = parser.parse_args()
     os.umask(0o077)

@@ -416,6 +416,18 @@ def stored_profile(observer):
     return profile(raw[:7] + bytes(1))
 
 
+def check_pwm(observer, initial):
+    """Probe the current board without arming, changing profiles or clearing RAM."""
+    stored_profile(observer)  # NV readback identifies the detailed v1 extension.
+    gains = profile(observer.request(5))
+    mode = steering_observer.state(observer.request)["mode"]
+    if mode or initial["temporary"] or gains["temporary"]:
+        raise RuntimeError("active steering session, preserve it")
+    if initial["capture"] != "off":
+        raise RuntimeError("capture buffer occupied, preserve it")
+    return dict(initial, gains=gains, pwm_diagnostics="ready")
+
+
 def persist_pi(observer, args):
     restore = args.operation == "restaurar-fabrica"
     kp, ki = (600, 600) if restore else (args.kp, args.ki)
@@ -449,6 +461,7 @@ def main():
     sub = parser.add_subparsers(dest="operation", required=True)
     for op in ("estado", "leer-perfil", "revertir", "guardar", "desarmar"):
         sub.add_parser(op)
+    sub.add_parser("comprobar-pwm")
     sub.add_parser("estado-observador")
     sub.add_parser("detener-observador")
     passive = sub.add_parser("observar-friccion")
@@ -532,6 +545,13 @@ def main():
         revision = observer.request(11).decode("ascii")
         initial = status(observer.request(0))
         initial["firmware_revision"] = revision
+        if args.operation == "comprobar-pwm":
+            print(json.dumps(check_pwm(observer, initial)))
+            return
+        if args.operation in ("leer-perfil", "estado-observador", "armar", "disparar",
+                              "desarmar", "capturar", "descargar"):
+            # Older pinned boards can ignore NV and still provide base captures.
+            observer.request(5, b"NV")
         if args.operation == "estado":
             print(json.dumps(initial))
         elif args.operation == "estado-observador":
