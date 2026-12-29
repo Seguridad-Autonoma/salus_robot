@@ -60,6 +60,8 @@ class Board:
         self.calls.append(op)
         if op == 11:
             return b"7f0766ab"
+        if op == 5 and data == b"NV":
+            return bytes(7) + b"N"
         if op == 13:
             return struct.pack("<BBBIB", 0, 0, 5, 31, 4)
         if op == 0:
@@ -110,4 +112,18 @@ class TestSequence(unittest.TestCase):
         board = Board()
         self.args.action = "arm"
         run(board, self.args)
-        self.assertEqual(board.calls, [11, 0, 13, 1])
+        self.assertEqual(board.calls, [11, 5, 0, 13, 1])
+
+    def test_auto_accepts_compatible_revision_but_pins_for_session(self):
+        self.args.revision = None
+        board = Board()
+        original = board.request
+        revisions = iter([b"b4b86cb3", b"b4b86cb3", b"12345678"])
+
+        def request(op, data=b""):
+            return next(revisions) if op == 11 else original(op, data)
+
+        board.request = request
+        with self.assertRaisesRegex(RuntimeError, "unexpected ESP32 firmware revision"):
+            run(board, self.args)
+        self.assertEqual(board.calls.count(1), 1)
