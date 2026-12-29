@@ -185,11 +185,15 @@ def test_nearest_sample_matches_opencv_reference_without_full_float_source() -> 
     assert sampled.dtype == np.float32
 
 
-def test_cost_palette_distinguishes_unknown_free_inflated_and_lethal() -> None:
-    costs = np.array([[-1, 0, 50, 100, 127]], dtype=np.float32)
+@pytest.mark.parametrize("dtype", [np.int8, np.float32, np.float64])
+def test_cost_palette_distinguishes_unknown_free_inflated_and_lethal(dtype) -> None:
+    # Both the native grid and resampled PNGs must preserve unknown cells,
+    # including the tail of a row outside vectorised conversion blocks.
+    costs = np.array([[-1, 0, 50, 100, 127] * 8 + [-1]], dtype=dtype)
     result = _occupancy_to_color(costs)
     assert result.flags.c_contiguous and result.dtype == np.uint8
     assert len(set(map(tuple, result[0]))) == 4
+    assert np.all(result[0, ::5] == (86, 68, 72))
     assert tuple(result[0, 1]) == (45, 33, 22)
     assert tuple(result[0, 3]) == tuple(result[0, 4]) == (216, 244, 255)
     assert result[0, 1].mean() < result[0, 2].mean() < result[0, 3].mean()
