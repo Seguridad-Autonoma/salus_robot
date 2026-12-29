@@ -192,7 +192,7 @@ async def _nav_live_scenario() -> None:
 
             async with websockets.connect(f"ws://127.0.0.1:{port}/?client=nav-live") as nav_live:
                 initial = json.loads(await asyncio.wait_for(nav_live.recv(), 2.0))
-                assert initial["op"] == "state"
+                assert initial["op"] == "state" and initial["read_only"]
 
                 await server.broadcast({"op": "scan_preview", "ranges": [1.0]})
                 await server.broadcast({"op": "nav_telemetry", "speed_mps": 1.0})

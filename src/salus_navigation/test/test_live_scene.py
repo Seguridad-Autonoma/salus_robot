@@ -23,6 +23,7 @@ def test_native_grid_and_scan_have_independent_metric_coordinates():
     assert first["retained"] and first["overview"]["pose"] is None
     assert first["local"]["width"] == .2
     assert decode(first["local"]["png"])[0, 1].tolist() == [216, 244, 255]
+    assert base64.b64decode(first["local"]["hits"])[24] == 1  # PNG IHDR bit depth
     assert np.argwhere(decode(first["local"]["hits"])).tolist() == [[32, 64]]
     assert first["routes"]["local"]["mission"] == [[0, .5], [3, 0]]
     assert "routes" not in json.loads(encode_scene(scene, robot, None, revision=first["revision"]))

@@ -14,7 +14,10 @@ from .snapshot_renderer import (
 
 
 def _png(image):
-    ok, buf = cv2.imencode(".png", image, [cv2.IMWRITE_PNG_COMPRESSION, 3])
+    params = [cv2.IMWRITE_PNG_COMPRESSION, 6]
+    if image.ndim == 2:
+        params.extend([cv2.IMWRITE_PNG_BILEVEL, 1])
+    ok, buf = cv2.imencode(".png", image, params)
     if not ok:
         raise ValueError("PNG encoding failed")
     return base64.b64encode(buf).decode("ascii")

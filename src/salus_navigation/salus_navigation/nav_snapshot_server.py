@@ -479,7 +479,7 @@ class NavSnapshotServer(Node):
             setattr(response, field, bool(value))
         return response
 
-    def _failure(self, response: GetNavSnapshot.Response, error: str, frame_id: str = "") -> GetNavSnapshot.Response:
+    def _failure(self, response, error: str, frame_id: str = ""):
         response.ok = False
         response.error = error
         if isinstance(response, GetNavScene.Response):

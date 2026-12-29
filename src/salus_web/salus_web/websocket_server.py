@@ -214,7 +214,10 @@ class CockpitWebSocketServer:
             self._listeners.set()
         pending: set[asyncio.Task[Any]] = set()
         try:
-            await outbox.put(self._decorate(await self._gateway.initial_state(), client_id))
+            # Q needs the handshake, not the four state/mission service calls.
+            initial = ({"op": "state", "ok": True, "connected": True, "read_only": True}
+                       if nav_live else await self._gateway.initial_state())
+            await outbox.put(self._decorate(initial, client_id))
             async for raw in websocket:
                 task = asyncio.create_task(
                     self._handle_safe(client_id, websocket, outbox, raw)
