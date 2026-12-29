@@ -259,7 +259,9 @@ _PALETTE[255] = (86, 68, 72)
 
 
 def _occupancy_to_color(occupancy: np.ndarray) -> np.ndarray:
-    indices = np.clip(occupancy, -1, 100).astype(np.uint8)
+    # Casting a negative float directly to uint8 can yield 0 on ARM. Keep
+    # -1 signed until the byte view maps it to the unknown colour at 255.
+    indices = np.clip(occupancy, -1, 100).astype(np.int8, copy=False).view(np.uint8)
     return cv2.applyColorMap(indices, _PALETTE.reshape(256, 1, 3))
 
 
