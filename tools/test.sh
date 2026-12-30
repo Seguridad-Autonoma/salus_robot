@@ -16,7 +16,7 @@ docker compose run --rm ros2 bash -lc \
   'source /opt/ros/humble/setup.bash &&
     { echo "[timing] workspace build"; time colcon build --symlink-install; } &&
     source install/setup.bash &&
-    PYTHONPATH="tools:$PYTHONPATH" python3 -m unittest tools/test_capture_steering_pwm.py tools/test_heading_innovations.py tools/test_mediamtx_quality_config.py tools/test_front_video_relay.py tools/test_person_watch.py tools/test_heading_turn_metrics.py tools/test_heading_parameter_capture.py tools/test_heading_capture_failure.py tools/test_heading_variant_comparison.py tools/test_heading_route_metrics.py &&
+    PYTHONPATH="tools:$PYTHONPATH" python3 -m unittest tools/test_capture_steering_pwm.py tools/test_heading_innovations.py tools/test_mediamtx_quality_config.py tools/test_front_video_relay.py tools/test_person_watch.py tools/test_heading_turn_metrics.py tools/test_heading_parameter_capture.py tools/test_heading_capture_failure.py tools/test_heading_variant_comparison.py tools/test_heading_route_metrics.py tools/test_wheel_curvature.py &&
     { echo "[timing] package tests"; time colcon test --packages-skip rslidar_msg --event-handlers console_direct+; } &&
     colcon test-result --verbose &&
     bash tools/test_smoke_harness.sh'

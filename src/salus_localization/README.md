@@ -16,6 +16,8 @@ inicial y la de salida tras observar ≤ 0,03 m/s durante al menos 0,10 s.
 Los cambios de mando en movimiento no invierten el signo. Un hueco superior
 a `max_dt_s` o una muestra inválida descartan la confirmación de reposo.
 Si no se observa el reposo entre sentidos, el signo puede ser incorrecto.
+El [estudio de curvatura](../../docs/migration-evidence/intent/wheel-curvature-459.md)
+compara el giro de rueda con IMU y GNSS sin modificar la odometría en ejecución.
 
 `kinematic_ackermann_odometry` es la ruta canónica seleccionable en simulación:
 consume `TractionMeasurement` y `SteeringMeasurement` desde
