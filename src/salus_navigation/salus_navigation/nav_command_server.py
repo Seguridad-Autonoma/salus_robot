@@ -216,7 +216,9 @@ class CommandArbiter:
         if now_s - self.manual_stamp_s <= self.manual_timeout_s or self.manual_timeout_stop_sent:
             return None
         self.manual_timeout_stop_sent = True
-        return self.stop(CmdVelFinal.SOURCE_MANUAL)
+        # A watchdog zero must never look like the operator released the brake.
+        braking = self.manual_command is not None and self.manual_command.brake_pct > 0
+        return self.stop(CmdVelFinal.SOURCE_SAFETY, 100 if braking else 0)
 
     @staticmethod
     def command(linear_x: float, angular_z: float, brake_pct: int, source: int) -> CmdVelFinal:

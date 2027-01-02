@@ -311,6 +311,21 @@ el controlador de esa versión y la parada mantenida. El cliente indica
 `upload=unverified` cuando se requiere comprobar la autenticación por separado.
 Ver el [registro de campo](https://github.com/Seguridad-Autonoma/ESP32_SALUS/issues/39#issuecomment-8125993581).
 
+### Freno momentáneo de Cockpit en UART
+
+En [mando manual](../../docs/decisions/0022-manual-service-brake.md), soltar
+el freno y dejar el acelerador en reposo permite pedir marcha de nuevo.
+El controlador espera una muestra reciente de la ESP32 posterior al envío,
+con freno 100 %, fuente NONE, velocidad válida y sin fallos ni E-STOP.
+No reproduce una orden retenida. Un mando vencido durante la retención,
+pérdida de permiso o pausa de enlace escala a emergencia.
+
+La consulta UART de revisión se ejecuta también con el freno de trayectoria
+desactivado. Verificar `manual_service_brake_available` en `/controller/status`.
+Solo se admiten `a84e7e5b` y `b4b86cb3`. Sin confirmación se mantiene E-STOP.
+El botón de parada remota sigue requiriendo rearme explícito.
+[Pruebas de software y límites del banco](../../docs/migration-evidence/intent/manual-service-brake.md).
+
 ### Prototipo local de freno por margen de ruta
 
 El perfil completo real solicita `experimental_path_brake` en ambos nodos

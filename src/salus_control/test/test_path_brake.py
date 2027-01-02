@@ -16,7 +16,7 @@ from salus_interfaces.msg import CmdVelFinal as Cmd
 class Bench:
     _on_cmd_vel_final = ControllerServerNode._on_cmd_vel_final
     _control_tick = ControllerServerNode._control_tick
-    _path_brake_confirmed = ControllerServerNode._path_brake_confirmed
+    _service_brake_confirmed = ControllerServerNode._service_brake_confirmed
     _apply_to_controller = ControllerServerNode._apply_to_controller
     _remote_stop_command = staticmethod(ControllerServerNode._remote_stop_command)
 
@@ -26,7 +26,7 @@ class Bench:
         self._client._client.path_brake_compatible = True  # model the known bench revision
         self._client.get_latest_telemetry = Mock(return_value=None)
         self._remote_stop_active = self._remote_link_motion_hold = False
-        self._canonical_consumer = self._path_brake_sent_at = None
+        self._canonical_consumer = self._service_brake_sent_at = None
         self._command_input_mode = 'legacy_cmd_vel'
         self._path_brake_enabled = self._auto_drive_enabled = True
         self._status_pub = SimpleNamespace(publish=lambda msg: None)
@@ -213,4 +213,109 @@ def test_unconfirmed_firmware_requires_emergency_brake(rig, when):
         rig._client.get_latest_telemetry.return_value = Telemetry(
             9, 0., 0., 100, 0, 0, rig.now)
         rig._on_cmd_vel_final(advance(rig))
+    assert rig.tick()[1:6] == bytes([33, 0, 0, 0, 100])
+
+
+def manual_brake(rig):
+    rig.receive(Cmd.SOURCE_MANUAL)
+    assert rig.tick()[1:6] == bytes([32, 0, 0, 0, 100])
+
+
+def confirm_brake(rig):
+    rig.now += .04
+    rig._client.get_latest_telemetry.return_value = Telemetry(
+        9, 0., 0., 100, 0, 0, rig.now)
+
+
+def test_manual_brake_release_then_drive_without_relocking(rig):
+    rig._path_brake_enabled = False  # manual is independent of automatic replanning
+    rig.receive(Cmd.SOURCE_MANUAL, 0, 1.)
+    assert rig.tick()[1:6] == bytes([34, 0, 100, 0, 0])
+    manual_brake(rig)
+    confirm_brake(rig)
+    manual_brake(rig)
+    rig.receive(Cmd.SOURCE_MANUAL, 0)
+    assert rig.tick()[1:6] == bytes([34, 0, 0, 0, 0])
+    rig.receive(Cmd.SOURCE_MANUAL, 0, 1.)
+    assert rig.tick()[1:6] == bytes([34, 0, 100, 0, 0])
+
+
+def test_manual_requires_fresh_feedback_and_released_throttle(rig):
+    manual_brake(rig)
+    rig.receive(Cmd.SOURCE_MANUAL, 0)
+    assert rig.tick()[1:6] == bytes([32, 0, 0, 0, 100])
+    confirm_brake(rig)
+    rig.auto()
+    assert rig.tick()[5] == 100
+    rig.receive(Cmd.SOURCE_SAFETY, 0)  # watchdog after a held throttle
+    assert rig.tick()[5] == 100
+    rig.receive(Cmd.SOURCE_MANUAL, 0, 1.)
+    assert rig.tick()[5] == 100
+    rig.now += .2
+    rig.receive(Cmd.SOURCE_MANUAL, 0)
+    assert rig.tick()[5] == 100
+    confirm_brake(rig)
+    assert rig.tick()[5] == 100  # no replay when telemetry returns
+    rig.receive(Cmd.SOURCE_MANUAL, 0)
+    assert rig.tick()[1:6] == bytes([34, 0, 0, 0, 0])
+
+
+@pytest.mark.parametrize('case', ['unknown', 'partial', 'motion', 'turn', 'remote',
+                                  'safety', 'link', 'timeout', 'reboot', 'shutdown'])
+def test_manual_service_brake_does_not_relax_emergency(rig, case):
+    if case in ('unknown', 'partial', 'motion', 'turn'):
+        rig._client._client.path_brake_compatible = case != 'unknown'
+        rig.receive(Cmd.SOURCE_MANUAL, 50 if case == 'partial' else 100,
+                    1. if case == 'motion' else 0., .1 if case == 'turn' else 0.)
+    else:
+        manual_brake(rig)
+        confirm_brake(rig)
+        if case == 'remote':
+            rig._remote_stop_active = True
+        if case == 'safety':
+            rig.receive(Cmd.SOURCE_SAFETY)
+        if case == 'link':
+            rig._remote_link_motion_hold = True
+        if case == 'timeout':
+            rig.now += .71
+        if case == 'reboot':
+            rig._client._client.path_brake_compatible = False
+        if case == 'shutdown':
+            rig._client._client._set_safe_state(preserve_estop=True)
+            assert rig.frame()[1:6] == bytes([33, 0, 0, 0, 100])
+            return
+    assert rig.tick()[1:6] == bytes([33, 0, 0, 0, 100])
+
+
+def test_held_throttle_cannot_restart_or_force_relocking(rig):
+    manual_brake(rig)
+    for _ in range(25):
+        confirm_brake(rig)
+        rig.receive(Cmd.SOURCE_MANUAL, 0, 1.)
+        assert rig.tick()[1:6] == bytes([32, 0, 0, 0, 100])
+    rig.receive(Cmd.SOURCE_MANUAL, 0)
+    assert rig.tick()[1:6] == bytes([34, 0, 0, 0, 0])
+
+
+def test_brake_tap_cannot_be_replaced_before_first_transmission(rig):
+    rig.receive(Cmd.SOURCE_MANUAL)
+    rig.receive(Cmd.SOURCE_MANUAL, 0)
+    assert rig.tick()[1:6] == bytes([32, 0, 0, 0, 100])
+    confirm_brake(rig)
+    rig.receive(Cmd.SOURCE_MANUAL, 0)
+    assert rig.tick()[5] == 0
+    rig.receive(Cmd.SOURCE_MANUAL)
+    rig.receive(Cmd.SOURCE_MANUAL, 0)
+    assert rig.tick()[1:6] == bytes([32, 0, 0, 0, 100])
+
+
+def test_manual_and_path_holds_cannot_replace_each_other(rig):
+    manual_brake(rig)
+    hold(rig)
+    assert rig.tick()[1:6] == bytes([33, 0, 0, 0, 100])
+
+
+def test_manual_does_not_downgrade_pending_emergency(rig):
+    rig.receive(Cmd.SOURCE_SAFETY)
+    rig.receive(Cmd.SOURCE_MANUAL)
     assert rig.tick()[1:6] == bytes([33, 0, 0, 0, 100])

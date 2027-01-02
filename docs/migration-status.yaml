@@ -8,6 +8,17 @@ allowed_states:
   - parity_passed
   - hardware_validated
 components:
+  manual_service_brake:
+    source: Cockpit manual brake and ESP32 UART E-stop latch, issue 475
+    target: salus_control UART and salus_navigation manual watchdog
+    state: ported
+    evidence:
+      - docs/decisions/0022-manual-service-brake.md
+      - docs/migration-evidence/intent/manual-service-brake.md
+      - src/salus_control/test/test_path_brake.py
+      - src/salus_navigation/test/test_command_arbitration.py
+      - tools/smoke_safety_sim.py
+    note: UART frames tested offline with synthetic feedback. Physical validation pending.
   ota_window:
     source: ESP32_SALUS UART maintenance protocol
     target: salus_control OTA maintenance client and real bringup

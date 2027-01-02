@@ -43,12 +43,12 @@ class UartTransportBackend:
             max_speed_mps=max_speed_mps,
             max_reverse_mps=max_reverse_mps,
         )
-
-    def enable_path_brake_probe(self) -> None:
+        # Manual braking and optional path braking share one read-only
+        # revision probe. Unknown firmware keeps the legacy E-stop.
         self._client.probe_path_brake = True
 
     @property
-    def path_brake_compatible(self) -> bool:
+    def service_brake_compatible(self) -> bool:
         return self._client.path_brake_compatible
 
     def enable_steering_maintenance(
