@@ -298,16 +298,40 @@ def main() -> int:
             stimulate=publish_manual,
         )
         node.phases.append({"name": "manual_command", "success": True})
+        node.final.clear()
         wait_for(
             node,
             lambda: any(
-                message.source == CmdVelFinal.SOURCE_MANUAL and message.twist.linear.x == 0.0
+                message.source == CmdVelFinal.SOURCE_SAFETY
+                and message.twist.linear.x == 0.0 and message.brake_pct == 0
                 for message in node.final
             ),
             2.0,
             "manual watchdog did not stop the command",
         )
         node.phases.append({"name": "manual_watchdog", "success": True})
+
+        manual.twist.linear.x = 0.0
+        manual.brake_pct = 100
+        node.final.clear()
+        runtime.wait(
+            "manual brake",
+            lambda: any(
+                m.source == CmdVelFinal.SOURCE_MANUAL and m.brake_pct == 100 for m in node.final
+            ),
+            3.0,
+            stimulate=publish_manual,
+        )
+        node.final.clear()
+        wait_for(
+            node,
+            lambda: any(
+                m.source == CmdVelFinal.SOURCE_SAFETY and m.brake_pct == 100 for m in node.final
+            ),
+            2.0,
+            "manual watchdog released a held brake",
+        )
+        node.phases.append({"name": "manual_brake_watchdog", "success": True})
 
         node.final.clear()
         response = call(

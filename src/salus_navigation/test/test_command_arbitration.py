@@ -64,7 +64,8 @@ def test_manual_mode_blocks_auto_and_times_out_once() -> None:
     assert arbiter.automatic_output(Twist(), 1.1) == (None, "manual_enabled")
     stop = arbiter.manual_watchdog_output(1.5)
     assert stop is not None
-    assert stop.source == CmdVelFinal.SOURCE_MANUAL
+    assert stop.source == CmdVelFinal.SOURCE_SAFETY
+    assert stop.brake_pct == 100
     assert arbiter.manual_watchdog_output(1.6) is None
 
 
@@ -136,3 +137,12 @@ def test_manual_takeover_suspends_hold_without_reauthorizing_autonomy():
     assert arbiter.accept_manual(CmdVelFinal(), 10.0) is not None
     arbiter.set_manual_mode(False)
     assert arbiter.collision_hold_output().brake_pct == 100
+
+
+def test_manual_watchdog_zero_only_when_not_braking():
+    arbiter = CommandArbiter(manual_timeout_s=.4, monitor_timeout_s=1.)
+    arbiter.set_manual_mode(True)
+    arbiter.accept_manual(CmdVelFinal(brake_pct=100), 1.)
+    arbiter.accept_manual(CmdVelFinal(), 1.1)
+    stop = arbiter.manual_watchdog_output(1.6)
+    assert stop.source == CmdVelFinal.SOURCE_SAFETY and stop.brake_pct == 0

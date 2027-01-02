@@ -46,6 +46,7 @@ packages:
     may_depend_on: [salus_interfaces, salus_description]
     status: ported_3d_simulation_and_scan_preview_rs16_profiles_patrol_replay
   salus_control:
+    manual_service_brake: uart_verified_firmware_and_feedback_bench_pending
     ota_window: uart_maintenance_opt_in_by_revision
     sensor_history: passive_uart_f3_bounded_replay_and_read_only_trigger_bench_pending
     traction_samples: optional_f4_hall_counters_and_drive_terms_bench_pending

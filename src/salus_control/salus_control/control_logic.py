@@ -51,6 +51,10 @@ class DesiredCommand:
     speed_limited: bool = False
     min_speed_enforced: bool = False
 
+    @property
+    def service_brake(self) -> bool:
+        return not self.estop and not self.drive_enabled and self.brake_pct == 100
+
 
 @dataclass(slots=True)
 class ArbitrationResult:

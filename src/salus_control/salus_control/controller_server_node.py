@@ -362,15 +362,13 @@ class ControllerServerNode(Node):
             sim_invert_measured_steer_sign=self._sim_invert_measured_steer_sign,
             sim_max_joint_odom_steer_delta_deg=self._sim_max_joint_odom_steer_delta_deg,
         )
-        self._path_brake_sent_at = None
+        self._service_brake_sent_at = None
         self._path_brake_ns = 0
         self._path_brake_enabled = (
             self._transport_backend == "uart"
             and self._command_input_mode == "legacy_cmd_vel"
             and bool(self.get_parameter("experimental_path_brake").value)
         )
-        if self._path_brake_enabled:
-            self._client.enable_path_brake_probe()
         self._remote_stop_active = False
         uart_remote_stop = self._transport_backend == "uart" and bool(
             self.get_parameter("enable_uart_remote_stop").value
@@ -556,9 +554,10 @@ class ControllerServerNode(Node):
             response.error = str(exc)
         return response
 
-    def _path_brake_confirmed(self, now: float) -> bool:
-        sent = self._path_brake_sent_at
-        if sent is None or self._remote_link_motion_hold or not self._client.path_brake_compatible:
+    def _service_brake_confirmed(self, now: float) -> bool:
+        sent = self._service_brake_sent_at
+        if (sent is None or self._remote_link_motion_hold
+                or not self._client.service_brake_compatible):
             return False
         t = self._client.get_latest_telemetry()
         return bool(
@@ -593,10 +592,13 @@ class ControllerServerNode(Node):
         )
         previous, previous_stamp = self._auto_cmd, self._auto_stamp_s
         now = time.monotonic()
+        manual_hold = (previous.service_brake
+                       and previous.command_source == CmdVelFinal.SOURCE_MANUAL)
         if command_source == CmdVelFinal.SOURCE_PATH_BRAKE:
             # An unknown, disabled or malformed request must fail closed.
             if (getattr(self, "_path_brake_enabled", False)
-                    and self._client.path_brake_compatible
+                    and self._client.service_brake_compatible
+                    and not manual_hold
                     and msg.brake_pct == 100 and msg.twist == Twist()
                     and not self._remote_link_motion_hold):
                 self._path_brake_ns = msg.path_brake_ns
@@ -621,10 +623,25 @@ class ControllerServerNode(Node):
             # Consume the sample even if feedback is still missing. A second
             # delivery of this same sample can never become a new command.
             self._resume_after_ns = msg.safe_source_ns
-            if not self._path_brake_confirmed(now):
+            if not self._service_brake_confirmed(now):
                 return
-        if cmd.command_source != CmdVelFinal.SOURCE_PATH_BRAKE:
-            self._path_brake_sent_at = None
+        elif manual_hold and not cmd.estop:
+            # The path case above has its own recovery protocol. Only a new
+            # idle manual sample can release the manual brake. A held throttle
+            # keeps braking without queuing motion or expiring a live command.
+            if (command_source != CmdVelFinal.SOURCE_MANUAL
+                    or not 0 <= now - previous_stamp <= self._auto_timeout_s
+                    or not self._service_brake_confirmed(now)):
+                return
+            if msg.twist != Twist():
+                cmd = previous
+        elif (command_source == CmdVelFinal.SOURCE_MANUAL and msg.brake_pct == 100
+              and msg.twist == Twist() and not self._remote_link_motion_hold
+              and not previous.estop and previous.command_source != CmdVelFinal.SOURCE_PATH_BRAKE
+              and getattr(self._client, "service_brake_compatible", False)):
+            cmd = DesiredCommand(brake_pct=100, command_source=command_source)
+        if not cmd.service_brake or previous.command_source != cmd.command_source:
+            self._service_brake_sent_at = None
         self._auto_cmd = cmd
         self._auto_stamp_s = now
         if cmd.steer_saturated and (not self._last_steer_saturated):
@@ -756,7 +773,7 @@ class ControllerServerNode(Node):
         self, _request: Trigger.Request, response: Trigger.Response,
     ) -> Trigger.Response:
         self._remote_stop_active = True
-        self._path_brake_sent_at = None
+        self._service_brake_sent_at = None
         if getattr(self, "_patrol", None):
             self._patrol.cancel.set()
         self._control_tick()
@@ -877,9 +894,9 @@ class ControllerServerNode(Node):
         )
         cmd = apply_link_loss_pause(result.command, paused=self._remote_link_motion_hold)
 
-        if (auto_cmd.command_source == CmdVelFinal.SOURCE_PATH_BRAKE
+        if (auto_cmd.service_brake
                 and (not result.fresh or self._remote_link_motion_hold
-                     or not self._client.path_brake_compatible)):
+                     or not self._client.service_brake_compatible)):
             cmd = ControllerServerNode._remote_stop_command()
         if cmd.estop:
             cmd = DesiredCommand(
@@ -894,15 +911,16 @@ class ControllerServerNode(Node):
             source = result.source
 
         self._apply_to_controller(cmd)
-        if (cmd.command_source == CmdVelFinal.SOURCE_PATH_BRAKE
-                and self._path_brake_sent_at is None):
-            self._path_brake_sent_at = time.monotonic()
+        if cmd.service_brake and self._service_brake_sent_at is None:
+            self._service_brake_sent_at = time.monotonic()
         self._last_source = source
 
+        compatible = getattr(self._client, "service_brake_compatible", False)
         status = {
             "mode": "auto",
+            "manual_service_brake_available": compatible,
             "path_brake_available": bool(getattr(self, "_path_brake_enabled", False)
-                                         and self._client.path_brake_compatible),
+                                         and compatible),
             "source": source,
             "fresh": result.fresh,
             "global_estop": False,

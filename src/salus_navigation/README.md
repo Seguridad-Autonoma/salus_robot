@@ -1,5 +1,10 @@
 # salus_navigation
 
+El watchdog manual identifica su parada en `/cmd_vel_final` con
+`SOURCE_SAFETY` y velocidad cero. Conserva freno completo si la última
+orden pedía freno. Así se distingue un mando vencido de la liberación
+voluntaria de Cockpit. Ver [ADR 0022](../../docs/decisions/0022-manual-service-brake.md).
+
 La observabilidad espacial tiene su contrato y límites definidos en el ADR
 0004. `nav_snapshot_server` genera bajo demanda PNGs deterministas de costmaps,
 keepout, footprint, zonas de colisión, `/scan_clean` y plan, sin ser dueño de
